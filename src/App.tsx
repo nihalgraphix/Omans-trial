@@ -89,7 +89,7 @@ import {
 } from './pages/shop/ShopAnalyticsLedgerInvoices';
 import { MessagesView, NotificationsView } from './pages/shared/ChatAndNotifications';
 import { ShopAccountGate } from './components/shop/ShopAccountGate';
-import { Modal } from './components/ui/Primitives';
+import { Modal, UserAvatar } from './components/ui/Primitives';
 import { ACCENT_THEME_PRESETS, normalizeHexColor } from './utils/themeColor';
 import { getUserInitials } from './utils/profileUtils';
 
@@ -192,6 +192,7 @@ function AppShell() {
   const [searchOpen, setSearchOpen] = useState(false);
   const [globalQuery, setGlobalQuery] = useState('');
   const [ledgerShopFocus, setLedgerShopFocus] = useState<string | null>(null);
+  const [chatShopFocus, setChatShopFocus] = useState<string | null>(null);
   const [catalogCategoryFocus, setCatalogCategoryFocus] = useState<string | null>(null);
 
   // Strict role-based route enforcement & smooth guest-to-signed-in handoff
@@ -561,7 +562,7 @@ function AppShell() {
       }
     }
 
-    if (activeTab === 'messages') return <MessagesView />;
+    if (activeTab === 'messages') return <MessagesView initialShopId={chatShopFocus} />;
     if (activeTab === 'notifications') return <NotificationsView />;
 
     if (isSuperAdmin) {
@@ -595,7 +596,10 @@ function AppShell() {
         case 'shops':
           return (
             <AdminShopsView
-              onOpenChat={() => handleNavigate('messages')}
+              onOpenChat={(sid) => {
+                setChatShopFocus(sid);
+                handleNavigate('messages');
+              }}
               onOpenLedger={(sid) => {
                 setLedgerShopFocus(sid);
                 handleNavigate('ledgers');
@@ -1232,10 +1236,18 @@ function AppShell() {
                       setSearchOpen(false);
                       setGlobalQuery('');
                     }}
-                    className="w-full text-left px-3 py-2 text-xs rounded-xl hover:bg-[#F7F8FA] dark:hover:bg-[#22252B] flex justify-between"
+                    className="w-full text-left px-3 py-2 text-xs rounded-xl hover:bg-[#F7F8FA] dark:hover:bg-[#22252B] flex items-center justify-between gap-2"
                   >
-                    <span className="font-medium">{s.shopName || s.fullName}</span>
-                    <span className="text-[#858B95]">{s.businessTitle} · Ledger</span>
+                    <span className="flex items-center gap-2 min-w-0">
+                      <UserAvatar
+                        src={s.avatarUrl}
+                        name={s.shopName || s.fullName}
+                        fallbackName={s.fullName}
+                        size="xs"
+                      />
+                      <span className="font-medium truncate">{s.shopName || s.fullName}</span>
+                    </span>
+                    <span className="text-[#858B95] shrink-0">{s.businessTitle} · Ledger</span>
                   </button>
                 ))}
               </div>

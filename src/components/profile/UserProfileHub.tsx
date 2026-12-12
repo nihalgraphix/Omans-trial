@@ -40,7 +40,7 @@ import {
   validateAvatarUrl,
 } from '../../utils/profileUtils';
 import { DeliveryLocationPicker } from '../maps/GoogleMapsWidgets';
-import { StatusText } from '../ui/Primitives';
+import { StatusText, UserAvatar } from '../ui/Primitives';
 
 type ProfileTab = 'overview' | 'map' | 'edit' | 'account';
 
@@ -496,8 +496,19 @@ export function UserProfileHub({ onNavigate }: UserProfileHubProps) {
                         </>
                       ) : (
                         <>
-                          <MessageSquare className="w-3.5 h-3.5 text-[#858B95]" />
-                          <span>Message Desk</span>
+                          {settings.adminAvatarUrl ? (
+                            <UserAvatar
+                              src={settings.adminAvatarUrl}
+                              name={settings.adminDisplayName || settings.brandName}
+                              size="xs"
+                              tone="accent"
+                            />
+                          ) : (
+                            <MessageSquare className="w-3.5 h-3.5 text-[#858B95]" />
+                          )}
+                          <span>
+                            Message {settings.adminDisplayName ? settings.adminDisplayName.split(' ')[0] : 'Desk'}
+                          </span>
                         </>
                       )}
                     </button>

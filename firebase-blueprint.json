@@ -22,6 +22,7 @@
         "deliveryLng": { "type": "number" },
         "gstNumber": { "type": "string", "maxLength": 32 },
         "creditLimit": { "type": "number" },
+        "avatarUrl": { "type": "string", "maxLength": 160000 },
         "createdAt": { "type": "string", "maxLength": 64 },
         "updatedAt": { "type": "string", "maxLength": 64 }
       },
@@ -243,6 +244,9 @@
         "currencySymbol": { "type": "string", "maxLength": 8 },
         "heroSlides": { "type": "array", "description": "Up to 8 admin-managed storefront hero banner slides." },
         "heroAutoplaySeconds": { "type": "number", "description": "Auto-advance interval in seconds (0-60)." },
+        "adminDisplayName": { "type": "string", "maxLength": 120, "description": "Public-safe Super Admin display name shown to shops in messages." },
+        "adminAvatarUrl": { "type": "string", "maxLength": 160000, "description": "Public-safe compressed Super Admin avatar shown to shops in messages." },
+        "adminTitle": { "type": "string", "maxLength": 64, "description": "Public-safe Super Admin role title shown to shops." },
         "updatedAt": { "type": "string", "maxLength": 64 }
       },
       "required": ["brandName", "accentColor", "currencySymbol", "updatedAt"]

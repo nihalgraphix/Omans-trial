@@ -18,7 +18,7 @@ import { buildChronologicalLedger, formatCurrency, roundMoney } from '../../util
 import { calculateDriverSettlement, groupOrdersIntoStops, optimizeStopSequence } from '../../utils/routing';
 import { generateDeliveryRoutePdf } from '../../utils/pdf';
 import { DeliveryRouteMap } from '../../components/maps/GoogleMapsWidgets';
-import { EmptyState, Modal, SectionHeader, StatCard, StatusText } from '../../components/ui/Primitives';
+import { EmptyState, Modal, SectionHeader, StatCard, StatusText, UserAvatar } from '../../components/ui/Primitives';
 
 const ASSIGNABLE_ROLES: UserRole[] = ['shop', 'retail_partner', 'vip_shop', 'distributor'];
 
@@ -221,9 +221,19 @@ export function AdminShopsView({
                   return (
                     <tr key={shop.uid} className="hover:bg-[#F7F8FA]/70 dark:hover:bg-[#22252B]/40">
                       <td className="py-3.5 pr-4">
-                        <div className="font-medium">{shop.shopName || shop.fullName}</div>
-                        <div className="text-xs text-[#858B95]">
-                          {shop.ownerName || shop.fullName} · {shop.phone || shop.email}
+                        <div className="flex items-center gap-3">
+                          <UserAvatar
+                            src={shop.avatarUrl}
+                            name={shop.shopName || shop.fullName}
+                            fallbackName={shop.fullName}
+                            size="md"
+                          />
+                          <div className="min-w-0">
+                            <div className="font-medium truncate">{shop.shopName || shop.fullName}</div>
+                            <div className="text-xs text-[#858B95] truncate">
+                              {shop.ownerName || shop.fullName} · {shop.phone || shop.email}
+                            </div>
+                          </div>
                         </div>
                       </td>
                       <td className="py-3.5 pr-4">
@@ -290,6 +300,26 @@ export function AdminShopsView({
       >
         {selectedShop && (
           <form onSubmit={handleSaveShop} className="space-y-5">
+            <div className="flex items-center gap-3.5 p-3.5 rounded-2xl bg-[#F7F8FA] dark:bg-[#101114] border border-[#E9EBEF] dark:border-[#30333A]">
+              <UserAvatar
+                src={selectedShop.avatarUrl}
+                name={selectedShop.shopName || selectedShop.fullName}
+                fallbackName={selectedShop.fullName}
+                size="lg"
+                shape="squircle"
+              />
+              <div className="min-w-0">
+                <div className="text-sm font-semibold truncate">
+                  {selectedShop.shopName || selectedShop.fullName}
+                </div>
+                <div className="text-xs text-[#858B95] truncate">
+                  {selectedShop.ownerName || selectedShop.fullName} · {selectedShop.email}
+                </div>
+                {selectedShop.phone && (
+                  <div className="text-xs text-[#858B95] font-mono-num">{selectedShop.phone}</div>
+                )}
+              </div>
+            </div>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <div>
                 <label className="block text-xs font-medium text-[#858B95] mb-1.5">Account Status</label>
@@ -443,6 +473,7 @@ export function AdminShopsView({
 
 export function AdminDeliveryRoutesView() {
   const {
+    users,
     orders,
     deliveryRoutes,
     settings,
@@ -450,6 +481,14 @@ export function AdminDeliveryRoutesView() {
     updateRouteSettlement,
     notifyToast,
   } = useApp();
+
+  const usersByUid = useMemo(() => {
+    const map: Record<string, UserProfile> = {};
+    users.forEach((u) => {
+      map[u.uid] = u;
+    });
+    return map;
+  }, [users]);
 
   const dispatchableOrders = useMemo(
     () =>
@@ -620,15 +659,23 @@ export function AdminDeliveryRoutesView() {
               <p className="text-xs text-[#858B95]">Select approved orders on the right to populate stops.</p>
             ) : (
               <div className="space-y-2">
-                {stops.map((stop, idx) => (
+                {stops.map((stop, idx) => {
+                  const stopShop = usersByUid[stop.shopId];
+                  return (
                   <div
                     key={stop.shopId}
                     className="flex items-center justify-between gap-3 p-3 rounded-2xl border border-[#E9EBEF] dark:border-[#30333A]"
                   >
-                    <div className="flex items-start gap-3 min-w-0">
+                    <div className="flex items-center gap-3 min-w-0">
                       <div className="w-7 h-7 rounded-xl bg-[var(--accent)] text-white text-xs font-semibold flex items-center justify-center shrink-0 font-mono-num">
                         {stop.stopIndex}
                       </div>
+                      <UserAvatar
+                        src={stopShop?.avatarUrl}
+                        name={stop.shopName}
+                        fallbackName={stopShop?.fullName}
+                        size="sm"
+                      />
                       <div className="min-w-0">
                         <div className="text-sm font-medium truncate">{stop.shopName}</div>
                         <div className="text-xs text-[#858B95] truncate">{stop.address}</div>
@@ -658,7 +705,8 @@ export function AdminDeliveryRoutesView() {
                       </button>
                     </div>
                   </div>
-                ))}
+                  );
+                })}
               </div>
             )}
           </div>

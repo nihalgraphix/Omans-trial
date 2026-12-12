@@ -290,13 +290,17 @@ service cloud.firestore {
           'homepageDescription', 'heroSlides', 'heroAutoplaySeconds',
           'welcomeMessage', 'announcement', 'accentColor',
           'contactPhone', 'contactEmail', 'businessAddress', 'depotLat', 'depotLng',
-          'invoiceFooter', 'footerText', 'currencySymbol', 'showOutOfStock', 'updatedAt'
+          'invoiceFooter', 'footerText', 'currencySymbol', 'showOutOfStock',
+          'adminDisplayName', 'adminAvatarUrl', 'adminTitle', 'updatedAt'
         ])
         && isNonEmptyString(data.brandName, 100)
         && isNonEmptyString(data.accentColor, 16)
         && isNonEmptyString(data.currencySymbol, 8)
         && (!('heroSlides' in data) || (data.heroSlides is list && data.heroSlides.size() <= 8 && (data.heroSlides.size() == 0 || data.heroSlides[0] is map)))
         && (!('heroAutoplaySeconds' in data) || ((data.heroAutoplaySeconds is int || data.heroAutoplaySeconds is float) && data.heroAutoplaySeconds >= 0 && data.heroAutoplaySeconds <= 60))
+        && (!('adminDisplayName' in data) || isValidString(data.adminDisplayName, 120))
+        && (!('adminAvatarUrl' in data) || isValidString(data.adminAvatarUrl, 160000))
+        && (!('adminTitle' in data) || isValidString(data.adminTitle, 64))
         && isNonEmptyString(data.updatedAt, 64);
     }
 

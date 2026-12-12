@@ -33,6 +33,7 @@ import {
   SectionHeader,
   StatCard,
   StatusText,
+  UserAvatar,
 } from '../../components/ui/Primitives';
 
 const UNIT_TYPES: UnitType[] = [
@@ -370,15 +371,25 @@ export function AdminOrdersView() {
                   {stageOrders.length === 0 ? (
                     <div className="text-[11px] text-[#858B95] py-8 text-center">No orders</div>
                   ) : (
-                    stageOrders.map((ord) => (
+                    stageOrders.map((ord) => {
+                      const ordShop = users.find((u) => u.uid === ord.shopId);
+                      return (
                       <div
                         key={ord.id}
                         className="p-3 rounded-xl border border-[#E9EBEF] dark:border-[#30333A] bg-[#F7F8FA]/70 dark:bg-[#22252B]/60 space-y-2"
                       >
                         <div className="flex items-start justify-between gap-2">
-                          <div className="min-w-0">
-                            <div className="font-mono-num text-xs font-semibold">{ord.orderNumber}</div>
-                            <div className="text-xs font-medium truncate">{ord.shopName}</div>
+                          <div className="flex items-center gap-2 min-w-0">
+                            <UserAvatar
+                              src={ordShop?.avatarUrl}
+                              name={ord.shopName}
+                              fallbackName={ordShop?.fullName}
+                              size="xs"
+                            />
+                            <div className="min-w-0">
+                              <div className="font-mono-num text-xs font-semibold">{ord.orderNumber}</div>
+                              <div className="text-xs font-medium truncate">{ord.shopName}</div>
+                            </div>
                           </div>
                           <button
                             type="button"
@@ -410,7 +421,8 @@ export function AdminOrdersView() {
                           </button>
                         )}
                       </div>
-                    ))
+                      );
+                    })
                   )}
                 </div>
               </div>
@@ -469,8 +481,18 @@ export function AdminOrdersView() {
                           </div>
                         </td>
                         <td className="py-3.5 px-4">
-                          <div className="font-medium">{o.shopName}</div>
-                          <div className="text-xs text-[#858B95] truncate max-w-[220px]">{o.deliveryAddress}</div>
+                          <div className="flex items-center gap-2.5">
+                            <UserAvatar
+                              src={shop?.avatarUrl}
+                              name={o.shopName}
+                              fallbackName={shop?.fullName}
+                              size="sm"
+                            />
+                            <div className="min-w-0">
+                              <div className="font-medium truncate">{o.shopName}</div>
+                              <div className="text-xs text-[#858B95] truncate max-w-[210px]">{o.deliveryAddress}</div>
+                            </div>
+                          </div>
                         </td>
                         <td className="py-3.5 px-4">
                           <StatusText status={o.status} />
@@ -548,8 +570,25 @@ export function AdminOrdersView() {
         subtitle={liveSelected ? `${liveSelected.shopName} · ${liveSelected.deliveryAddress}` : ''}
         maxWidth="max-w-3xl"
       >
-        {liveSelected && (
+        {liveSelected && (() => {
+          const modalShop = users.find((u) => u.uid === liveSelected.shopId);
+          return (
           <div className="space-y-5">
+            <div className="flex items-center gap-3 p-3 rounded-2xl bg-[#F7F8FA] dark:bg-[#101114] border border-[#E9EBEF] dark:border-[#30333A]">
+              <UserAvatar
+                src={modalShop?.avatarUrl}
+                name={liveSelected.shopName}
+                fallbackName={modalShop?.fullName}
+                size="md"
+              />
+              <div className="min-w-0">
+                <div className="text-sm font-semibold truncate">{liveSelected.shopName}</div>
+                <div className="text-xs text-[#858B95] truncate">
+                  {modalShop?.ownerName || modalShop?.fullName || 'Shop Partner'}
+                  {liveSelected.shopPhone || modalShop?.phone ? ` · ${liveSelected.shopPhone || modalShop?.phone}` : ''}
+                </div>
+              </div>
+            </div>
             <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs">
               <div className="p-3 rounded-xl bg-[#F7F8FA] dark:bg-[#22252B]">
                 <div className="text-[#858B95]">Status</div>
@@ -704,7 +743,8 @@ export function AdminOrdersView() {
               </div>
             </div>
           </div>
-        )}
+          );
+        })()}
       </Modal>
 
       {/* Cash Collection Modal */}

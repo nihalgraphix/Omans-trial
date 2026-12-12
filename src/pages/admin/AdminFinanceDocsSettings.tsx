@@ -44,7 +44,7 @@ import {
   generateOrderInvoicePdf,
   generateShopLedgerPdf,
 } from '../../utils/pdf';
-import { DateFilterBar, EmptyState, Modal, SectionHeader, StatCard, StatusText } from '../../components/ui/Primitives';
+import { DateFilterBar, EmptyState, Modal, SectionHeader, StatCard, StatusText, UserAvatar } from '../../components/ui/Primitives';
 import { HeroSlideManager } from '../../components/admin/HeroSlideManager';
 import { UserProfileHub } from '../../components/profile/UserProfileHub';
 import { DEFAULT_HERO_SLIDES } from '../../data/defaults';
@@ -193,11 +193,23 @@ export function AdminPaymentsView() {
               </tr>
             </thead>
             <tbody className="divide-y divide-[#E9EBEF] dark:divide-[#30333A]">
-              {payments.map((p) => (
+              {payments.map((p) => {
+                const payShop = users.find((u) => u.uid === p.shopId);
+                return (
                 <tr key={p.id}>
                   <td className="py-3.5 pr-4 font-mono-num font-medium">{p.receiptNumber}</td>
                   <td className="py-3.5 pr-4 text-xs text-[#858B95]">{new Date(p.createdAt).toLocaleDateString('en-IN')}</td>
-                  <td className="py-3.5 pr-4 font-medium">{p.shopName}</td>
+                  <td className="py-3.5 pr-4">
+                    <div className="flex items-center gap-2">
+                      <UserAvatar
+                        src={payShop?.avatarUrl}
+                        name={p.shopName}
+                        fallbackName={payShop?.fullName}
+                        size="xs"
+                      />
+                      <span className="font-medium">{p.shopName}</span>
+                    </div>
+                  </td>
                   <td className="py-3.5 pr-4 font-mono-num text-xs">{p.orderNumber || 'General Ledger'}</td>
                   <td className="py-3.5 pr-4 text-xs">{p.method}</td>
                   <td className="py-3.5 pr-4 text-xs text-[#858B95]">{p.collectedBy || 'Admin Desk'}</td>
@@ -205,7 +217,8 @@ export function AdminPaymentsView() {
                     +{formatCurrency(p.amount, settings.currencySymbol)}
                   </td>
                 </tr>
-              ))}
+                );
+              })}
             </tbody>
           </table>
         )}
@@ -376,6 +389,14 @@ export function AdminShopLedgersView({ initialShopId }: { initialShopId?: string
       />
 
       <div className="flex flex-wrap items-center gap-3">
+        {activeShop && (
+          <UserAvatar
+            src={activeShop.avatarUrl}
+            name={activeShop.shopName || activeShop.fullName}
+            fallbackName={activeShop.fullName}
+            size="md"
+          />
+        )}
         <label className="text-xs font-medium text-[#858B95]">Select Shop Account:</label>
         <select
           value={activeShopId}
@@ -900,7 +921,17 @@ export function AdminInvoicesView() {
                     <div className="text-[11px] text-[#858B95] font-normal">{ord.orderNumber}</div>
                   </td>
                   <td className="py-3.5 pr-4 text-xs text-[#858B95]">{new Date(ord.createdAt).toLocaleDateString('en-IN')}</td>
-                  <td className="py-3.5 pr-4 font-medium">{ord.shopName}</td>
+                  <td className="py-3.5 pr-4">
+                    <div className="flex items-center gap-2">
+                      <UserAvatar
+                        src={shop?.avatarUrl}
+                        name={ord.shopName}
+                        fallbackName={shop?.fullName}
+                        size="xs"
+                      />
+                      <span className="font-medium">{ord.shopName}</span>
+                    </div>
+                  </td>
                   <td className="py-3.5 pr-4">
                     <StatusText status={ord.paymentStatus} />
                   </td>
@@ -1417,8 +1448,16 @@ export function SystemSettingsView() {
 }
 
 export function ActivityLogsView() {
-  const { auditLogs } = useApp();
+  const { auditLogs, users } = useApp();
   const [queryText, setQueryText] = useState('');
+
+  const usersByUid = useMemo(() => {
+    const map: Record<string, (typeof users)[number]> = {};
+    users.forEach((u) => {
+      map[u.uid] = u;
+    });
+    return map;
+  }, [users]);
 
   const filtered = useMemo(() => {
     const q = queryText.trim().toLowerCase();
@@ -1442,12 +1481,24 @@ export function ActivityLogsView() {
           className="w-full max-w-md px-3.5 py-2 text-sm rounded-xl border border-[#E9EBEF] dark:border-[#30333A] bg-white dark:bg-[#101114]"
         />
         <div className="divide-y divide-[#E9EBEF] dark:divide-[#30333A]">
-          {filtered.map((log) => (
+          {filtered.map((log) => {
+            const actor = usersByUid[log.actorUid];
+            return (
             <div key={log.id} className="py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
               <div className="flex items-start gap-3">
-                <div className="w-8 h-8 rounded-xl bg-[#F7F8FA] dark:bg-[#22252B] flex items-center justify-center text-[#858B95] shrink-0">
-                  <Activity className="w-4 h-4" />
-                </div>
+                {actor ? (
+                  <UserAvatar
+                    src={actor.avatarUrl}
+                    name={actor.fullName}
+                    fallbackName={actor.shopName}
+                    size="sm"
+                    tone={actor.role === 'super_admin' ? 'accent' : 'neutral'}
+                  />
+                ) : (
+                  <div className="w-8 h-8 rounded-full bg-[#F7F8FA] dark:bg-[#22252B] flex items-center justify-center text-[#858B95] shrink-0">
+                    <Activity className="w-4 h-4" />
+                  </div>
+                )}
                 <div>
                   <div className="text-sm font-medium">{log.action}</div>
                   <div className="text-xs text-[#858B95]">{log.details}</div>
@@ -1458,7 +1509,8 @@ export function ActivityLogsView() {
                 <div className="font-mono-num">{new Date(log.createdAt).toLocaleString('en-IN')}</div>
               </div>
             </div>
-          ))}
+            );
+          })}
         </div>
       </div>
     </div>

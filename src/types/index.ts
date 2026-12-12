@@ -400,6 +400,9 @@ export interface SiteSettings {
   footerText: string;
   currencySymbol: string;
   showOutOfStock?: boolean;
+  adminDisplayName?: string;
+  adminAvatarUrl?: string;
+  adminTitle?: string;
   updatedAt: string;
 }
 

@@ -1,7 +1,8 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import { Package, X } from 'lucide-react';
 import type { DateRangePreset } from '../../types';
+import { getUserInitials } from '../../utils/profileUtils';
 
 export function Modal({
   open,
@@ -263,5 +264,71 @@ export function ProductImage({
       onError={() => setFailed(true)}
       className={`${className} rounded-2xl object-cover bg-[#F7F8FA] dark:bg-[#22252B]`}
     />
+  );
+}
+
+export function UserAvatar({
+  src,
+  name,
+  fallbackName,
+  size = 'sm',
+  shape = 'circle',
+  tone = 'neutral',
+  className = '',
+}: {
+  src?: string;
+  name?: string;
+  fallbackName?: string;
+  size?: 'xs' | 'sm' | 'md' | 'lg';
+  shape?: 'circle' | 'squircle';
+  tone?: 'neutral' | 'accent' | 'dark';
+  className?: string;
+}) {
+  const [failed, setFailed] = useState(false);
+
+  useEffect(() => {
+    setFailed(false);
+  }, [src]);
+
+  const sizeClass = {
+    xs: 'w-6 h-6 text-[10px]',
+    sm: 'w-8 h-8 text-[11px]',
+    md: 'w-10 h-10 text-xs',
+    lg: 'w-12 h-12 text-sm',
+  }[size];
+
+  const radiusClass = shape === 'squircle' ? 'rounded-xl' : 'rounded-full';
+
+  const toneClass = {
+    neutral:
+      'bg-[#F1F3F7] text-[#17191C] dark:bg-[#262A32] dark:text-[#F5F5F5] border-[#E9EBEF] dark:border-[#343841]',
+    accent:
+      'bg-[var(--accent-soft)] text-[var(--accent)] border-[var(--accent)]/25',
+    dark:
+      'bg-[#17191C] text-white dark:bg-[#F5F5F5] dark:text-[#101114] border-[#17191C]/15 dark:border-white/20',
+  }[tone];
+
+  const cleanSrc = (src || '').trim();
+  const initials = getUserInitials(name, fallbackName);
+
+  if (cleanSrc && !failed) {
+    return (
+      <img
+        src={cleanSrc}
+        alt={name || fallbackName || 'Profile picture'}
+        referrerPolicy="no-referrer"
+        onError={() => setFailed(true)}
+        className={`${sizeClass} ${radiusClass} object-cover shrink-0 border border-[#E9EBEF] dark:border-[#343841] bg-[#F7F8FA] dark:bg-[#22252B] ${className}`}
+      />
+    );
+  }
+
+  return (
+    <span
+      aria-label={name || fallbackName || 'User avatar'}
+      className={`${sizeClass} ${radiusClass} ${toneClass} border font-semibold inline-flex items-center justify-center shrink-0 select-none ${className}`}
+    >
+      {initials}
+    </span>
   );
 }

@@ -50,6 +50,7 @@ import {
   SectionHeader,
   StatCard,
   StatusText,
+  UserAvatar,
 } from '../../components/ui/Primitives';
 
 const CHART_COLORS = ['#2563EB', '#16A34A', '#D97706', '#64748B', '#DC2626', '#7C3AED'];
@@ -196,7 +197,7 @@ export function AdminOverview({ onNavigate }: { onNavigate: (tab: string) => voi
 
   // Top shops
   const topShops = useMemo(() => {
-    const map: Record<string, { name: string; revenue: number; orders: number; outstanding: number }> = {};
+    const map: Record<string, { shopId: string; name: string; revenue: number; orders: number; outstanding: number }> = {};
     orders
       .filter(
         (o) =>
@@ -204,7 +205,7 @@ export function AdminOverview({ onNavigate }: { onNavigate: (tab: string) => voi
           isWithinBounds(o.createdAt, bounds)
       )
       .forEach((o) => {
-        if (!map[o.shopId]) map[o.shopId] = { name: o.shopName, revenue: 0, orders: 0, outstanding: 0 };
+        if (!map[o.shopId]) map[o.shopId] = { shopId: o.shopId, name: o.shopName, revenue: 0, orders: 0, outstanding: 0 };
         map[o.shopId].revenue += o.grandTotal;
         map[o.shopId].orders += 1;
         map[o.shopId].outstanding += o.outstandingBalance;
@@ -213,6 +214,14 @@ export function AdminOverview({ onNavigate }: { onNavigate: (tab: string) => voi
       .sort((a, b) => b.revenue - a.revenue)
       .slice(0, 5);
   }, [orders, bounds]);
+
+  const usersByUid = useMemo(() => {
+    const map: Record<string, (typeof users)[number]> = {};
+    users.forEach((u) => {
+      map[u.uid] = u;
+    });
+    return map;
+  }, [users]);
 
   const sym = settings.currencySymbol;
 
@@ -353,9 +362,17 @@ export function AdminOverview({ onNavigate }: { onNavigate: (tab: string) => voi
                         {new Date(ord.createdAt).toLocaleString('en-IN')}
                       </span>
                     </div>
-                    <div className="text-sm font-medium">
-                      {ord.shopName}
-                      {ord.shopPhone ? <span className="text-xs text-[#858B95] font-normal"> · {ord.shopPhone}</span> : null}
+                    <div className="text-sm font-medium flex items-center gap-2">
+                      <UserAvatar
+                        src={usersByUid[ord.shopId]?.avatarUrl}
+                        name={ord.shopName}
+                        fallbackName={usersByUid[ord.shopId]?.fullName}
+                        size="xs"
+                      />
+                      <span>
+                        {ord.shopName}
+                        {ord.shopPhone ? <span className="text-xs text-[#858B95] font-normal"> · {ord.shopPhone}</span> : null}
+                      </span>
                     </div>
                     <div className="text-xs text-[#858B95] truncate">
                       {ord.items.map((it) => `${it.productName} ×${it.quantity}`).join(', ')}
@@ -521,11 +538,21 @@ export function AdminOverview({ onNavigate }: { onNavigate: (tab: string) => voi
               {topShops.length === 0 ? (
                 <p className="text-sm text-[#858B95] py-8 text-center">No recognized shop orders yet.</p>
               ) : (
-                topShops.map((shop) => (
-                  <div key={shop.name} className="py-3 flex items-center justify-between gap-3">
-                    <div className="min-w-0">
-                      <div className="text-sm font-medium truncate">{shop.name}</div>
-                      <div className="text-xs text-[#858B95]">{shop.orders} confirmed orders</div>
+                topShops.map((shop) => {
+                  const shopUser = usersByUid[shop.shopId];
+                  return (
+                  <div key={shop.shopId} className="py-3 flex items-center justify-between gap-3">
+                    <div className="flex items-center gap-2.5 min-w-0">
+                      <UserAvatar
+                        src={shopUser?.avatarUrl}
+                        name={shop.name}
+                        fallbackName={shopUser?.fullName}
+                        size="sm"
+                      />
+                      <div className="min-w-0">
+                        <div className="text-sm font-medium truncate">{shop.name}</div>
+                        <div className="text-xs text-[#858B95]">{shop.orders} confirmed orders</div>
+                      </div>
                     </div>
                     <div className="text-right shrink-0">
                       <div className="text-sm font-semibold font-mono-num">
@@ -536,7 +563,8 @@ export function AdminOverview({ onNavigate }: { onNavigate: (tab: string) => voi
                       </div>
                     </div>
                   </div>
-                ))
+                  );
+                })
               )}
             </div>
           </div>
@@ -568,10 +596,22 @@ export function AdminOverview({ onNavigate }: { onNavigate: (tab: string) => voi
                 </tr>
               </thead>
               <tbody className="divide-y divide-[#E9EBEF] dark:divide-[#30333A]">
-                {orders.slice(0, 6).map((o) => (
+                {orders.slice(0, 6).map((o) => {
+                  const orderShop = usersByUid[o.shopId];
+                  return (
                   <tr key={o.id} className="hover:bg-[#F7F8FA]/60 dark:hover:bg-[#22252B]/40">
                     <td className="py-3 font-mono-num text-xs font-semibold">{o.orderNumber}</td>
-                    <td className="py-3">{o.shopName}</td>
+                    <td className="py-3">
+                      <div className="flex items-center gap-2">
+                        <UserAvatar
+                          src={orderShop?.avatarUrl}
+                          name={o.shopName}
+                          fallbackName={orderShop?.fullName}
+                          size="xs"
+                        />
+                        <span>{o.shopName}</span>
+                      </div>
+                    </td>
                     <td className="py-3">
                       <StatusText status={o.status} />
                     </td>
@@ -580,7 +620,8 @@ export function AdminOverview({ onNavigate }: { onNavigate: (tab: string) => voi
                       {formatCurrency(o.outstandingBalance, sym)}
                     </td>
                   </tr>
-                ))}
+                  );
+                })}
               </tbody>
             </table>
           </div>
@@ -598,14 +639,27 @@ export function AdminOverview({ onNavigate }: { onNavigate: (tab: string) => voi
             </button>
           </div>
           <div className="space-y-3 max-h-64 overflow-y-auto pr-1">
-            {auditLogs.slice(0, 8).map((log) => (
-              <div key={log.id} className="text-xs border-b border-[#E9EBEF] dark:border-[#30333A] pb-2.5 last:border-0">
-                <div className="font-medium text-[#17191C] dark:text-[#F5F5F5]">{log.details}</div>
-                <div className="text-[#858B95] mt-0.5">
-                  {log.actorName} · {new Date(log.createdAt).toLocaleString('en-IN')}
+            {auditLogs.slice(0, 8).map((log) => {
+              const actor = usersByUid[log.actorUid];
+              return (
+              <div key={log.id} className="flex items-start gap-2.5 text-xs border-b border-[#E9EBEF] dark:border-[#30333A] pb-2.5 last:border-0">
+                <UserAvatar
+                  src={actor?.avatarUrl}
+                  name={actor?.fullName || log.actorName}
+                  fallbackName={actor?.shopName}
+                  size="xs"
+                  tone={actor?.role === 'super_admin' ? 'accent' : 'neutral'}
+                  className="mt-0.5"
+                />
+                <div className="min-w-0">
+                  <div className="font-medium text-[#17191C] dark:text-[#F5F5F5]">{log.details}</div>
+                  <div className="text-[#858B95] mt-0.5">
+                    {log.actorName} · {new Date(log.createdAt).toLocaleString('en-IN')}
+                  </div>
                 </div>
               </div>
-            ))}
+              );
+            })}
           </div>
         </div>
       </div>

@@ -1080,6 +1080,21 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
           updatedAt: now,
         });
         setCurrentUser(updated);
+        if (isSuperAdmin) {
+          const syncedSettings: SiteSettings = {
+            ...settings,
+            adminDisplayName: safeFullName,
+            adminAvatarUrl: (updated.avatarUrl || '').trim(),
+            adminTitle: (updated.businessTitle || 'Super Administrator').trim().slice(0, 64),
+            updatedAt: now,
+          };
+          try {
+            await setDoc(doc(db, 'settings', 'site'), syncedSettings);
+            setSettings(syncedSettings);
+          } catch {
+            // Non-blocking public admin profile sync
+          }
+        }
         if (auth.currentUser && safeFullName && auth.currentUser.displayName !== safeFullName) {
           try {
             await updateProfile(auth.currentUser, { displayName: safeFullName });
@@ -1092,8 +1107,40 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         handleFirestoreError(err, OperationType.UPDATE, `users/${currentUser.uid}`);
       }
     },
-    [currentUser, notifyToast]
+    [currentUser, isSuperAdmin, notifyToast, settings]
   );
+
+  // Mirror Super Admin's existing avatar/name once to public settings/site so shops see it in Messages immediately
+  const adminMirrorSyncedRef = useRef<string>('');
+  useEffect(() => {
+    if (!authReady || !isSuperAdmin || !currentUser || pendingVerificationEmail) return;
+    const desiredName = (currentUser.fullName || '').trim();
+    const desiredAvatar = (currentUser.avatarUrl || '').trim();
+    const desiredTitle = (currentUser.businessTitle || 'Super Administrator').trim().slice(0, 64);
+    const sig = `${desiredName}|${desiredAvatar.slice(0, 48)}|${desiredAvatar.length}|${desiredTitle}`;
+    if (adminMirrorSyncedRef.current === sig) return;
+    const needsSync =
+      (desiredName && (settings.adminDisplayName || '') !== desiredName) ||
+      (desiredAvatar !== (settings.adminAvatarUrl || '')) ||
+      (desiredTitle && (settings.adminTitle || '') !== desiredTitle);
+    if (!needsSync) {
+      adminMirrorSyncedRef.current = sig;
+      return;
+    }
+    adminMirrorSyncedRef.current = sig;
+    const next: SiteSettings = {
+      ...settings,
+      adminDisplayName: desiredName || settings.adminDisplayName || 'Super Administrator',
+      adminAvatarUrl: desiredAvatar,
+      adminTitle: desiredTitle,
+      updatedAt: new Date().toISOString(),
+    };
+    void setDoc(doc(db, 'settings', 'site'), next)
+      .then(() => setSettings(next))
+      .catch(() => {
+        // Ignore transient sync error; next profile save will retry
+      });
+  }, [authReady, isSuperAdmin, currentUser, pendingVerificationEmail, settings]);
 
   // --- Per-User Persisted Cart (/users/{uid}/cart/{productId}) + Guest Local Cart ---
   const saveGuestCart = (next: CartItem[]) => {
