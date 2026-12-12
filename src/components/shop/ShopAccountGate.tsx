@@ -110,14 +110,14 @@ const GATE_COPY: Record<string, GateConfig> = {
     ],
   },
   'shop-profile': {
-    title: 'My Shop Profile & Settings',
+    title: 'My Shop Profile & Delivery Map',
     description:
-      'Sign in to manage your registered shop details, GST number, pinned map delivery address, and notification preferences.',
+      'Sign in to customize your profile picture and display name, pin your exact shop unloading location on Google Maps, and manage credit & reorder lists.',
     icon: User,
     highlights: [
-      'Pin your exact shop delivery coordinates for faster dispatch',
-      'View your partner tier discount bonus and credit terms',
-      'Keep contact person, phone, and billing info up to date',
+      'Upload your profile photo and edit your display or shop name anytime',
+      'Pin your exact shop delivery entrance with Google Maps search, satellite view, and GPS',
+      'Track partner tier discount, credit headroom, saved reorder lists, and live invoices',
     ],
   },
 };

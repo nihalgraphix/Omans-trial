@@ -7,7 +7,15 @@ import {
   useMap,
   useMapsLibrary,
 } from '@vis.gl/react-google-maps';
-import { MapPin, Navigation, Search, AlertCircle } from 'lucide-react';
+import {
+  MapPin,
+  Navigation,
+  Search,
+  AlertCircle,
+  LocateFixed,
+  Layers,
+  ExternalLink,
+} from 'lucide-react';
 import type { DeliveryStop } from '../../types';
 
 const MAPS_API_KEY = (import.meta.env.VITE_GOOGLE_MAPS_API_KEY as string | undefined) || '';
@@ -136,21 +144,19 @@ function PlacesSearchInput({
   );
 
   return (
-    <div className="relative">
+    <div className="relative flex-1 min-w-0">
       <div className="relative">
         <Search className="w-4 h-4 text-[#858B95] absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
         <input
           type="text"
           value={queryText}
           onChange={(e) => setQueryText(e.target.value)}
-          placeholder="Search street address or area..."
+          placeholder="Search street address, landmark, or area..."
           aria-label="Search delivery address"
-          className="w-full pl-10 pr-4 py-2.5 text-sm rounded-xl border border-[#E9EBEF] dark:border-[#30333A] bg-white dark:bg-[#191B20] focus:outline-none focus:ring-2 focus:ring-[var(--accent)]/30"
+          className="w-full pl-10 pr-4 py-2.5 min-h-[42px] text-sm rounded-xl border border-[#E9EBEF] dark:border-[#30333A] bg-white dark:bg-[#191B20] focus:outline-none focus:ring-2 focus:ring-[var(--accent)]/30"
         />
       </div>
-      {loading && (
-        <p className="text-xs text-[#858B95] mt-1">Searching places...</p>
-      )}
+      {loading && <p className="text-xs text-[#858B95] mt-1">Searching places...</p>}
       {error && (
         <p className="text-xs text-amber-600 dark:text-amber-400 mt-1 flex items-center gap-1">
           <AlertCircle className="w-3.5 h-3.5 shrink-0" />
@@ -186,29 +192,83 @@ export function DeliveryLocationPicker({
   lng,
   address,
   onChange,
+  heightClass = 'h-64',
+  accentColor = '#2563EB',
+  depotCoords,
+  pinLabel = 'Shop',
 }: {
   lat: number;
   lng: number;
   address: string;
   onChange: (next: { lat: number; lng: number; address: string }) => void;
+  heightClass?: string;
+  accentColor?: string;
+  depotCoords?: { lat: number; lng: number; label?: string };
+  pinLabel?: string;
 }) {
   const [center, setCenter] = useState({ lat, lng });
+  const [mapType, setMapType] = useState<'roadmap' | 'hybrid'>('roadmap');
+  const [locating, setLocating] = useState(false);
+  const [geoError, setGeoError] = useState<string | null>(null);
 
   useEffect(() => {
     setCenter({ lat, lng });
   }, [lat, lng]);
 
+  const handleUseCurrentGps = () => {
+    setGeoError(null);
+    if (typeof navigator === 'undefined' || !navigator.geolocation) {
+      setGeoError('Browser geolocation is unavailable on this device.');
+      return;
+    }
+    setLocating(true);
+    navigator.geolocation.getCurrentPosition(
+      (pos) => {
+        const nextLat = Number(pos.coords.latitude.toFixed(6));
+        const nextLng = Number(pos.coords.longitude.toFixed(6));
+        setCenter({ lat: nextLat, lng: nextLng });
+        onChange({
+          lat: nextLat,
+          lng: nextLng,
+          address: address || `GPS Pin (${nextLat.toFixed(5)}, ${nextLng.toFixed(5)})`,
+        });
+        setLocating(false);
+      },
+      (err) => {
+        setLocating(false);
+        setGeoError(
+          err.code === err.PERMISSION_DENIED
+            ? 'Location access denied. Allow browser location permission or drop the pin manually on the map.'
+            : 'Unable to determine your GPS location right now. Click on the map to place the pin.'
+        );
+      },
+      { enableHighAccuracy: true, timeout: 10000, maximumAge: 0 }
+    );
+  };
+
   if (!MAPS_API_KEY) {
     return (
       <div className="rounded-2xl border border-[#E9EBEF] dark:border-[#30333A] p-4 space-y-3 bg-[#F7F8FA] dark:bg-[#101114]">
-        <p className="text-xs text-[#858B95]">
-          Google Maps API key not detected in environment. Enter formatted delivery address and coordinates manually:
-        </p>
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <p className="text-xs text-[#858B95]">
+            Google Maps interactive preview unavailable in this build. Use GPS or enter delivery address and coordinates directly:
+          </p>
+          <button
+            type="button"
+            onClick={handleUseCurrentGps}
+            disabled={locating}
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold border border-[#E9EBEF] dark:border-[#30333A] bg-white dark:bg-[#191B20] hover:border-[var(--accent)] transition-colors"
+          >
+            <LocateFixed className="w-3.5 h-3.5 text-[var(--accent)]" />
+            {locating ? 'Locating...' : 'Use Current GPS'}
+          </button>
+        </div>
+        {geoError && <p className="text-xs text-amber-600 dark:text-amber-400">{geoError}</p>}
         <input
           type="text"
           value={address}
           onChange={(e) => onChange({ lat, lng, address: e.target.value })}
-          placeholder="Full delivery address"
+          placeholder="Full delivery address, building & landmark"
           className="w-full px-3.5 py-2.5 text-sm rounded-xl border border-[#E9EBEF] dark:border-[#30333A] bg-white dark:bg-[#191B20]"
         />
         <div className="grid grid-cols-2 gap-3">
@@ -235,35 +295,77 @@ export function DeliveryLocationPicker({
 
   return (
     <div className="space-y-3">
-      <PlacesSearchInput
-        initialValue={address}
-        onSelect={(res) => {
-          setCenter({ lat: res.lat, lng: res.lng });
-          onChange({ lat: res.lat, lng: res.lng, address: res.formattedAddress });
-        }}
-      />
-      <div className="h-64 w-full rounded-2xl overflow-hidden border border-[#E9EBEF] dark:border-[#30333A]">
+      <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2">
+        <PlacesSearchInput
+          initialValue={address}
+          onSelect={(res) => {
+            setCenter({ lat: res.lat, lng: res.lng });
+            onChange({ lat: res.lat, lng: res.lng, address: res.formattedAddress });
+          }}
+        />
+        <div className="flex items-center gap-2 shrink-0">
+          <button
+            type="button"
+            onClick={handleUseCurrentGps}
+            disabled={locating}
+            className="flex-1 sm:flex-initial inline-flex items-center justify-center gap-1.5 px-3.5 min-h-[42px] rounded-xl text-xs font-semibold border border-[#E9EBEF] dark:border-[#30333A] bg-white dark:bg-[#191B20] hover:border-[var(--accent)] transition-colors whitespace-nowrap"
+          >
+            <LocateFixed className={`w-3.5 h-3.5 text-[var(--accent)] ${locating ? 'animate-pulse' : ''}`} />
+            <span>{locating ? 'Locating...' : 'Use GPS'}</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => setMapType((t) => (t === 'roadmap' ? 'hybrid' : 'roadmap'))}
+            aria-label={`Switch map view to ${mapType === 'roadmap' ? 'satellite' : 'roadmap'}`}
+            className="inline-flex items-center justify-center gap-1.5 px-3 min-h-[42px] rounded-xl text-xs font-medium border border-[#E9EBEF] dark:border-[#30333A] bg-white dark:bg-[#191B20] hover:border-[var(--accent)] transition-colors whitespace-nowrap"
+          >
+            <Layers className="w-3.5 h-3.5 text-[#858B95]" />
+            <span>{mapType === 'roadmap' ? 'Satellite' : 'Map'}</span>
+          </button>
+        </div>
+      </div>
+
+      {geoError && (
+        <p className="text-xs text-amber-600 dark:text-amber-400 flex items-center gap-1.5">
+          <AlertCircle className="w-3.5 h-3.5 shrink-0" />
+          <span>{geoError}</span>
+        </p>
+      )}
+
+      <div className={`${heightClass} w-full rounded-2xl overflow-hidden border border-[#E9EBEF] dark:border-[#30333A] relative`}>
         <GoogleMap
           mapId="DEMO_MAP_ID"
           defaultCenter={center}
           center={center}
-          defaultZoom={14}
+          defaultZoom={15}
+          mapTypeId={mapType}
           gestureHandling="greedy"
           disableDefaultUI={false}
           internalUsageAttributionIds={ATTRIBUTION_IDS}
           onClick={(ev) => {
             const pos = ev.detail.latLng;
             if (!pos) return;
-            setCenter({ lat: pos.lat, lng: pos.lng });
+            const nextLat = Number(pos.lat.toFixed(6));
+            const nextLng = Number(pos.lng.toFixed(6));
+            setCenter({ lat: nextLat, lng: nextLng });
             onChange({
-              lat: Number(pos.lat.toFixed(6)),
-              lng: Number(pos.lng.toFixed(6)),
-              address: address || `${pos.lat.toFixed(5)}, ${pos.lng.toFixed(5)}`,
+              lat: nextLat,
+              lng: nextLng,
+              address: address || `${nextLat.toFixed(5)}, ${nextLng.toFixed(5)}`,
             });
           }}
         >
+          {depotCoords && (
+            <AdvancedMarker
+              position={{ lat: depotCoords.lat, lng: depotCoords.lng }}
+              title={depotCoords.label || 'OMANS Central Depot'}
+            >
+              <Pin background="#17191C" glyphColor="#FFFFFF" borderColor="#FFFFFF" glyphText="HQ" />
+            </AdvancedMarker>
+          )}
           <AdvancedMarker
             position={{ lat, lng }}
+            title={pinLabel}
             draggable
             onDragEnd={(ev) => {
               const pos = ev.latLng;
@@ -278,15 +380,27 @@ export function DeliveryLocationPicker({
               });
             }}
           >
-            <Pin background="#2563EB" glyphColor="#FFFFFF" borderColor="#1D4ED8" />
+            <Pin background={accentColor} glyphColor="#FFFFFF" borderColor="#FFFFFF" />
           </AdvancedMarker>
         </GoogleMap>
       </div>
+
       <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-[#858B95]">
-        <span>Drag pin or click map to set exact delivery gate.</span>
-        <span className="font-mono-num">
-          {lat.toFixed(5)}, {lng.toFixed(5)}
-        </span>
+        <span>Drag the pin, tap anywhere on the map, or tap Use GPS to mark your exact unloading gate.</span>
+        <div className="flex items-center gap-3">
+          <span className="font-mono-num text-[#17191C] dark:text-[#F5F5F5]">
+            {lat.toFixed(5)}, {lng.toFixed(5)}
+          </span>
+          <a
+            href={`https://www.google.com/maps/search/?api=1&query=${lat},${lng}`}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="inline-flex items-center gap-1 font-medium text-[var(--accent)] hover:underline"
+          >
+            <span>Verify Pin</span>
+            <ExternalLink className="w-3 h-3" />
+          </a>
+        </div>
       </div>
     </div>
   );

@@ -11,11 +11,11 @@ import {
   XAxis,
   YAxis,
 } from 'recharts';
-import { Download, Eye, MapPin, Save } from 'lucide-react';
+import { Download, Eye } from 'lucide-react';
 import { useApp } from '../../contexts/AppContext';
 import { buildChronologicalLedger, formatCurrency } from '../../utils/accounting';
 import { generateOrderInvoicePdf, generateShopLedgerPdf } from '../../utils/pdf';
-import { DeliveryLocationPicker } from '../../components/maps/GoogleMapsWidgets';
+import { UserProfileHub } from '../../components/profile/UserProfileHub';
 import { EmptyState, Modal, SectionHeader, StatCard, StatusText } from '../../components/ui/Primitives';
 
 export function ShopAnalyticsView() {
@@ -279,137 +279,6 @@ export function ShopInvoicesView() {
   );
 }
 
-export function ShopProfileView() {
-  const { currentUser, completeShopProfile } = useApp();
-  const [form, setForm] = useState({
-    shopName: currentUser?.shopName || '',
-    ownerName: currentUser?.ownerName || currentUser?.fullName || '',
-    phone: currentUser?.phone || '',
-    contactPerson: currentUser?.contactPerson || '',
-    gstNumber: currentUser?.gstNumber || '',
-    shopAddress: currentUser?.shopAddress || '',
-    deliveryAddress: currentUser?.deliveryAddress || '',
-    deliveryLat: currentUser?.deliveryLat ?? 12.9716,
-    deliveryLng: currentUser?.deliveryLng ?? 77.5946,
-    notifyOrders: currentUser?.notifyOrders ?? true,
-    notifyPayments: currentUser?.notifyPayments ?? true,
-    notifyChat: currentUser?.notifyChat ?? true,
-  });
-  const [saving, setSaving] = useState(false);
-
-  const handleSave = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setSaving(true);
-    try {
-      await completeShopProfile(form);
-    } finally {
-      setSaving(false);
-    }
-  };
-
-  return (
-    <div className="space-y-6 max-w-4xl">
-      <SectionHeader
-        title="Shop Profile & Delivery Pin"
-        description="Maintain accurate business contact info and your exact Google Maps unloading coordinates."
-      />
-      <form onSubmit={handleSave} className="card-shell p-6 space-y-5">
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-          <div>
-            <label className="block text-xs font-medium text-[#858B95] mb-1">Shop Name</label>
-            <input
-              required
-              value={form.shopName}
-              onChange={(e) => setForm({ ...form, shopName: e.target.value })}
-              className="w-full px-3.5 py-2.5 text-sm rounded-xl border border-[#E9EBEF] dark:border-[#30333A] bg-white dark:bg-[#101114]"
-            />
-          </div>
-          <div>
-            <label className="block text-xs font-medium text-[#858B95] mb-1">Owner Name</label>
-            <input
-              required
-              value={form.ownerName}
-              onChange={(e) => setForm({ ...form, ownerName: e.target.value })}
-              className="w-full px-3.5 py-2.5 text-sm rounded-xl border border-[#E9EBEF] dark:border-[#30333A] bg-white dark:bg-[#101114]"
-            />
-          </div>
-          <div>
-            <label className="block text-xs font-medium text-[#858B95] mb-1">Phone Number</label>
-            <input
-              required
-              value={form.phone}
-              onChange={(e) => setForm({ ...form, phone: e.target.value })}
-              className="w-full px-3.5 py-2.5 text-sm rounded-xl border border-[#E9EBEF] dark:border-[#30333A] bg-white dark:bg-[#101114]"
-            />
-          </div>
-          <div>
-            <label className="block text-xs font-medium text-[#858B95] mb-1">GST / Business Registration</label>
-            <input
-              value={form.gstNumber}
-              onChange={(e) => setForm({ ...form, gstNumber: e.target.value })}
-              className="w-full px-3.5 py-2.5 text-sm rounded-xl border border-[#E9EBEF] dark:border-[#30333A] bg-white dark:bg-[#101114] font-mono-num"
-            />
-          </div>
-        </div>
-
-        <div className="space-y-2">
-          <label className="text-xs font-semibold text-[#858B95] flex items-center gap-1.5">
-            <MapPin className="w-3.5 h-3.5 text-[var(--accent)]" />
-            Verified Delivery Location (Google Maps)
-          </label>
-          <DeliveryLocationPicker
-            lat={form.deliveryLat}
-            lng={form.deliveryLng}
-            address={form.deliveryAddress}
-            onChange={(loc) =>
-              setForm((prev) => ({
-                ...prev,
-                deliveryLat: loc.lat,
-                deliveryLng: loc.lng,
-                deliveryAddress: loc.address,
-              }))
-            }
-          />
-        </div>
-
-        <div className="flex flex-wrap gap-5 pt-2 text-xs">
-          <label className="flex items-center gap-2 cursor-pointer">
-            <input
-              type="checkbox"
-              checked={form.notifyOrders}
-              onChange={(e) => setForm({ ...form, notifyOrders: e.target.checked })}
-            />
-            Order Status Alerts
-          </label>
-          <label className="flex items-center gap-2 cursor-pointer">
-            <input
-              type="checkbox"
-              checked={form.notifyPayments}
-              onChange={(e) => setForm({ ...form, notifyPayments: e.target.checked })}
-            />
-            Cash Receipt Alerts
-          </label>
-          <label className="flex items-center gap-2 cursor-pointer">
-            <input
-              type="checkbox"
-              checked={form.notifyChat}
-              onChange={(e) => setForm({ ...form, notifyChat: e.target.checked })}
-            />
-            Admin Messages
-          </label>
-        </div>
-
-        <div className="flex justify-end">
-          <button
-            type="submit"
-            disabled={saving}
-            className="inline-flex items-center gap-2 px-6 py-2.5 text-sm font-medium rounded-xl bg-[var(--accent)] text-white"
-          >
-            <Save className="w-4 h-4" />
-            {saving ? 'Saving Profile...' : 'Save Shop Profile'}
-          </button>
-        </div>
-      </form>
-    </div>
-  );
+export function ShopProfileView({ onNavigate }: { onNavigate?: (tab: string) => void }) {
+  return <UserProfileHub onNavigate={onNavigate} />;
 }

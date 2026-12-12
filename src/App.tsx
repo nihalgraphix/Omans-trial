@@ -91,6 +91,7 @@ import { MessagesView, NotificationsView } from './pages/shared/ChatAndNotificat
 import { ShopAccountGate } from './components/shop/ShopAccountGate';
 import { Modal } from './components/ui/Primitives';
 import { ACCENT_THEME_PRESETS, normalizeHexColor } from './utils/themeColor';
+import { getUserInitials } from './utils/profileUtils';
 
 interface NavItem {
   id: string;
@@ -618,7 +619,7 @@ function AppShell() {
         case 'customization':
           return <WebsiteCustomizationView />;
         case 'admin-profile':
-          return <AdminProfileView />;
+          return <AdminProfileView onNavigate={handleNavigate} />;
         case 'system-settings':
           return <SystemSettingsView />;
         case 'activity-logs':
@@ -662,7 +663,7 @@ function AppShell() {
       case 'shop-invoices':
         return <ShopInvoicesView />;
       case 'shop-profile':
-        return <ShopProfileView />;
+        return <ShopProfileView onNavigate={handleNavigate} />;
       default:
         return <ShopDashboardView onNavigate={handleNavigate} />;
     }
@@ -761,14 +762,51 @@ function AppShell() {
 
       <div className="p-3 border-t border-[#E9EBEF] dark:border-[#30333A] space-y-2">
         {isSignedIn ? (
-          <button
-            type="button"
-            onClick={() => void logout()}
-            className="w-full flex items-center gap-2.5 px-2.5 py-2 rounded-xl text-xs font-medium text-[#858B95] hover:text-red-600 hover:bg-red-50/70 dark:hover:bg-red-950/25 transition-colors"
-          >
-            <LogOut className="w-4 h-4 shrink-0" />
-            {!compact && <span>Sign Out</span>}
-          </button>
+          <>
+            <button
+              type="button"
+              onClick={() => handleNavigate(isSuperAdmin ? 'admin-profile' : 'shop-profile')}
+              title={compact ? currentUser?.fullName || 'My Profile' : undefined}
+              aria-label="Open my profile"
+              className={`w-full flex items-center gap-2.5 p-2 rounded-xl transition-colors text-left ${
+                activeTab === 'shop-profile' || activeTab === 'admin-profile'
+                  ? 'bg-[var(--accent-soft)] text-[#17191C] dark:text-white'
+                  : 'hover:bg-[#F7F8FA] dark:hover:bg-[#22252B]'
+              }`}
+            >
+              {currentUser?.avatarUrl ? (
+                <img
+                  src={currentUser.avatarUrl}
+                  alt={currentUser.fullName || 'Profile avatar'}
+                  className="w-8 h-8 rounded-xl object-cover shrink-0 border border-[#E9EBEF] dark:border-[#30333A]"
+                />
+              ) : (
+                <span className="w-8 h-8 rounded-xl bg-[#17191C] text-white dark:bg-[#F5F5F5] dark:text-[#101114] text-xs font-semibold flex items-center justify-center shrink-0">
+                  {getUserInitials(currentUser?.fullName, currentUser?.shopName)}
+                </span>
+              )}
+              {!compact && (
+                <span className="min-w-0 flex-1">
+                  <span className="block text-xs font-semibold truncate">
+                    {currentUser?.fullName || 'Account'}
+                  </span>
+                  <span className="block text-[11px] text-[#858B95] truncate">
+                    {isSuperAdmin
+                      ? currentUser?.businessTitle || 'Super Admin'
+                      : currentUser?.shopName || currentUser?.email}
+                  </span>
+                </span>
+              )}
+            </button>
+            <button
+              type="button"
+              onClick={() => void logout()}
+              className="w-full flex items-center gap-2.5 px-2.5 py-2 rounded-xl text-xs font-medium text-[#858B95] hover:text-red-600 hover:bg-red-50/70 dark:hover:bg-red-950/25 transition-colors"
+            >
+              <LogOut className="w-4 h-4 shrink-0" />
+              {!compact && <span>Sign Out</span>}
+            </button>
+          </>
         ) : (
           <button
             type="button"
@@ -973,7 +1011,31 @@ function AppShell() {
               {theme === 'light' ? <Moon className="w-4 h-4" /> : <Sun className="w-4 h-4" />}
             </button>
 
-            {!isSignedIn && (
+            {isSignedIn ? (
+              <button
+                type="button"
+                onClick={() => handleNavigate(isSuperAdmin ? 'admin-profile' : 'shop-profile')}
+                aria-label="Open my profile"
+                title={currentUser?.fullName || 'My Profile'}
+                className={`relative w-10 h-10 rounded-full overflow-hidden border-2 transition-all shrink-0 flex items-center justify-center ${
+                  activeTab === 'shop-profile' || activeTab === 'admin-profile'
+                    ? 'border-[var(--accent)] ring-2 ring-[var(--accent-soft)]'
+                    : 'border-[#E9EBEF] dark:border-[#30333A] hover:border-[var(--accent)]'
+                }`}
+              >
+                {currentUser?.avatarUrl ? (
+                  <img
+                    src={currentUser.avatarUrl}
+                    alt={currentUser.fullName || 'User profile'}
+                    className="w-full h-full object-cover"
+                  />
+                ) : (
+                  <span className="w-full h-full bg-[#17191C] text-white dark:bg-[#F5F5F5] dark:text-[#101114] text-xs font-semibold flex items-center justify-center">
+                    {getUserInitials(currentUser?.fullName, currentUser?.shopName)}
+                  </span>
+                )}
+              </button>
+            ) : (
               <button
                 type="button"
                 onClick={() => setShowAuthScreen(true)}

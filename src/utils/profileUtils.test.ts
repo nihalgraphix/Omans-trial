@@ -1,0 +1,60 @@
+import { describe, it } from 'node:test';
+import assert from 'node:assert/strict';
+import {
+  computeDistanceKm,
+  computeProfileCompletion,
+  getUserInitials,
+  MAX_AVATAR_URL_LENGTH,
+  validateAvatarUrl,
+} from './profileUtils';
+
+describe('Profile Utilities', () => {
+  it('computes clean two-letter initials from full name, shop name, or email', () => {
+    assert.equal(getUserInitials('Irene Brooks', '', ''), 'IB');
+    assert.equal(getUserInitials('', 'Omans Fresh Mart', ''), 'OF');
+    assert.equal(getUserInitials('', '', 'nihal.graphix@gmail.com'), 'NG');
+    assert.equal(getUserInitials('Salman', '', ''), 'SA');
+  });
+
+  it('calculates accurate Haversine distance between two coordinates', () => {
+    assert.equal(computeDistanceKm(12.9716, 77.5946, 12.9716, 77.5946), 0);
+    // ~10.8 km across central Bengaluru
+    const dist = computeDistanceKm(12.9716, 77.5946, 12.9352, 77.6245);
+    assert.ok(dist > 4 && dist < 7, `expected ~5.2km, got ${dist}`);
+  });
+
+  it('validates safe avatar URLs and rejects oversized or javascript URLs', () => {
+    assert.equal(validateAvatarUrl('').valid, true);
+    assert.equal(validateAvatarUrl('https://example.com/photo.jpg').valid, true);
+    assert.equal(validateAvatarUrl('data:image/jpeg;base64,/9j/4AAQSkZJRg==').valid, true);
+    assert.equal(validateAvatarUrl('javascript:alert(1)').valid, false);
+    const huge = `data:image/jpeg;base64,${'A'.repeat(MAX_AVATAR_URL_LENGTH + 10)}`;
+    assert.equal(validateAvatarUrl(huge).valid, false);
+  });
+
+  it('tracks profile completion percentage and missing fields accurately', () => {
+    const partial = computeProfileCompletion({
+      fullName: 'Aarav Nair',
+      shopName: 'Omans Retail',
+      phone: '',
+      deliveryAddress: '',
+      avatarUrl: '',
+    });
+    assert.equal(partial.completedCount, 2);
+    assert.equal(partial.percent, 33);
+    assert.ok(partial.missing.includes('Profile Photo'));
+    assert.ok(partial.missing.includes('Pinned Map Coordinates'));
+
+    const complete = computeProfileCompletion({
+      fullName: 'Aarav Nair',
+      shopName: 'Omans Retail',
+      phone: '+91 9876543210',
+      deliveryAddress: 'MG Road, Bengaluru',
+      deliveryLat: 12.9716,
+      deliveryLng: 77.5946,
+      avatarUrl: 'https://example.com/avatar.jpg',
+    });
+    assert.equal(complete.percent, 100);
+    assert.equal(complete.missing.length, 0);
+  });
+});

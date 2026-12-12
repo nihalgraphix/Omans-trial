@@ -1051,31 +1051,43 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     async (profileData: Partial<UserProfile>) => {
       if (!currentUser) return;
       const now = new Date().toISOString();
+      const safeFullName = (profileData.fullName ?? currentUser.fullName ?? '').trim() || currentUser.fullName || 'Account User';
       const updated: UserProfile = {
         ...currentUser,
         ...profileData,
+        fullName: safeFullName,
         profileComplete: true,
         updatedAt: now,
       };
       try {
         await updateDoc(doc(db, 'users', currentUser.uid), {
-          fullName: updated.fullName,
-          shopName: updated.shopName || '',
-          ownerName: updated.ownerName || updated.fullName,
-          phone: updated.phone || '',
-          contactPerson: updated.contactPerson || updated.fullName,
-          shopAddress: updated.shopAddress || '',
-          deliveryAddress: updated.deliveryAddress || '',
+          fullName: safeFullName,
+          shopName: (updated.shopName || '').trim(),
+          ownerName: (updated.ownerName || safeFullName).trim(),
+          phone: (updated.phone || '').trim(),
+          contactPerson: (updated.contactPerson || safeFullName).trim(),
+          shopAddress: (updated.shopAddress || '').trim(),
+          deliveryAddress: (updated.deliveryAddress || '').trim(),
           deliveryLat: updated.deliveryLat ?? 12.9716,
           deliveryLng: updated.deliveryLng ?? 77.5946,
-          gstNumber: updated.gstNumber || '',
+          gstNumber: (updated.gstNumber || '').trim(),
+          businessReg: (updated.businessReg || '').trim(),
+          avatarUrl: (updated.avatarUrl || '').trim(),
           profileComplete: true,
           notifyOrders: updated.notifyOrders ?? true,
           notifyPayments: updated.notifyPayments ?? true,
           notifyChat: updated.notifyChat ?? true,
           updatedAt: now,
         });
-        notifyToast('success', 'Shop profile and delivery coordinates saved.');
+        setCurrentUser(updated);
+        if (auth.currentUser && safeFullName && auth.currentUser.displayName !== safeFullName) {
+          try {
+            await updateProfile(auth.currentUser, { displayName: safeFullName });
+          } catch {
+            // Non-blocking Firebase Auth display name sync
+          }
+        }
+        notifyToast('success', 'Profile details and map location saved.');
       } catch (err) {
         handleFirestoreError(err, OperationType.UPDATE, `users/${currentUser.uid}`);
       }

@@ -24,7 +24,6 @@ import {
   Plus,
   Printer,
   RotateCcw,
-  Shield,
   Sliders,
   Upload,
 } from 'lucide-react';
@@ -47,6 +46,7 @@ import {
 } from '../../utils/pdf';
 import { DateFilterBar, EmptyState, Modal, SectionHeader, StatCard, StatusText } from '../../components/ui/Primitives';
 import { HeroSlideManager } from '../../components/admin/HeroSlideManager';
+import { UserProfileHub } from '../../components/profile/UserProfileHub';
 import { DEFAULT_HERO_SLIDES } from '../../data/defaults';
 import { sanitizeHeroSlides } from '../../utils/heroSlides';
 import {
@@ -1360,44 +1360,8 @@ export function WebsiteCustomizationView() {
   );
 }
 
-export function AdminProfileView() {
-  const { currentUser } = useApp();
-  return (
-    <div className="space-y-6 max-w-3xl">
-      <SectionHeader title="Super Admin Profile" description="Single-administrator governance and security lock status." />
-      <div className="card-shell p-6 space-y-5">
-        <div className="flex items-center gap-4">
-          <div className="w-14 h-14 rounded-2xl bg-[#17191C] dark:bg-[#F5F5F5] text-white dark:text-[#101114] flex items-center justify-center text-lg font-semibold">
-            {(currentUser?.fullName || 'SA').slice(0, 2).toUpperCase()}
-          </div>
-          <div>
-            <h2 className="text-lg font-semibold">{currentUser?.fullName}</h2>
-            <p className="text-sm text-[#858B95]">{currentUser?.email}</p>
-            <p className="text-xs text-emerald-600 dark:text-emerald-400 font-medium mt-0.5">
-              {currentUser?.businessTitle} · Protected Primary Account
-            </p>
-          </div>
-        </div>
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs pt-4 border-t border-[#E9EBEF] dark:border-[#30333A]">
-          <div className="p-3.5 rounded-2xl bg-[#F7F8FA] dark:bg-[#101114] space-y-1">
-            <div className="font-semibold flex items-center gap-1.5">
-              <Shield className="w-3.5 h-3.5 text-emerald-600" />
-              Admin Privilege Enforcement
-            </div>
-            <p className="text-[#858B95]">
-              Firestore security rules lock Super Admin rights to the verified primary email and prohibit public admin signup, deletion, or demotion.
-            </p>
-          </div>
-          <div className="p-3.5 rounded-2xl bg-[#F7F8FA] dark:bg-[#101114] space-y-1">
-            <div className="font-semibold">Cloud Data Isolation</div>
-            <p className="text-[#858B95]">
-              Connected live to Firebase Authentication & Cloud Firestore with dedicated per-user subcollections for every registered shop.
-            </p>
-          </div>
-        </div>
-      </div>
-    </div>
-  );
+export function AdminProfileView({ onNavigate }: { onNavigate?: (tab: string) => void }) {
+  return <UserProfileHub onNavigate={onNavigate} />;
 }
 
 export function SystemSettingsView() {
