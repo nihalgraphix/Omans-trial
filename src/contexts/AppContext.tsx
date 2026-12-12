@@ -72,6 +72,8 @@ import {
 } from '../utils/themeColor';
 import {
   applyOrderPayment,
+  buildPaymentRecordItems,
+  getOrderPaymentCollectionState,
   hasDuplicateIdempotencyKey,
   roundMoney,
 } from '../utils/accounting';
@@ -209,7 +211,7 @@ export interface AppContextValue {
     collectedBy?: string;
     notes?: string;
     idempotencyKey?: string;
-  }) => Promise<void>;
+  }) => Promise<boolean>;
   addManualLedgerAdjustment: (params: {
     shopId: string;
     entryType: ShopLedgerEntry['entryType'];
@@ -1617,12 +1619,18 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       collectedBy?: string;
       notes?: string;
       idempotencyKey?: string;
-    }) => {
-      if (!isSuperAdmin || !currentUser) return;
+    }): Promise<boolean> => {
+      if (!isSuperAdmin || !currentUser) return false;
+      const numericAmount = roundMoney(Number(params.amount));
+      if (!Number.isFinite(numericAmount) || numericAmount <= 0) {
+        notifyToast('error', 'Please enter a confirmed payment amount greater than zero.');
+        return false;
+      }
+
       const idemKey = params.idempotencyKey || makeId('idem');
       if (hasDuplicateIdempotencyKey(payments, idemKey)) {
         notifyToast('info', 'Payment already recorded (duplicate prevented).');
-        return;
+        return false;
       }
       const shop = users.find((u) => u.uid === params.shopId);
       const order = params.orderId ? orders.find((o) => o.id === params.orderId) : undefined;
@@ -1631,8 +1639,21 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
 
       let updatedOrderPatch: Pick<Order, 'cashReceived' | 'outstandingBalance' | 'paymentStatus'> | null = null;
       if (order) {
-        updatedOrderPatch = applyOrderPayment(order, params.amount);
+        try {
+          updatedOrderPatch = applyOrderPayment(order, numericAmount);
+        } catch (err) {
+          notifyToast('error', err instanceof Error ? err.message : 'Invalid payment amount.');
+          return false;
+        }
       }
+
+      const collectionState =
+        order && updatedOrderPatch
+          ? getOrderPaymentCollectionState({
+              grandTotal: order.grandTotal,
+              cashReceived: updatedOrderPatch.cashReceived,
+            })
+          : null;
 
       const paymentDoc: PaymentRecord = stripUndefined({
         id: makeId('pay'),
@@ -1641,7 +1662,12 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         shopName: shop?.shopName || shop?.fullName || order?.shopName || 'Shop',
         orderId: order?.id,
         orderNumber: order?.orderNumber,
-        amount: roundMoney(params.amount),
+        items: order ? buildPaymentRecordItems(order.items) : undefined,
+        orderTotal: order ? roundMoney(order.grandTotal) : undefined,
+        cumulativeCashReceived: updatedOrderPatch ? updatedOrderPatch.cashReceived : undefined,
+        remainingBalance: updatedOrderPatch ? updatedOrderPatch.outstandingBalance : undefined,
+        collectionStatus: collectionState ? collectionState.status : 'Completed',
+        amount: numericAmount,
         method: params.method,
         source: 'online' as const,
         collectedBy: params.collectedBy || currentUser.fullName,
@@ -1657,7 +1683,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         entryType: 'cash_credit',
         referenceId: receiptNumber,
         description: order
-          ? `Cash Payment ${receiptNumber} for ${order.orderNumber}`
+          ? `Cash Payment ${receiptNumber} for ${order.orderNumber} (${collectionState?.status || 'Confirmed'})`
           : `Account Cash Settlement ${receiptNumber}`,
         debit: 0,
         credit: paymentDoc.amount,
@@ -1668,8 +1694,15 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         id: makeId('notif'),
         recipientUid: params.shopId,
         recipientRole: 'shop',
-        title: `Payment Recorded (${receiptNumber})`,
-        body: `Cash receipt of ${settings.currencySymbol}${paymentDoc.amount.toLocaleString('en-IN')} has been credited to your account.`,
+        title: order
+          ? `Payment ${collectionState?.status || 'Confirmed'} (${order.orderNumber})`
+          : `Payment Recorded (${receiptNumber})`,
+        body:
+          order && collectionState
+            ? collectionState.isFullyConfirmed
+              ? `Confirmed payment of ${settings.currencySymbol}${paymentDoc.amount.toLocaleString('en-IN')} (${receiptNumber}) completed order ${order.orderNumber}.`
+              : `Confirmed payment of ${settings.currencySymbol}${paymentDoc.amount.toLocaleString('en-IN')} (${receiptNumber}) for ${order.orderNumber}. Pending balance: ${settings.currencySymbol}${collectionState.remaining.toLocaleString('en-IN')}.`
+            : `Cash receipt of ${settings.currencySymbol}${paymentDoc.amount.toLocaleString('en-IN')} has been credited to your account.`,
         category: 'payment',
         referenceId: order?.id || paymentDoc.id,
         read: false,
@@ -1696,15 +1729,26 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         await batch.commit();
       } catch (err) {
         handleFirestoreError(err, OperationType.WRITE, `users/${params.shopId}/payments`);
+        return false;
       }
 
       await appendAudit(
         'PAYMENT_RECORDED',
         'Payment',
-        `Recorded ${settings.currencySymbol}${paymentDoc.amount} (${receiptNumber}) for ${paymentDoc.shopName}`,
+        `Confirmed ${settings.currencySymbol}${paymentDoc.amount} (${receiptNumber}) for ${paymentDoc.shopName}${
+          order ? ` · ${order.orderNumber} [${collectionState?.status}]` : ''
+        }`,
         paymentDoc.id
       );
-      notifyToast('success', `Cash receipt ${receiptNumber} recorded.`);
+      notifyToast(
+        'success',
+        order && collectionState
+          ? collectionState.isFullyConfirmed
+            ? `${order.orderNumber} payment Completed (${receiptNumber}).`
+            : `${order.orderNumber} marked Pending Payment · Remaining ${settings.currencySymbol}${collectionState.remaining.toLocaleString('en-IN')}.`
+          : `Cash receipt ${receiptNumber} recorded.`
+      );
+      return true;
     },
     [settings.currencySymbol, appendAudit, currentUser, isSuperAdmin, notifyToast, orders, payments, users]
   );

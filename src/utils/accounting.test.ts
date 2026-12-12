@@ -3,9 +3,12 @@ import assert from 'node:assert/strict';
 import {
   applyOrderPayment,
   buildChronologicalLedger,
+  buildPaymentRecordItems,
   computeCombinedMetrics,
   computeOnlineMetrics,
   getDateRangeBounds,
+  getOrderPaymentCollectionState,
+  getUnconfirmedCollectionOrders,
   hasDuplicateIdempotencyKey,
 } from './accounting';
 import type { Expense, OfflineSale, Order, PaymentRecord, ShopLedgerEntry } from '../types';
@@ -157,4 +160,49 @@ test('detects duplicate payment idempotency keys and computes date bounds', () =
   const bounds = getDateRangeBounds('today', undefined, undefined, new Date('2026-12-07T10:00:00Z'));
   assert.ok(bounds.start && bounds.end);
   assert.ok(bounds.start.getTime() < bounds.end.getTime());
+});
+
+test('classifies order payment collection into Not Completed, Pending Payment, and Completed and filters dropdown queue', () => {
+  const unpaid = baseOrder({ id: 'o-unpaid', orderNumber: 'ORD-2001', grandTotal: 5000, cashReceived: 0, outstandingBalance: 5000, paymentStatus: 'Unpaid', status: 'Pending' });
+  const partial = baseOrder({ id: 'o-partial', orderNumber: 'ORD-2002', grandTotal: 5000, cashReceived: 2000, outstandingBalance: 3000, paymentStatus: 'Partial', status: 'Approved' });
+  const paid = baseOrder({ id: 'o-paid', orderNumber: 'ORD-2003', grandTotal: 5000, cashReceived: 5000, outstandingBalance: 0, paymentStatus: 'Paid', status: 'Delivered' });
+  const cancelled = baseOrder({ id: 'o-cancel', orderNumber: 'ORD-2004', grandTotal: 5000, cashReceived: 0, outstandingBalance: 0, paymentStatus: 'Unpaid', status: 'Cancelled' });
+
+  const sUnpaid = getOrderPaymentCollectionState(unpaid);
+  assert.equal(sUnpaid.status, 'Not Completed');
+  assert.equal(sUnpaid.remaining, 5000);
+  assert.equal(sUnpaid.isFullyConfirmed, false);
+
+  const sPartial = getOrderPaymentCollectionState(partial);
+  assert.equal(sPartial.status, 'Pending Payment');
+  assert.equal(sPartial.received, 2000);
+  assert.equal(sPartial.remaining, 3000);
+  assert.equal(sPartial.isFullyConfirmed, false);
+
+  const sPaid = getOrderPaymentCollectionState(paid);
+  assert.equal(sPaid.status, 'Completed');
+  assert.equal(sPaid.remaining, 0);
+  assert.equal(sPaid.isFullyConfirmed, true);
+
+  const queue = getUnconfirmedCollectionOrders([unpaid, partial, paid, cancelled]);
+  assert.deepEqual(queue.map((o) => o.id).sort(), ['o-partial', 'o-unpaid']);
+
+  const snapshot = buildPaymentRecordItems([
+    {
+      productId: 'p1',
+      productName: 'Sunflower Oil 15L',
+      sku: 'OM-1001',
+      unitType: 'Tin',
+      quantity: 4,
+      unitPrice: 1250,
+      purchaseCost: 1000,
+      discountPercent: 0,
+      lineTotal: 5000,
+      lineCost: 4000,
+    },
+  ]);
+  assert.equal(snapshot.length, 1);
+  assert.equal(snapshot[0].productName, 'Sunflower Oil 15L');
+  assert.equal(snapshot[0].quantity, 4);
+  assert.equal(snapshot[0].lineTotal, 5000);
 });

@@ -13,28 +13,45 @@ import {
 } from 'recharts';
 import {
   Activity,
+  AlertCircle,
   Banknote,
   BookOpen,
+  CheckCircle2,
+  ChevronDown,
+  ChevronUp,
+  Clock,
   Database,
   Download,
   Eye,
   FileSpreadsheet,
   FileText,
+  Package,
   Palette,
   Plus,
   Printer,
   RotateCcw,
+  Search,
   Sliders,
   Upload,
 } from 'lucide-react';
 import { useApp } from '../../contexts/AppContext';
-import type { DateRangePreset, ExpenseCategory, PaymentMethod, ShopLedgerEntry } from '../../types';
+import type {
+  DateRangePreset,
+  ExpenseCategory,
+  PaymentCollectionStatus,
+  PaymentMethod,
+  PaymentRecordItem,
+  ShopLedgerEntry,
+} from '../../types';
 import {
   buildChronologicalLedger,
   computeCombinedMetrics,
   exportRowsToCsv,
   formatCurrency,
   getDateRangeBounds,
+  getOrderPaymentCollectionState,
+  getUnconfirmedCollectionOrders,
+  roundMoney,
 } from '../../utils/accounting';
 import {
   generateBatchOrdersPdf,
@@ -66,8 +83,48 @@ const EXPENSE_CATEGORIES: ExpenseCategory[] = [
   'Miscellaneous',
 ];
 
+function PaymentCollectionBadge({ status }: { status: PaymentCollectionStatus }) {
+  const styles =
+    status === 'Completed'
+      ? 'bg-emerald-50 text-emerald-700 border-emerald-200 dark:bg-emerald-500/15 dark:text-emerald-300 dark:border-emerald-500/30'
+      : status === 'Pending Payment'
+      ? 'bg-amber-50 text-amber-700 border-amber-200 dark:bg-amber-500/15 dark:text-amber-300 dark:border-amber-500/30'
+      : 'bg-red-50 text-red-700 border-red-200 dark:bg-red-500/15 dark:text-red-300 dark:border-red-500/30';
+
+  const Icon =
+    status === 'Completed' ? CheckCircle2 : status === 'Pending Payment' ? Clock : AlertCircle;
+
+  return (
+    <span
+      className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border text-[11px] font-semibold whitespace-nowrap ${styles}`}
+    >
+      <Icon className="w-3.5 h-3.5 shrink-0" />
+      <span>{status}</span>
+    </span>
+  );
+}
+
 export function AdminPaymentsView() {
   const { payments, users, orders, settings, recordCashPayment } = useApp();
+  const sym = settings.currencySymbol;
+
+  // Inline Order Dropdown Confirmation Desk state
+  const [queueFilter, setQueueFilter] = useState<'all' | 'Not Completed' | 'Pending Payment'>('all');
+  const [selectedQueueOrderId, setSelectedQueueOrderId] = useState('');
+  const [confirmAmount, setConfirmAmount] = useState('');
+  const [confirmMethod, setConfirmMethod] = useState<PaymentMethod>('Cash Collection');
+  const [confirmCollectedBy, setConfirmCollectedBy] = useState('');
+  const [confirmNotes, setConfirmNotes] = useState('');
+  const [confirmingOrder, setConfirmingOrder] = useState(false);
+
+  // Saved Payment Records & All Orders Ledger Tabs
+  const [historyTab, setHistoryTab] = useState<'records' | 'orders'>('records');
+  const [recordStatusFilter, setRecordStatusFilter] = useState<'All' | PaymentCollectionStatus>('All');
+  const [recordSearch, setRecordSearch] = useState('');
+  const [expandedRecordIds, setExpandedRecordIds] = useState<Record<string, boolean>>({});
+  const [expandedOrderIds, setExpandedOrderIds] = useState<Record<string, boolean>>({});
+
+  // General Account / Quick Modal state
   const [modalOpen, setModalOpen] = useState(false);
   const [shopId, setShopId] = useState('');
   const [orderId, setOrderId] = useState('');
@@ -78,18 +135,210 @@ export function AdminPaymentsView() {
   const [submitting, setSubmitting] = useState(false);
 
   const shops = useMemo(() => users.filter((u) => u.role !== 'super_admin'), [users]);
-  const unpaidOrdersForShop = useMemo(
+  const ordersById = useMemo(() => {
+    const map: Record<string, (typeof orders)[number]> = {};
+    orders.forEach((o) => {
+      map[o.id] = o;
+    });
+    return map;
+  }, [orders]);
+
+  // All non-cancelled/rejected/returned orders classified by 3-state payment status
+  const activeOrders = useMemo(
     () =>
-      orders.filter(
-        (o) =>
-          (!shopId || o.shopId === shopId) &&
-          o.outstandingBalance > 0 &&
-          !['Rejected', 'Cancelled', 'Returned'].includes(o.status)
-      ),
-    [orders, shopId]
+      orders
+        .filter((o) => !['Rejected', 'Cancelled', 'Returned'].includes(o.status))
+        .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()),
+    [orders]
+  );
+
+  // Unconfirmed orders shown in the Executive Admin dropdown list until payment === order total
+  const unconfirmedOrders = useMemo(() => getUnconfirmedCollectionOrders(orders), [orders]);
+
+  const filteredQueueOrders = useMemo(() => {
+    if (queueFilter === 'all') return unconfirmedOrders;
+    return unconfirmedOrders.filter((o) => getOrderPaymentCollectionState(o).status === queueFilter);
+  }, [unconfirmedOrders, queueFilter]);
+
+  const notCompletedCount = useMemo(
+    () => activeOrders.filter((o) => getOrderPaymentCollectionState(o).status === 'Not Completed').length,
+    [activeOrders]
+  );
+  const pendingPaymentCount = useMemo(
+    () => activeOrders.filter((o) => getOrderPaymentCollectionState(o).status === 'Pending Payment').length,
+    [activeOrders]
+  );
+  const completedOrdersCount = useMemo(
+    () => activeOrders.filter((o) => getOrderPaymentCollectionState(o).status === 'Completed').length,
+    [activeOrders]
+  );
+
+  // Keep selected dropdown order valid whenever orders change (e.g. once an order becomes Completed and leaves the dropdown!)
+  useEffect(() => {
+    if (filteredQueueOrders.length === 0) {
+      if (selectedQueueOrderId) setSelectedQueueOrderId('');
+      setConfirmAmount('');
+      return;
+    }
+    const stillExists = filteredQueueOrders.some((o) => o.id === selectedQueueOrderId);
+    if (!stillExists) {
+      const nextOrd = filteredQueueOrders[0];
+      const nextState = getOrderPaymentCollectionState(nextOrd);
+      setSelectedQueueOrderId(nextOrd.id);
+      setConfirmAmount(String(nextState.remaining));
+    }
+  }, [filteredQueueOrders, selectedQueueOrderId]);
+
+  const selectedQueueOrder = useMemo(
+    () => filteredQueueOrders.find((o) => o.id === selectedQueueOrderId) || filteredQueueOrders[0] || null,
+    [filteredQueueOrders, selectedQueueOrderId]
+  );
+
+  const selectedQueueState = useMemo(
+    () => (selectedQueueOrder ? getOrderPaymentCollectionState(selectedQueueOrder) : null),
+    [selectedQueueOrder]
+  );
+
+  const selectedQueueShop = useMemo(
+    () => (selectedQueueOrder ? users.find((u) => u.uid === selectedQueueOrder.shopId) : undefined),
+    [selectedQueueOrder, users]
+  );
+
+  // Live preview of what confirming confirmAmount will result in
+  const parsedConfirmAmount = roundMoney(Number(confirmAmount) || 0);
+  const projectedState = useMemo(() => {
+    if (!selectedQueueOrder || !selectedQueueState) return null;
+    if (parsedConfirmAmount <= 0) return null;
+    if (parsedConfirmAmount > selectedQueueState.remaining + 0.01) {
+      return { error: `Entered amount exceeds remaining balance of ${formatCurrency(selectedQueueState.remaining, sym)}.` };
+    }
+    const nextReceived = roundMoney(selectedQueueState.received + parsedConfirmAmount);
+    return {
+      next: getOrderPaymentCollectionState({
+        grandTotal: selectedQueueOrder.grandTotal,
+        cashReceived: nextReceived,
+      }),
+    };
+  }, [parsedConfirmAmount, selectedQueueOrder, selectedQueueState, sym]);
+
+  const unpaidOrdersForModalShop = useMemo(
+    () =>
+      unconfirmedOrders.filter((o) => !shopId || o.shopId === shopId),
+    [unconfirmedOrders, shopId]
+  );
+
+  const modalSelectedOrder = useMemo(
+    () => unpaidOrdersForModalShop.find((o) => o.id === orderId) || null,
+    [unpaidOrdersForModalShop, orderId]
   );
 
   const totalCollected = payments.reduce((sum, p) => sum + p.amount, 0);
+
+  // Resolve items & live/saved status for every payment record (including legacy records via ordersById fallback)
+  const enrichedPayments = useMemo(() => {
+    return payments.map((p) => {
+      const linkedOrder = p.orderId ? ordersById[p.orderId] : undefined;
+      const items: PaymentRecordItem[] =
+        p.items && p.items.length > 0
+          ? p.items
+          : linkedOrder
+          ? linkedOrder.items.map((it) => ({
+              productId: it.productId,
+              productName: it.productName,
+              sku: it.sku,
+              unitType: it.unitType,
+              quantity: it.quantity,
+              unitPrice: it.unitPrice,
+              lineTotal: it.lineTotal,
+            }))
+          : [];
+      const orderTotal = p.orderTotal ?? linkedOrder?.grandTotal ?? p.amount;
+      const liveOrderState = linkedOrder ? getOrderPaymentCollectionState(linkedOrder) : null;
+      const status: PaymentCollectionStatus =
+        liveOrderState?.status ??
+        p.collectionStatus ??
+        (p.remainingBalance !== undefined
+          ? p.remainingBalance <= 0.01
+            ? 'Completed'
+            : 'Pending Payment'
+          : 'Completed');
+      const remainingBalance = liveOrderState?.remaining ?? p.remainingBalance ?? 0;
+      const cumulativeReceived = liveOrderState?.received ?? p.cumulativeCashReceived ?? p.amount;
+      return {
+        payment: p,
+        linkedOrder,
+        items,
+        orderTotal,
+        status,
+        remainingBalance,
+        cumulativeReceived,
+      };
+    });
+  }, [payments, ordersById]);
+
+  const filteredPayments = useMemo(() => {
+    const q = recordSearch.trim().toLowerCase();
+    return enrichedPayments.filter((row) => {
+      if (recordStatusFilter !== 'All' && row.status !== recordStatusFilter) return false;
+      if (!q) return true;
+      const itemMatch = row.items.some(
+        (it) => it.productName.toLowerCase().includes(q) || it.sku.toLowerCase().includes(q)
+      );
+      return (
+        row.payment.receiptNumber.toLowerCase().includes(q) ||
+        row.payment.shopName.toLowerCase().includes(q) ||
+        (row.payment.orderNumber || '').toLowerCase().includes(q) ||
+        itemMatch
+      );
+    });
+  }, [enrichedPayments, recordStatusFilter, recordSearch]);
+
+  const filteredAllOrders = useMemo(() => {
+    const q = recordSearch.trim().toLowerCase();
+    return activeOrders.filter((ord) => {
+      const st = getOrderPaymentCollectionState(ord).status;
+      if (recordStatusFilter !== 'All' && st !== recordStatusFilter) return false;
+      if (!q) return true;
+      const itemMatch = ord.items.some(
+        (it) => it.productName.toLowerCase().includes(q) || it.sku.toLowerCase().includes(q)
+      );
+      return (
+        ord.orderNumber.toLowerCase().includes(q) ||
+        ord.shopName.toLowerCase().includes(q) ||
+        itemMatch
+      );
+    });
+  }, [activeOrders, recordStatusFilter, recordSearch]);
+
+  const handleConfirmSelectedOrderPayment = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!selectedQueueOrder || !selectedQueueState) return;
+    if (parsedConfirmAmount <= 0 || parsedConfirmAmount > selectedQueueState.remaining + 0.01) return;
+
+    setConfirmingOrder(true);
+    try {
+      const ok = await recordCashPayment({
+        shopId: selectedQueueOrder.shopId,
+        orderId: selectedQueueOrder.id,
+        amount: parsedConfirmAmount,
+        method: confirmMethod,
+        collectedBy: confirmCollectedBy.trim() || undefined,
+        notes: confirmNotes.trim() || undefined,
+        idempotencyKey: `pay-${selectedQueueOrder.shopId}-${selectedQueueOrder.id}-${Date.now()}`,
+      });
+      if (ok) {
+        const remainingAfter = roundMoney(Math.max(0, selectedQueueState.remaining - parsedConfirmAmount));
+        setConfirmNotes('');
+        if (remainingAfter > 0.01) {
+          setConfirmAmount(String(remainingAfter));
+        } else {
+          setConfirmAmount('');
+        }
+      }
+    } finally {
+      setConfirmingOrder(false);
+    }
+  };
 
   const handleRecord = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -97,7 +346,7 @@ export function AdminPaymentsView() {
     if (!targetShopId) return;
     setSubmitting(true);
     try {
-      await recordCashPayment({
+      const ok = await recordCashPayment({
         shopId: targetShopId,
         orderId: orderId || undefined,
         amount: Number(amount),
@@ -106,10 +355,12 @@ export function AdminPaymentsView() {
         notes: notes.trim() || undefined,
         idempotencyKey: `pay-${targetShopId}-${orderId || 'acct'}-${Date.now()}`,
       });
-      setModalOpen(false);
-      setAmount('');
-      setOrderId('');
-      setNotes('');
+      if (ok) {
+        setModalOpen(false);
+        setAmount('');
+        setOrderId('');
+        setNotes('');
+      }
     } finally {
       setSubmitting(false);
     }
@@ -119,23 +370,39 @@ export function AdminPaymentsView() {
     <div className="space-y-6">
       <SectionHeader
         title="Cash Payments & Collections"
-        description="Cash-only settlement registry supporting Cash on Delivery, field collections, partial payments, and ledger reconciliation."
+        description="Inspect every shop order code, ordered products, quantities, and confirm cash received. Orders stay in the confirmation dropdown until fully paid."
         actions={
           <>
             <button
               type="button"
               onClick={() =>
                 exportRowsToCsv(
-                  'cash-payments.csv',
-                  ['Receipt', 'Date', 'Shop', 'Order', 'Method', 'Amount', 'Collected By'],
-                  payments.map((p) => [
-                    p.receiptNumber,
-                    new Date(p.createdAt).toLocaleDateString('en-IN'),
-                    p.shopName,
-                    p.orderNumber || 'Account Credit',
-                    p.method,
-                    p.amount,
-                    p.collectedBy || '',
+                  'cash-payments-collections.csv',
+                  [
+                    'Receipt #',
+                    'Date',
+                    'Shop',
+                    'Order Code',
+                    'Ordered Products & Quantities',
+                    'Order Amount',
+                    'Amount Confirmed',
+                    'Remaining Balance',
+                    'Payment Status',
+                    'Method',
+                    'Collected By',
+                  ],
+                  enrichedPayments.map((r) => [
+                    r.payment.receiptNumber,
+                    new Date(r.payment.createdAt).toLocaleDateString('en-IN'),
+                    r.payment.shopName,
+                    r.payment.orderNumber || 'Account Credit',
+                    r.items.map((it) => `${it.productName} (${it.quantity} ${it.unitType})`).join('; ') || 'General Settlement',
+                    r.orderTotal,
+                    r.payment.amount,
+                    r.remainingBalance,
+                    r.status,
+                    r.payment.method,
+                    r.payment.collectedBy || '',
                   ])
                 )
               }
@@ -149,82 +416,768 @@ export function AdminPaymentsView() {
               onClick={() => {
                 const firstShop = shops[0]?.uid || '';
                 setShopId(firstShop);
+                setOrderId('');
+                setAmount('');
                 setModalOpen(true);
               }}
               className="inline-flex items-center gap-2 px-4 py-2.5 text-sm font-medium rounded-xl bg-[var(--accent)] text-white"
             >
               <Plus className="w-4 h-4" />
-              Record Cash Collection
+              General Collection
             </button>
           </>
         }
       />
 
-      <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
         <StatCard
-          label="Total Cash Recorded"
-          value={formatCurrency(totalCollected, settings.currencySymbol)}
+          label="Total Cash Confirmed"
+          value={formatCurrency(totalCollected, sym)}
+          subtext={`${payments.length} saved payment receipt${payments.length === 1 ? '' : 's'}`}
           tone="positive"
           icon={<Banknote className="w-4 h-4" />}
         />
-        <StatCard label="Payment Receipts" value={String(payments.length)} icon={<FileText className="w-4 h-4" />} />
         <StatCard
-          label="Open Unpaid / Partial Orders"
-          value={String(orders.filter((o) => o.outstandingBalance > 0 && !['Rejected', 'Cancelled', 'Returned'].includes(o.status)).length)}
-          tone="warning"
-          icon={<BookOpen className="w-4 h-4" />}
+          label="Not Completed Orders"
+          value={String(notCompletedCount)}
+          subtext="No payment confirmed yet"
+          tone={notCompletedCount > 0 ? 'danger' : 'neutral'}
+          icon={<AlertCircle className="w-4 h-4" />}
+        />
+        <StatCard
+          label="Pending Payment Orders"
+          value={String(pendingPaymentCount)}
+          subtext="Partial amount received"
+          tone={pendingPaymentCount > 0 ? 'warning' : 'neutral'}
+          icon={<Clock className="w-4 h-4" />}
+        />
+        <StatCard
+          label="Completed Orders"
+          value={String(completedOrdersCount)}
+          subtext="Confirmed equal to order total"
+          tone="positive"
+          icon={<CheckCircle2 className="w-4 h-4" />}
         />
       </div>
 
-      <div className="card-shell p-5 overflow-x-auto">
-        {payments.length === 0 ? (
-          <EmptyState title="No cash collections recorded" description="Record cash receipts against orders or shop accounts." />
+      {/* Executive Admin Order Payment Confirmation Dropdown Desk */}
+      <div className="card-shell p-4 sm:p-6 space-y-5">
+        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3 pb-4 border-b border-[#E9EBEF] dark:border-[#30333A]">
+          <div>
+            <h2 className="text-base font-semibold tracking-tight">
+              Order Payment Confirmation Queue ({unconfirmedOrders.length} open)
+            </h2>
+            <p className="text-xs text-[#858B95] mt-0.5">
+              Select an order from the dropdown list to review its order code, products, quantities, and confirm received payment. Completed orders automatically leave this dropdown.
+            </p>
+          </div>
+          <div className="inline-flex p-1 rounded-xl bg-[#F7F8FA] dark:bg-[#101114] border border-[#E9EBEF] dark:border-[#30333A] self-start lg:self-auto">
+            {(
+              [
+                { id: 'all', label: `All Open (${unconfirmedOrders.length})` },
+                { id: 'Not Completed', label: `Not Completed (${notCompletedCount})` },
+                { id: 'Pending Payment', label: `Pending Payment (${pendingPaymentCount})` },
+              ] as const
+            ).map((tab) => (
+              <button
+                key={tab.id}
+                type="button"
+                onClick={() => setQueueFilter(tab.id)}
+                className={`px-3 py-1.5 rounded-lg text-xs font-medium whitespace-nowrap transition-colors ${
+                  queueFilter === tab.id
+                    ? 'bg-[#17191C] text-white dark:bg-white dark:text-[#101114]'
+                    : 'text-[#858B95] hover:text-[#17191C] dark:hover:text-white'
+                }`}
+              >
+                {tab.label}
+              </button>
+            ))}
+          </div>
+        </div>
+
+        {filteredQueueOrders.length === 0 ? (
+          <div className="p-6 rounded-2xl bg-emerald-50/70 dark:bg-emerald-500/10 border border-emerald-200 dark:border-emerald-500/30 flex items-center gap-3 text-emerald-800 dark:text-emerald-300">
+            <CheckCircle2 className="w-5 h-5 shrink-0" />
+            <div className="text-xs sm:text-sm">
+              <strong className="font-semibold">
+                {unconfirmedOrders.length === 0
+                  ? 'All active shop orders are Completed!'
+                  : `No orders in "${queueFilter}".`}
+              </strong>{' '}
+              Every confirmed payment and its ordered products are preserved in the records table below.
+            </div>
+          </div>
         ) : (
-          <table className="w-full text-sm">
-            <thead>
-              <tr className="border-b border-[#E9EBEF] dark:border-[#30333A] text-left text-xs text-[#858B95]">
-                <th className="pb-3 font-medium">Receipt #</th>
-                <th className="pb-3 font-medium">Date</th>
-                <th className="pb-3 font-medium">Shop</th>
-                <th className="pb-3 font-medium">Order Ref</th>
-                <th className="pb-3 font-medium">Method</th>
-                <th className="pb-3 font-medium">Collected By</th>
-                <th className="pb-3 font-medium text-right">Amount</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-[#E9EBEF] dark:divide-[#30333A]">
-              {payments.map((p) => {
-                const payShop = users.find((u) => u.uid === p.shopId);
-                return (
-                <tr key={p.id}>
-                  <td className="py-3.5 pr-4 font-mono-num font-medium">{p.receiptNumber}</td>
-                  <td className="py-3.5 pr-4 text-xs text-[#858B95]">{new Date(p.createdAt).toLocaleDateString('en-IN')}</td>
-                  <td className="py-3.5 pr-4">
-                    <div className="flex items-center gap-2">
+          <div className="space-y-5">
+            {/* Order Selector Dropdown */}
+            <div>
+              <label
+                htmlFor="confirm-order-dropdown"
+                className="block text-xs font-semibold text-[#858B95] mb-1.5"
+              >
+                Select Shop Order to Inspect &amp; Confirm Payment
+              </label>
+              <select
+                id="confirm-order-dropdown"
+                value={selectedQueueOrder?.id || ''}
+                onChange={(e) => {
+                  const nextId = e.target.value;
+                  setSelectedQueueOrderId(nextId);
+                  const found = filteredQueueOrders.find((o) => o.id === nextId);
+                  if (found) {
+                    const st = getOrderPaymentCollectionState(found);
+                    setConfirmAmount(String(st.remaining));
+                  }
+                }}
+                className="w-full px-4 py-3 text-sm font-medium rounded-xl border border-[#E9EBEF] dark:border-[#30333A] bg-white dark:bg-[#101114] focus:outline-none focus:border-[var(--accent)]"
+              >
+                {filteredQueueOrders.map((ord) => {
+                  const st = getOrderPaymentCollectionState(ord);
+                  const totalQty = ord.items.reduce((s, it) => s + it.quantity, 0);
+                  return (
+                    <option key={ord.id} value={ord.id}>
+                      {ord.orderNumber} · {ord.shopName} · {ord.items.length} product{ord.items.length === 1 ? '' : 's'} ({totalQty} qty) · Total {formatCurrency(st.total, sym)} · Paid {formatCurrency(st.received, sym)} · Due {formatCurrency(st.remaining, sym)} [{st.status}]
+                    </option>
+                  );
+                })}
+              </select>
+            </div>
+
+            {/* Full Selected Order Breakdown + Confirmation Controls */}
+            {selectedQueueOrder && selectedQueueState && (
+              <div className="grid grid-cols-1 xl:grid-cols-12 gap-5">
+                {/* Left: Complete Order Code, Shop Identity & Ordered Products Table */}
+                <div className="xl:col-span-7 rounded-2xl border border-[#E9EBEF] dark:border-[#30333A] bg-[#F7F8FA]/60 dark:bg-[#101114]/60 p-4 sm:p-5 space-y-4">
+                  <div className="flex flex-wrap items-start justify-between gap-3">
+                    <div className="flex items-center gap-3 min-w-0">
                       <UserAvatar
-                        src={payShop?.avatarUrl}
-                        name={p.shopName}
-                        fallbackName={payShop?.fullName}
-                        size="xs"
+                        src={selectedQueueShop?.avatarUrl}
+                        name={selectedQueueOrder.shopName}
+                        fallbackName={selectedQueueShop?.fullName}
+                        size="md"
                       />
-                      <span className="font-medium">{p.shopName}</span>
+                      <div className="min-w-0">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span className="font-mono-num text-sm font-bold text-[var(--accent)]">
+                            {selectedQueueOrder.orderNumber}
+                          </span>
+                          <span className="text-sm font-semibold truncate">
+                            {selectedQueueOrder.shopName}
+                          </span>
+                        </div>
+                        <div className="text-xs text-[#858B95] mt-0.5">
+                          Placed {new Date(selectedQueueOrder.createdAt).toLocaleString('en-IN')} · Order Status:{' '}
+                          <StatusText status={selectedQueueOrder.status} />
+                        </div>
+                      </div>
                     </div>
-                  </td>
-                  <td className="py-3.5 pr-4 font-mono-num text-xs">{p.orderNumber || 'General Ledger'}</td>
-                  <td className="py-3.5 pr-4 text-xs">{p.method}</td>
-                  <td className="py-3.5 pr-4 text-xs text-[#858B95]">{p.collectedBy || 'Admin Desk'}</td>
-                  <td className="py-3.5 text-right font-mono-num font-semibold text-emerald-600 dark:text-emerald-400">
-                    +{formatCurrency(p.amount, settings.currencySymbol)}
-                  </td>
-                </tr>
-                );
-              })}
-            </tbody>
-          </table>
+                    <PaymentCollectionBadge status={selectedQueueState.status} />
+                  </div>
+
+                  {/* Ordered Products & Quantities Table */}
+                  <div className="rounded-xl border border-[#E9EBEF] dark:border-[#30333A] bg-white dark:bg-[#191B20] overflow-hidden">
+                    <div className="px-3.5 py-2.5 border-b border-[#E9EBEF] dark:border-[#30333A] flex items-center justify-between text-xs">
+                      <span className="font-semibold inline-flex items-center gap-1.5">
+                        <Package className="w-3.5 h-3.5 text-[var(--accent)]" />
+                        Ordered Products &amp; Quantities
+                      </span>
+                      <span className="font-mono-num text-[#858B95]">
+                        {selectedQueueOrder.items.length} item{selectedQueueOrder.items.length === 1 ? '' : 's'} ·{' '}
+                        {selectedQueueOrder.items.reduce((s, it) => s + it.quantity, 0)} total qty
+                      </span>
+                    </div>
+                    <div className="overflow-x-auto">
+                      <table className="w-full text-xs">
+                        <thead>
+                          <tr className="bg-[#F7F8FA] dark:bg-[#22252B] text-[#858B95] text-left">
+                            <th className="py-2 px-3 font-medium">Product</th>
+                            <th className="py-2 px-3 font-medium text-right">Qty</th>
+                            <th className="py-2 px-3 font-medium text-right">Unit Price</th>
+                            <th className="py-2 px-3 font-medium text-right">Amount</th>
+                          </tr>
+                        </thead>
+                        <tbody className="divide-y divide-[#E9EBEF] dark:divide-[#30333A]">
+                          {selectedQueueOrder.items.map((item) => (
+                            <tr key={`${selectedQueueOrder.id}-${item.productId}`}>
+                              <td className="py-2.5 px-3">
+                                <div className="font-medium text-[#17191C] dark:text-[#F5F5F5]">
+                                  {item.productName}
+                                </div>
+                                <div className="text-[11px] font-mono-num text-[#858B95]">{item.sku}</div>
+                              </td>
+                              <td className="py-2.5 px-3 text-right font-mono-num font-semibold whitespace-nowrap">
+                                {item.quantity} {item.unitType}
+                              </td>
+                              <td className="py-2.5 px-3 text-right font-mono-num whitespace-nowrap">
+                                {formatCurrency(item.unitPrice, sym)}
+                              </td>
+                              <td className="py-2.5 px-3 text-right font-mono-num font-semibold whitespace-nowrap">
+                                {formatCurrency(item.lineTotal, sym)}
+                              </td>
+                            </tr>
+                          ))}
+                        </tbody>
+                        <tfoot className="bg-[#F7F8FA]/80 dark:bg-[#22252B]/60 border-t border-[#E9EBEF] dark:border-[#30333A]">
+                          <tr>
+                            <td colSpan={3} className="py-2.5 px-3 font-semibold text-right">
+                              Order Total Amount
+                            </td>
+                            <td className="py-2.5 px-3 font-mono-num font-bold text-right text-sm">
+                              {formatCurrency(selectedQueueState.total, sym)}
+                            </td>
+                          </tr>
+                        </tfoot>
+                      </table>
+                    </div>
+                  </div>
+
+                  {/* Progress & Balance Breakdown */}
+                  <div className="space-y-2">
+                    <div className="grid grid-cols-3 gap-2.5 text-xs">
+                      <div className="p-2.5 rounded-xl bg-white dark:bg-[#191B20] border border-[#E9EBEF] dark:border-[#30333A]">
+                        <div className="text-[#858B95]">Order Amount</div>
+                        <div className="font-mono-num font-semibold text-sm mt-0.5">
+                          {formatCurrency(selectedQueueState.total, sym)}
+                        </div>
+                      </div>
+                      <div className="p-2.5 rounded-xl bg-white dark:bg-[#191B20] border border-[#E9EBEF] dark:border-[#30333A]">
+                        <div className="text-[#858B95]">Confirmed Paid</div>
+                        <div className="font-mono-num font-semibold text-sm text-emerald-600 dark:text-emerald-400 mt-0.5">
+                          {formatCurrency(selectedQueueState.received, sym)}
+                        </div>
+                      </div>
+                      <div className="p-2.5 rounded-xl bg-white dark:bg-[#191B20] border border-[#E9EBEF] dark:border-[#30333A]">
+                        <div className="text-[#858B95]">Remaining Due</div>
+                        <div className="font-mono-num font-semibold text-sm text-amber-600 dark:text-amber-400 mt-0.5">
+                          {formatCurrency(selectedQueueState.remaining, sym)}
+                        </div>
+                      </div>
+                    </div>
+                    <div className="h-2 rounded-full bg-[#E9EBEF] dark:bg-[#2A2E37] overflow-hidden">
+                      <div
+                        className={`h-full rounded-full transition-all ${
+                          selectedQueueState.status === 'Pending Payment'
+                            ? 'bg-amber-500'
+                            : 'bg-emerald-500'
+                        }`}
+                        style={{ width: `${selectedQueueState.percentPaid}%` }}
+                      />
+                    </div>
+                  </div>
+                </div>
+
+                {/* Right: Executive Admin Payment Confirmation Form */}
+                <form
+                  onSubmit={handleConfirmSelectedOrderPayment}
+                  className="xl:col-span-5 rounded-2xl border border-[#E9EBEF] dark:border-[#30333A] bg-white dark:bg-[#191B20] p-4 sm:p-5 flex flex-col justify-between gap-4"
+                >
+                  <div className="space-y-4">
+                    <div>
+                      <h3 className="text-sm font-semibold">Confirm Payment for {selectedQueueOrder.orderNumber}</h3>
+                      <p className="text-xs text-[#858B95] mt-0.5">
+                        Enter the exact cash amount received. Lower amounts save as <strong>Pending Payment</strong>; matching the remaining due marks it <strong>Completed</strong>.
+                      </p>
+                    </div>
+
+                    <div>
+                      <div className="flex items-center justify-between mb-1">
+                        <label htmlFor="confirm-amount-input" className="text-xs font-medium text-[#858B95]">
+                          Amount Received ({sym}) *
+                        </label>
+                        <div className="flex items-center gap-1.5">
+                          <button
+                            type="button"
+                            onClick={() => setConfirmAmount(String(roundMoney(selectedQueueState.remaining / 2)))}
+                            className="px-2 py-0.5 rounded-md text-[11px] font-medium border border-[#E9EBEF] dark:border-[#30333A] text-[#858B95] hover:text-[var(--accent)]"
+                          >
+                            50%
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setConfirmAmount(String(selectedQueueState.remaining))}
+                            className="px-2 py-0.5 rounded-md text-[11px] font-semibold bg-[var(--accent-soft)] text-[var(--accent)]"
+                          >
+                            Full Due ({formatCurrency(selectedQueueState.remaining, sym)})
+                          </button>
+                        </div>
+                      </div>
+                      <input
+                        id="confirm-amount-input"
+                        type="number"
+                        min={0.01}
+                        max={selectedQueueState.remaining}
+                        step="0.01"
+                        required
+                        value={confirmAmount}
+                        onChange={(e) => setConfirmAmount(e.target.value)}
+                        placeholder={`Up to ${selectedQueueState.remaining}`}
+                        className="w-full px-3.5 py-2.5 text-sm font-mono-num font-semibold rounded-xl border border-[#E9EBEF] dark:border-[#30333A] bg-white dark:bg-[#101114]"
+                      />
+                    </div>
+
+                    {projectedState && (
+                      <div
+                        className={`p-3 rounded-xl text-xs border ${
+                          'error' in projectedState
+                            ? 'bg-red-50 border-red-200 text-red-700 dark:bg-red-500/10 dark:border-red-500/30 dark:text-red-300'
+                            : projectedState.next.isFullyConfirmed
+                            ? 'bg-emerald-50 border-emerald-200 text-emerald-700 dark:bg-emerald-500/10 dark:border-emerald-500/30 dark:text-emerald-300'
+                            : 'bg-amber-50 border-amber-200 text-amber-800 dark:bg-amber-500/10 dark:border-amber-500/30 dark:text-amber-300'
+                        }`}
+                      >
+                        {'error' in projectedState ? (
+                          projectedState.error
+                        ) : projectedState.next.isFullyConfirmed ? (
+                          <>
+                            Confirming <strong>{formatCurrency(parsedConfirmAmount, sym)}</strong> will mark{' '}
+                            <strong className="font-mono-num">{selectedQueueOrder.orderNumber}</strong> as{' '}
+                            <strong>Completed</strong> and save the full product record below.
+                          </>
+                        ) : (
+                          <>
+                            Confirming <strong>{formatCurrency(parsedConfirmAmount, sym)}</strong> is lower than the order total — order will show{' '}
+                            <strong>Pending Payment</strong> with{' '}
+                            <strong className="font-mono-num">{formatCurrency(projectedState.next.remaining, sym)}</strong> remaining.
+                          </>
+                        )}
+                      </div>
+                    )}
+
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                      <div>
+                        <label htmlFor="confirm-method" className="block text-xs font-medium text-[#858B95] mb-1">
+                          Collection Method
+                        </label>
+                        <select
+                          id="confirm-method"
+                          value={confirmMethod}
+                          onChange={(e) => setConfirmMethod(e.target.value as PaymentMethod)}
+                          className="w-full px-3 py-2 text-xs rounded-xl border border-[#E9EBEF] dark:border-[#30333A] bg-white dark:bg-[#101114]"
+                        >
+                          <option value="Cash on Delivery">Cash on Delivery</option>
+                          <option value="Cash Collection">Cash Collection</option>
+                          <option value="Cash Settlement">Cash Settlement</option>
+                        </select>
+                      </div>
+                      <div>
+                        <label htmlFor="confirm-collector" className="block text-xs font-medium text-[#858B95] mb-1">
+                          Collected By
+                        </label>
+                        <input
+                          id="confirm-collector"
+                          value={confirmCollectedBy}
+                          onChange={(e) => setConfirmCollectedBy(e.target.value)}
+                          placeholder="Admin / Route Driver"
+                          className="w-full px-3 py-2 text-xs rounded-xl border border-[#E9EBEF] dark:border-[#30333A] bg-white dark:bg-[#101114]"
+                        />
+                      </div>
+                    </div>
+
+                    <div>
+                      <label htmlFor="confirm-notes" className="block text-xs font-medium text-[#858B95] mb-1">
+                        Confirmation Notes (Optional)
+                      </label>
+                      <input
+                        id="confirm-notes"
+                        value={confirmNotes}
+                        onChange={(e) => setConfirmNotes(e.target.value)}
+                        placeholder="Cash verified, receipt signed..."
+                        className="w-full px-3 py-2 text-xs rounded-xl border border-[#E9EBEF] dark:border-[#30333A] bg-white dark:bg-[#101114]"
+                      />
+                    </div>
+                  </div>
+
+                  <button
+                    type="submit"
+                    disabled={
+                      confirmingOrder ||
+                      parsedConfirmAmount <= 0 ||
+                      parsedConfirmAmount > selectedQueueState.remaining + 0.01
+                    }
+                    className="w-full py-3 px-4 rounded-xl text-sm font-semibold text-white bg-[var(--accent)] hover:opacity-95 disabled:opacity-45 inline-flex items-center justify-center gap-2"
+                  >
+                    <CheckCircle2 className="w-4 h-4" />
+                    <span>
+                      {confirmingOrder
+                        ? 'Confirming & Saving...'
+                        : projectedState && 'next' in projectedState && projectedState.next?.isFullyConfirmed
+                        ? `Confirm Full Payment (${formatCurrency(parsedConfirmAmount, sym)})`
+                        : `Confirm Partial Payment (${formatCurrency(parsedConfirmAmount, sym)})`}
+                    </span>
+                  </button>
+                </form>
+              </div>
+            )}
+          </div>
         )}
       </div>
 
-      <Modal open={modalOpen} onClose={() => setModalOpen(false)} title="Record Cash Collection" subtitle="Applies partial or full cash settlement and posts a credit entry to the shop ledger.">
+      {/* Saved Payment & Collection Records + All Orders Status Ledger */}
+      <div className="card-shell p-4 sm:p-5 space-y-4">
+        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+          <div className="flex flex-wrap items-center gap-2">
+            <div className="inline-flex p-1 rounded-xl bg-[#F7F8FA] dark:bg-[#101114] border border-[#E9EBEF] dark:border-[#30333A]">
+              <button
+                type="button"
+                onClick={() => setHistoryTab('records')}
+                className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors ${
+                  historyTab === 'records'
+                    ? 'bg-[#17191C] text-white dark:bg-white dark:text-[#101114]'
+                    : 'text-[#858B95]'
+                }`}
+              >
+                Saved Payment Records ({payments.length})
+              </button>
+              <button
+                type="button"
+                onClick={() => setHistoryTab('orders')}
+                className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors ${
+                  historyTab === 'orders'
+                    ? 'bg-[#17191C] text-white dark:bg-white dark:text-[#101114]'
+                    : 'text-[#858B95]'
+                }`}
+              >
+                All Orders Payment Tracker ({activeOrders.length})
+              </button>
+            </div>
+
+            <div className="inline-flex flex-wrap p-1 rounded-xl bg-white dark:bg-[#191B20] border border-[#E9EBEF] dark:border-[#30333A] gap-1">
+              {(['All', 'Completed', 'Pending Payment', 'Not Completed'] as const).map((st) => (
+                <button
+                  key={st}
+                  type="button"
+                  onClick={() => setRecordStatusFilter(st)}
+                  className={`px-2.5 py-1 rounded-lg text-xs font-medium whitespace-nowrap ${
+                    recordStatusFilter === st
+                      ? 'bg-[var(--accent)] text-white'
+                      : 'text-[#858B95] hover:text-[#17191C] dark:hover:text-white'
+                  }`}
+                >
+                  {st}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          <div className="relative w-full lg:w-64">
+            <Search className="w-4 h-4 text-[#858B95] absolute left-3 top-1/2 -translate-y-1/2" />
+            <input
+              value={recordSearch}
+              onChange={(e) => setRecordSearch(e.target.value)}
+              placeholder="Search receipt, order code, product..."
+              aria-label="Search payment records"
+              className="w-full pl-9 pr-3 py-2 text-xs rounded-xl border border-[#E9EBEF] dark:border-[#30333A] bg-white dark:bg-[#101114]"
+            />
+          </div>
+        </div>
+
+        {historyTab === 'records' ? (
+          filteredPayments.length === 0 ? (
+            <EmptyState
+              title="No matching payment records"
+              description="Confirmed cash collections will appear here with their order code, ordered products, quantities, and payment status."
+            />
+          ) : (
+            <div className="overflow-x-auto">
+              <table className="w-full text-sm">
+                <thead>
+                  <tr className="border-b border-[#E9EBEF] dark:border-[#30333A] text-left text-xs text-[#858B95]">
+                    <th className="pb-3 pr-3 font-medium">Receipt &amp; Date</th>
+                    <th className="pb-3 pr-3 font-medium">Shop</th>
+                    <th className="pb-3 pr-3 font-medium">Order Code</th>
+                    <th className="pb-3 pr-3 font-medium">Ordered Products &amp; Qty</th>
+                    <th className="pb-3 pr-3 font-medium">Status</th>
+                    <th className="pb-3 pr-3 font-medium text-right">Order Amt</th>
+                    <th className="pb-3 font-medium text-right">Confirmed Paid</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-[#E9EBEF] dark:divide-[#30333A]">
+                  {filteredPayments.map((row) => {
+                    const p = row.payment;
+                    const payShop = users.find((u) => u.uid === p.shopId);
+                    const isExpanded = Boolean(expandedRecordIds[p.id]);
+                    const totalQty = row.items.reduce((s, it) => s + it.quantity, 0);
+
+                    return (
+                      <React.Fragment key={p.id}>
+                        <tr className="hover:bg-[#F7F8FA]/60 dark:hover:bg-[#22252B]/30">
+                          <td className="py-3.5 pr-3 align-top whitespace-nowrap">
+                            <div className="font-mono-num font-semibold text-xs">{p.receiptNumber}</div>
+                            <div className="text-[11px] text-[#858B95] mt-0.5">
+                              {new Date(p.createdAt).toLocaleString('en-IN', {
+                                day: '2-digit',
+                                month: 'short',
+                                year: 'numeric',
+                                hour: '2-digit',
+                                minute: '2-digit',
+                              })}
+                            </div>
+                          </td>
+                          <td className="py-3.5 pr-3 align-top">
+                            <div className="flex items-center gap-2">
+                              <UserAvatar
+                                src={payShop?.avatarUrl}
+                                name={p.shopName}
+                                fallbackName={payShop?.fullName}
+                                size="xs"
+                              />
+                              <div className="min-w-0">
+                                <div className="font-medium text-xs truncate">{p.shopName}</div>
+                                <div className="text-[11px] text-[#858B95] truncate">
+                                  {p.method} · {p.collectedBy || 'Admin Desk'}
+                                </div>
+                              </div>
+                            </div>
+                          </td>
+                          <td className="py-3.5 pr-3 align-top whitespace-nowrap">
+                            <span className="font-mono-num text-xs font-semibold text-[var(--accent)]">
+                              {p.orderNumber || 'Account Credit'}
+                            </span>
+                          </td>
+                          <td className="py-3.5 pr-3 align-top">
+                            {row.items.length === 0 ? (
+                              <span className="text-xs text-[#858B95]">General account settlement</span>
+                            ) : (
+                              <div className="space-y-1 max-w-xs">
+                                <div className="text-xs text-[#17191C] dark:text-[#F5F5F5] line-clamp-2">
+                                  {row.items
+                                    .slice(0, 2)
+                                    .map((it) => `${it.productName} × ${it.quantity} ${it.unitType}`)
+                                    .join(', ')}
+                                  {row.items.length > 2 ? ` +${row.items.length - 2} more` : ''}
+                                </div>
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    setExpandedRecordIds((prev) => ({ ...prev, [p.id]: !prev[p.id] }))
+                                  }
+                                  className="inline-flex items-center gap-1 text-[11px] font-semibold text-[var(--accent)] hover:underline"
+                                >
+                                  <span>
+                                    {isExpanded
+                                      ? 'Hide product breakdown'
+                                      : `View ${row.items.length} product${row.items.length === 1 ? '' : 's'} (${totalQty} qty)`}
+                                  </span>
+                                  {isExpanded ? (
+                                    <ChevronUp className="w-3 h-3" />
+                                  ) : (
+                                    <ChevronDown className="w-3 h-3" />
+                                  )}
+                                </button>
+                              </div>
+                            )}
+                          </td>
+                          <td className="py-3.5 pr-3 align-top">
+                            <PaymentCollectionBadge status={row.status} />
+                            {row.remainingBalance > 0.01 && (
+                              <div className="text-[11px] font-mono-num text-amber-600 dark:text-amber-400 mt-1">
+                                Due: {formatCurrency(row.remainingBalance, sym)}
+                              </div>
+                            )}
+                          </td>
+                          <td className="py-3.5 pr-3 align-top text-right font-mono-num text-xs whitespace-nowrap">
+                            <div>{formatCurrency(row.orderTotal, sym)}</div>
+                            <div className="text-[11px] text-[#858B95]">
+                              Total Paid: {formatCurrency(row.cumulativeReceived, sym)}
+                            </div>
+                          </td>
+                          <td className="py-3.5 align-top text-right font-mono-num font-semibold text-emerald-600 dark:text-emerald-400 whitespace-nowrap">
+                            +{formatCurrency(p.amount, sym)}
+                          </td>
+                        </tr>
+                        {isExpanded && row.items.length > 0 && (
+                          <tr className="bg-[#F7F8FA]/80 dark:bg-[#101114]/70">
+                            <td colSpan={7} className="p-3.5">
+                              <div className="rounded-xl border border-[#E9EBEF] dark:border-[#30333A] bg-white dark:bg-[#191B20] overflow-hidden">
+                                <table className="w-full text-xs">
+                                  <thead>
+                                    <tr className="bg-[#F7F8FA] dark:bg-[#22252B] text-[#858B95] text-left">
+                                      <th className="py-2 px-3 font-medium">Product</th>
+                                      <th className="py-2 px-3 font-medium">SKU</th>
+                                      <th className="py-2 px-3 font-medium text-right">Quantity</th>
+                                      <th className="py-2 px-3 font-medium text-right">Unit Price</th>
+                                      <th className="py-2 px-3 font-medium text-right">Line Amount</th>
+                                    </tr>
+                                  </thead>
+                                  <tbody className="divide-y divide-[#E9EBEF] dark:divide-[#30333A]">
+                                    {row.items.map((it) => (
+                                      <tr key={`${p.id}-${it.productId}`}>
+                                        <td className="py-2 px-3 font-medium">{it.productName}</td>
+                                        <td className="py-2 px-3 font-mono-num text-[#858B95]">{it.sku}</td>
+                                        <td className="py-2 px-3 text-right font-mono-num font-semibold">
+                                          {it.quantity} {it.unitType}
+                                        </td>
+                                        <td className="py-2 px-3 text-right font-mono-num">
+                                          {formatCurrency(it.unitPrice, sym)}
+                                        </td>
+                                        <td className="py-2 px-3 text-right font-mono-num font-semibold">
+                                          {formatCurrency(it.lineTotal, sym)}
+                                        </td>
+                                      </tr>
+                                    ))}
+                                  </tbody>
+                                </table>
+                              </div>
+                              {p.notes && (
+                                <p className="text-[11px] text-[#858B95] mt-2">
+                                  <strong>Note:</strong> {p.notes}
+                                </p>
+                              )}
+                            </td>
+                          </tr>
+                        )}
+                      </React.Fragment>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          )
+        ) : filteredAllOrders.length === 0 ? (
+          <EmptyState
+            title="No orders match this payment filter"
+            description="Orders placed by shops appear here with their order code, products, quantities, and real-time payment confirmation state."
+          />
+        ) : (
+          <div className="overflow-x-auto">
+            <table className="w-full text-sm">
+              <thead>
+                <tr className="border-b border-[#E9EBEF] dark:border-[#30333A] text-left text-xs text-[#858B95]">
+                  <th className="pb-3 pr-3 font-medium">Order Code</th>
+                  <th className="pb-3 pr-3 font-medium">Shop</th>
+                  <th className="pb-3 pr-3 font-medium">Products &amp; Qty</th>
+                  <th className="pb-3 pr-3 font-medium">Payment Status</th>
+                  <th className="pb-3 pr-3 font-medium text-right">Order Amount</th>
+                  <th className="pb-3 pr-3 font-medium text-right">Received</th>
+                  <th className="pb-3 font-medium text-right">Remaining</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-[#E9EBEF] dark:divide-[#30333A]">
+                {filteredAllOrders.map((ord) => {
+                  const st = getOrderPaymentCollectionState(ord);
+                  const ordShop = users.find((u) => u.uid === ord.shopId);
+                  const isExp = Boolean(expandedOrderIds[ord.id]);
+                  const totalQty = ord.items.reduce((s, it) => s + it.quantity, 0);
+
+                  return (
+                    <React.Fragment key={ord.id}>
+                      <tr className="hover:bg-[#F7F8FA]/60 dark:hover:bg-[#22252B]/30">
+                        <td className="py-3.5 pr-3 align-top whitespace-nowrap">
+                          <div className="font-mono-num font-semibold text-xs text-[var(--accent)]">
+                            {ord.orderNumber}
+                          </div>
+                          <div className="text-[11px] text-[#858B95]">
+                            {new Date(ord.createdAt).toLocaleDateString('en-IN')}
+                          </div>
+                        </td>
+                        <td className="py-3.5 pr-3 align-top">
+                          <div className="flex items-center gap-2">
+                            <UserAvatar
+                              src={ordShop?.avatarUrl}
+                              name={ord.shopName}
+                              fallbackName={ordShop?.fullName}
+                              size="xs"
+                            />
+                            <span className="font-medium text-xs">{ord.shopName}</span>
+                          </div>
+                        </td>
+                        <td className="py-3.5 pr-3 align-top">
+                          <div className="text-xs line-clamp-1 max-w-xs">
+                            {ord.items.map((it) => `${it.productName} × ${it.quantity}`).join(', ')}
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setExpandedOrderIds((prev) => ({ ...prev, [ord.id]: !prev[ord.id] }))
+                            }
+                            className="inline-flex items-center gap-1 text-[11px] font-semibold text-[var(--accent)] hover:underline mt-0.5"
+                          >
+                            <span>
+                              {isExp ? 'Hide items' : `${ord.items.length} products (${totalQty} qty)`}
+                            </span>
+                            {isExp ? <ChevronUp className="w-3 h-3" /> : <ChevronDown className="w-3 h-3" />}
+                          </button>
+                        </td>
+                        <td className="py-3.5 pr-3 align-top">
+                          <PaymentCollectionBadge status={st.status} />
+                        </td>
+                        <td className="py-3.5 pr-3 align-top text-right font-mono-num text-xs font-semibold">
+                          {formatCurrency(st.total, sym)}
+                        </td>
+                        <td className="py-3.5 pr-3 align-top text-right font-mono-num text-xs font-semibold text-emerald-600 dark:text-emerald-400">
+                          {formatCurrency(st.received, sym)}
+                        </td>
+                        <td className="py-3.5 align-top text-right font-mono-num text-xs font-semibold">
+                          {st.remaining > 0.01 ? (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setQueueFilter('all');
+                                setSelectedQueueOrderId(ord.id);
+                                setConfirmAmount(String(st.remaining));
+                                window.scrollTo({ top: 0, behavior: 'smooth' });
+                              }}
+                              className="text-amber-600 dark:text-amber-400 hover:underline"
+                              title="Load this order into the payment confirmation desk"
+                            >
+                              {formatCurrency(st.remaining, sym)}
+                            </button>
+                          ) : (
+                            <span className="text-emerald-600 dark:text-emerald-400">{formatCurrency(0, sym)}</span>
+                          )}
+                        </td>
+                      </tr>
+                      {isExp && (
+                        <tr className="bg-[#F7F8FA]/80 dark:bg-[#101114]/70">
+                          <td colSpan={7} className="p-3.5">
+                            <div className="rounded-xl border border-[#E9EBEF] dark:border-[#30333A] bg-white dark:bg-[#191B20] overflow-hidden">
+                              <table className="w-full text-xs">
+                                <thead>
+                                  <tr className="bg-[#F7F8FA] dark:bg-[#22252B] text-[#858B95] text-left">
+                                    <th className="py-2 px-3 font-medium">Product</th>
+                                    <th className="py-2 px-3 font-medium">SKU</th>
+                                    <th className="py-2 px-3 font-medium text-right">Quantity</th>
+                                    <th className="py-2 px-3 font-medium text-right">Unit Price</th>
+                                    <th className="py-2 px-3 font-medium text-right">Line Amount</th>
+                                  </tr>
+                                </thead>
+                                <tbody className="divide-y divide-[#E9EBEF] dark:divide-[#30333A]">
+                                  {ord.items.map((it) => (
+                                    <tr key={`${ord.id}-${it.productId}`}>
+                                      <td className="py-2 px-3 font-medium">{it.productName}</td>
+                                      <td className="py-2 px-3 font-mono-num text-[#858B95]">{it.sku}</td>
+                                      <td className="py-2 px-3 text-right font-mono-num font-semibold">
+                                        {it.quantity} {it.unitType}
+                                      </td>
+                                      <td className="py-2 px-3 text-right font-mono-num">
+                                        {formatCurrency(it.unitPrice, sym)}
+                                      </td>
+                                      <td className="py-2 px-3 text-right font-mono-num font-semibold">
+                                        {formatCurrency(it.lineTotal, sym)}
+                                      </td>
+                                    </tr>
+                                  ))}
+                                </tbody>
+                              </table>
+                            </div>
+                          </td>
+                        </tr>
+                      )}
+                    </React.Fragment>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </div>
+
+      <Modal
+        open={modalOpen}
+        onClose={() => setModalOpen(false)}
+        title="Record Cash Collection"
+        subtitle="Record a general shop account settlement or confirm payment against an open order."
+      >
         <form onSubmit={handleRecord} className="space-y-4">
           <div>
             <label className="block text-xs font-medium text-[#858B95] mb-1">Shop Account</label>
@@ -251,25 +1204,52 @@ export function AdminPaymentsView() {
               onChange={(e) => {
                 const oid = e.target.value;
                 setOrderId(oid);
-                const ord = unpaidOrdersForShop.find((o) => o.id === oid);
-                if (ord) setAmount(String(ord.outstandingBalance));
+                const ord = unpaidOrdersForModalShop.find((o) => o.id === oid);
+                if (ord) {
+                  setAmount(String(getOrderPaymentCollectionState(ord).remaining));
+                }
               }}
               className="w-full px-3.5 py-2.5 text-sm rounded-xl border border-[#E9EBEF] dark:border-[#30333A] bg-white dark:bg-[#101114]"
             >
               <option value="">General Shop Account Settlement</option>
-              {unpaidOrdersForShop.map((o) => (
-                <option key={o.id} value={o.id}>
-                  {o.orderNumber} · Due {formatCurrency(o.outstandingBalance, settings.currencySymbol)} ({o.paymentStatus})
-                </option>
-              ))}
+              {unpaidOrdersForModalShop.map((o) => {
+                const st = getOrderPaymentCollectionState(o);
+                return (
+                  <option key={o.id} value={o.id}>
+                    {o.orderNumber} · {o.items.length} products · Due {formatCurrency(st.remaining, sym)} [{st.status}]
+                  </option>
+                );
+              })}
             </select>
           </div>
+
+          {modalSelectedOrder && (
+            <div className="p-3 rounded-xl bg-[#F7F8FA] dark:bg-[#101114] border border-[#E9EBEF] dark:border-[#30333A] space-y-1.5 text-xs">
+              <div className="flex items-center justify-between font-semibold">
+                <span className="font-mono-num text-[var(--accent)]">{modalSelectedOrder.orderNumber}</span>
+                <PaymentCollectionBadge status={getOrderPaymentCollectionState(modalSelectedOrder).status} />
+              </div>
+              <div className="space-y-1 text-[#858B95]">
+                {modalSelectedOrder.items.map((it) => (
+                  <div key={it.productId} className="flex justify-between gap-2">
+                    <span className="truncate">
+                      {it.productName} × {it.quantity} {it.unitType}
+                    </span>
+                    <span className="font-mono-num text-[#17191C] dark:text-[#F5F5F5]">
+                      {formatCurrency(it.lineTotal, sym)}
+                    </span>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+
           <div className="grid grid-cols-2 gap-3">
             <div>
-              <label className="block text-xs font-medium text-[#858B95] mb-1">Cash Amount ({settings.currencySymbol})</label>
+              <label className="block text-xs font-medium text-[#858B95] mb-1">Cash Amount ({sym})</label>
               <input
                 type="number"
-                min={1}
+                min={0.01}
                 step="0.01"
                 required
                 value={amount}

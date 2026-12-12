@@ -220,6 +220,18 @@ export interface StockMovement {
   createdAt: string;
 }
 
+export type PaymentCollectionStatus = 'Not Completed' | 'Pending Payment' | 'Completed';
+
+export interface PaymentRecordItem {
+  productId: string;
+  productName: string;
+  sku: string;
+  unitType: string;
+  quantity: number;
+  unitPrice: number;
+  lineTotal: number;
+}
+
 export interface PaymentRecord {
   id: string;
   receiptNumber: string;
@@ -227,6 +239,11 @@ export interface PaymentRecord {
   shopName: string;
   orderId?: string;
   orderNumber?: string;
+  items?: PaymentRecordItem[];
+  orderTotal?: number;
+  cumulativeCashReceived?: number;
+  remainingBalance?: number;
+  collectionStatus?: PaymentCollectionStatus;
   amount: number;
   method: PaymentMethod;
   source: 'online' | 'offline';

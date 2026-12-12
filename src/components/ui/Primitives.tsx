@@ -200,11 +200,11 @@ export function StatusText({ status }: { status: string }) {
   let color = 'text-[#858B95] dark:text-[#A1A5AE]';
   if (['completed', 'delivered', 'paid', 'active', 'available', 'received'].includes(s)) {
     color = 'text-emerald-600 dark:text-emerald-400';
-  } else if (['pending', 'partial', 'amendment requested', 'planned', 'on_route', 'ordered'].includes(s)) {
+  } else if (['pending', 'pending payment', 'partial', 'amendment requested', 'planned', 'on_route', 'ordered'].includes(s)) {
     color = 'text-amber-600 dark:text-amber-400';
   } else if (['approved', 'processing', 'packed', 'dispatched', 'in_progress'].includes(s)) {
     color = 'text-[var(--accent)]';
-  } else if (['rejected', 'cancelled', 'delivery failed', 'returned', 'suspended', 'deactivated', 'unpaid', 'maintenance'].includes(s)) {
+  } else if (['not completed', 'rejected', 'cancelled', 'delivery failed', 'returned', 'suspended', 'deactivated', 'unpaid', 'maintenance'].includes(s)) {
     color = 'text-red-600 dark:text-red-400';
   }
   const formatted = status

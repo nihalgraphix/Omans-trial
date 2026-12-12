@@ -3,8 +3,11 @@ import type {
   Expense,
   OfflineSale,
   Order,
+  OrderItem,
   OrderStatus,
+  PaymentCollectionStatus,
   PaymentRecord,
+  PaymentRecordItem,
   ShopLedgerEntry,
 } from '../types';
 
@@ -348,6 +351,92 @@ export function applyOrderPayment(
     outstandingBalance <= 0.01 ? 'Paid' : newCashReceived > 0 ? 'Partial' : 'Unpaid';
 
   return { cashReceived: newCashReceived, outstandingBalance, paymentStatus };
+}
+
+export interface OrderPaymentCollectionState {
+  status: PaymentCollectionStatus;
+  total: number;
+  received: number;
+  remaining: number;
+  isFullyConfirmed: boolean;
+  percentPaid: number;
+}
+
+/**
+ * Classifies an order's payment collection status using strict 3-state rules:
+ * - No confirmed payment (<= 0): "Not Completed"
+ * - Confirmed payment lower than order total: "Pending Payment"
+ * - Confirmed payment equal to order total: "Completed"
+ */
+export function getOrderPaymentCollectionState(
+  order: Pick<Order, 'grandTotal' | 'cashReceived'>
+): OrderPaymentCollectionState {
+  const total = roundMoney(Math.max(0, order.grandTotal || 0));
+  const rawReceived = roundMoney(Math.max(0, order.cashReceived || 0));
+  const received = roundMoney(Math.min(total, rawReceived));
+  const remaining = roundMoney(Math.max(0, total - received));
+
+  if (total > 0 && remaining <= 0.01) {
+    return {
+      status: 'Completed',
+      total,
+      received: total,
+      remaining: 0,
+      isFullyConfirmed: true,
+      percentPaid: 100,
+    };
+  }
+
+  if (received > 0.01 && remaining > 0.01) {
+    const percentPaid = total > 0 ? Math.min(99, Math.max(1, Math.round((received / total) * 100))) : 0;
+    return {
+      status: 'Pending Payment',
+      total,
+      received,
+      remaining,
+      isFullyConfirmed: false,
+      percentPaid,
+    };
+  }
+
+  return {
+    status: 'Not Completed',
+    total,
+    received: 0,
+    remaining: total,
+    isFullyConfirmed: false,
+    percentPaid: 0,
+  };
+}
+
+/**
+ * Returns active shop orders that still require Executive Admin payment confirmation
+ * (i.e. status is "Not Completed" or "Pending Payment"), excluding rejected/cancelled/returned orders.
+ */
+export function getUnconfirmedCollectionOrders(orders: Order[]): Order[] {
+  return orders
+    .filter((o) => {
+      if (['Rejected', 'Cancelled', 'Returned'].includes(o.status)) return false;
+      if (o.grandTotal <= 0) return false;
+      return !getOrderPaymentCollectionState(o).isFullyConfirmed;
+    })
+    .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
+}
+
+/**
+ * Creates a clean snapshot of ordered products, quantities, and amounts for permanent storage on a PaymentRecord.
+ */
+export function buildPaymentRecordItems(items: OrderItem[] | undefined | null): PaymentRecordItem[] {
+  if (!Array.isArray(items)) return [];
+  return items.slice(0, 100).map((item) => ({
+    productId: item.productId,
+    productName: item.productName,
+    sku: item.sku,
+    unitType: item.unitType,
+    quantity: Number(item.quantity) || 0,
+    unitPrice: roundMoney(Number(item.unitPrice) || 0),
+    lineTotal: roundMoney(Number(item.lineTotal) || 0),
+  }));
 }
 
 export function hasDuplicateIdempotencyKey(
