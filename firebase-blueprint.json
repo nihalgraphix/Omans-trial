@@ -1,0 +1,286 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Account profile for the single Super Admin or a registered Shop.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "maxLength": 128 },
+        "email": { "type": "string", "format": "email", "maxLength": 180 },
+        "fullName": { "type": "string", "maxLength": 120 },
+        "role": { "type": "string", "enum": ["super_admin", "shop", "vip_shop", "distributor", "retail_partner"] },
+        "businessTitle": { "type": "string", "maxLength": 64 },
+        "accountStatus": { "type": "string", "enum": ["pending", "active", "suspended", "deactivated"] },
+        "profileComplete": { "type": "boolean" },
+        "shopName": { "type": "string", "maxLength": 140 },
+        "ownerName": { "type": "string", "maxLength": 120 },
+        "phone": { "type": "string", "maxLength": 32 },
+        "contactPerson": { "type": "string", "maxLength": 120 },
+        "shopAddress": { "type": "string", "maxLength": 300 },
+        "deliveryAddress": { "type": "string", "maxLength": 300 },
+        "deliveryLat": { "type": "number" },
+        "deliveryLng": { "type": "number" },
+        "gstNumber": { "type": "string", "maxLength": 32 },
+        "creditLimit": { "type": "number" },
+        "createdAt": { "type": "string", "maxLength": 64 },
+        "updatedAt": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["uid", "email", "fullName", "role", "businessTitle", "accountStatus", "profileComplete", "createdAt", "updatedAt"]
+    },
+    "CartItem": {
+      "title": "CartItem",
+      "description": "Per-user persistent wholesale shopping cart line.",
+      "type": "object",
+      "properties": {
+        "productId": { "type": "string", "maxLength": 128 },
+        "quantity": { "type": "number" },
+        "updatedAt": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["productId", "quantity", "updatedAt"]
+    },
+    "Category": {
+      "title": "Category",
+      "description": "Wholesale product category managed by Super Admin.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "name": { "type": "string", "maxLength": 80 },
+        "slug": { "type": "string", "maxLength": 80 },
+        "description": { "type": "string", "maxLength": 300 },
+        "active": { "type": "boolean" },
+        "createdAt": { "type": "string", "maxLength": 64 },
+        "updatedAt": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["id", "name", "slug", "active", "createdAt", "updatedAt"]
+    },
+    "Product": {
+      "title": "Product",
+      "description": "Wholesale catalog item with real-time available and reserved stock.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "name": { "type": "string", "maxLength": 160 },
+        "sku": { "type": "string", "maxLength": 64 },
+        "categoryId": { "type": "string", "maxLength": 128 },
+        "unitType": { "type": "string", "maxLength": 32 },
+        "purchaseCost": { "type": "number" },
+        "wholesalePrice": { "type": "number" },
+        "availableStock": { "type": "number" },
+        "reservedStock": { "type": "number" },
+        "minStockLevel": { "type": "number" },
+        "enabled": { "type": "boolean" },
+        "featured": { "type": "boolean" },
+        "archived": { "type": "boolean" },
+        "createdAt": { "type": "string", "maxLength": 64 },
+        "updatedAt": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["id", "name", "sku", "categoryId", "unitType", "purchaseCost", "wholesalePrice", "availableStock", "reservedStock", "minStockLevel", "enabled", "featured", "archived", "createdAt", "updatedAt"]
+    },
+    "Order": {
+      "title": "Order",
+      "description": "Wholesale order stored in the owning shop's dedicated subcollection.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "orderNumber": { "type": "string", "maxLength": 40 },
+        "shopId": { "type": "string", "maxLength": 128 },
+        "shopName": { "type": "string", "maxLength": 140 },
+        "deliveryAddress": { "type": "string", "maxLength": 300 },
+        "status": { "type": "string" },
+        "grandTotal": { "type": "number" },
+        "cashReceived": { "type": "number" },
+        "outstandingBalance": { "type": "number" },
+        "paymentStatus": { "type": "string", "enum": ["Unpaid", "Partial", "Paid"] },
+        "createdAt": { "type": "string", "maxLength": 64 },
+        "updatedAt": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["id", "orderNumber", "shopId", "shopName", "deliveryAddress", "status", "grandTotal", "cashReceived", "outstandingBalance", "paymentStatus", "createdAt", "updatedAt"]
+    },
+    "PaymentRecord": {
+      "title": "PaymentRecord",
+      "description": "Cash collection receipt stored in the owning shop's payments subcollection.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "receiptNumber": { "type": "string", "maxLength": 40 },
+        "shopId": { "type": "string", "maxLength": 128 },
+        "shopName": { "type": "string", "maxLength": 140 },
+        "amount": { "type": "number" },
+        "method": { "type": "string", "enum": ["Cash on Delivery", "Cash Collection", "Cash Settlement"] },
+        "source": { "type": "string", "enum": ["online", "offline"] },
+        "idempotencyKey": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["id", "receiptNumber", "shopId", "shopName", "amount", "method", "source", "idempotencyKey", "createdAt"]
+    },
+    "ShopLedgerEntry": {
+      "title": "ShopLedgerEntry",
+      "description": "Chronological ledger entry stored in the owning shop's ledgers subcollection.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "shopId": { "type": "string", "maxLength": 128 },
+        "shopName": { "type": "string", "maxLength": 140 },
+        "entryType": { "type": "string" },
+        "description": { "type": "string", "maxLength": 300 },
+        "debit": { "type": "number" },
+        "credit": { "type": "number" },
+        "createdAt": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["id", "shopId", "shopName", "entryType", "description", "debit", "credit", "createdAt"]
+    },
+    "Conversation": {
+      "title": "Conversation",
+      "description": "Direct Admin-Shop chat summary stored inside the shop's user subtree.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "shopId": { "type": "string", "maxLength": 128 },
+        "shopName": { "type": "string", "maxLength": 140 },
+        "lastMessage": { "type": "string", "maxLength": 400 },
+        "unreadByAdmin": { "type": "number" },
+        "unreadByShop": { "type": "number" },
+        "updatedAt": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["id", "shopId", "shopName", "lastMessage", "unreadByAdmin", "unreadByShop", "updatedAt"]
+    },
+    "ChatMessage": {
+      "title": "ChatMessage",
+      "description": "Message in a shop's dedicated private Admin-Shop message subcollection.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "senderUid": { "type": "string", "maxLength": 128 },
+        "senderRole": { "type": "string", "enum": ["super_admin", "shop"] },
+        "senderName": { "type": "string", "maxLength": 120 },
+        "text": { "type": "string", "maxLength": 2000 },
+        "read": { "type": "boolean" },
+        "createdAt": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["id", "senderUid", "senderRole", "senderName", "text", "read", "createdAt"]
+    },
+    "AppNotification": {
+      "title": "AppNotification",
+      "description": "Per-user notification stored in the user's notifications subcollection or adminNotifications.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "recipientUid": { "type": "string", "maxLength": 128 },
+        "recipientRole": { "type": "string", "enum": ["super_admin", "shop"] },
+        "title": { "type": "string", "maxLength": 140 },
+        "body": { "type": "string", "maxLength": 400 },
+        "category": { "type": "string", "maxLength": 40 },
+        "read": { "type": "boolean" },
+        "createdAt": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["id", "recipientUid", "recipientRole", "title", "body", "category", "read", "createdAt"]
+    },
+    "OfflineSale": {
+      "title": "OfflineSale",
+      "description": "Admin-managed counter/walk-in cash sale.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "transactionId": { "type": "string", "maxLength": 40 },
+        "customerName": { "type": "string", "maxLength": 140 },
+        "grandTotal": { "type": "number" },
+        "cashReceived": { "type": "number" },
+        "reversed": { "type": "boolean" },
+        "createdAt": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["id", "transactionId", "customerName", "grandTotal", "cashReceived", "reversed", "createdAt"]
+    },
+    "Expense": {
+      "title": "Expense",
+      "description": "Admin-managed operating expense.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "transactionId": { "type": "string", "maxLength": 40 },
+        "category": { "type": "string", "maxLength": 64 },
+        "amount": { "type": "number" },
+        "description": { "type": "string", "maxLength": 300 },
+        "source": { "type": "string", "enum": ["online", "offline", "shared"] },
+        "reversed": { "type": "boolean" },
+        "createdAt": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["id", "transactionId", "category", "amount", "description", "source", "reversed", "createdAt"]
+    },
+    "DeliveryRoute": {
+      "title": "DeliveryRoute",
+      "description": "Admin-managed multi-stop delivery route.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "routeName": { "type": "string", "maxLength": 120 },
+        "driverName": { "type": "string", "maxLength": 120 },
+        "status": { "type": "string", "enum": ["planned", "dispatched", "in_progress", "completed"] },
+        "createdAt": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["id", "routeName", "driverName", "status", "createdAt"]
+    },
+    "StockMovement": {
+      "title": "StockMovement",
+      "description": "Inventory reservation/deduction audit movement.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "productId": { "type": "string", "maxLength": 128 },
+        "type": { "type": "string" },
+        "quantityDelta": { "type": "number" },
+        "actorUid": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["id", "productId", "type", "quantityDelta", "actorUid", "createdAt"]
+    },
+    "SiteSettings": {
+      "title": "SiteSettings",
+      "description": "Public storefront branding, hero slides, and configuration.",
+      "type": "object",
+      "properties": {
+        "brandName": { "type": "string", "maxLength": 100 },
+        "accentColor": { "type": "string", "maxLength": 16 },
+        "currencySymbol": { "type": "string", "maxLength": 8 },
+        "heroSlides": { "type": "array", "description": "Up to 8 admin-managed storefront hero banner slides." },
+        "heroAutoplaySeconds": { "type": "number", "description": "Auto-advance interval in seconds (0-60)." },
+        "updatedAt": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["brandName", "accentColor", "currencySymbol", "updatedAt"]
+    },
+    "AuditLog": {
+      "title": "AuditLog",
+      "description": "System audit log entry.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "actorUid": { "type": "string", "maxLength": 128 },
+        "actorName": { "type": "string", "maxLength": 120 },
+        "action": { "type": "string", "maxLength": 120 },
+        "entityType": { "type": "string", "maxLength": 64 },
+        "details": { "type": "string", "maxLength": 500 },
+        "createdAt": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["id", "actorUid", "actorName", "action", "entityType", "details", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": { "schema": "UserProfile", "description": "Individual user/shop account profile (strictly isolated to owner & Super Admin)." },
+    "/users/{userId}/cart/{productId}": { "schema": "CartItem", "description": "Shop's private persistent shopping cart." },
+    "/users/{userId}/orders/{orderId}": { "schema": "Order", "description": "Shop's dedicated separate orders collection." },
+    "/users/{userId}/payments/{paymentId}": { "schema": "PaymentRecord", "description": "Shop's dedicated separate cash payment receipts collection." },
+    "/users/{userId}/ledgers/{entryId}": { "schema": "ShopLedgerEntry", "description": "Shop's dedicated separate account ledger collection." },
+    "/users/{userId}/notifications/{notificationId}": { "schema": "AppNotification", "description": "User's dedicated separate notifications collection." },
+    "/users/{userId}/conversations/{convId}": { "schema": "Conversation", "description": "Shop's private Admin-Shop conversation header." },
+    "/users/{userId}/messages/{messageId}": { "schema": "ChatMessage", "description": "Shop's private Admin-Shop direct messages collection." },
+    "/adminOrders/{orderId}": { "schema": "Order", "description": "Super Admin central incoming shop orders queue (unreadable by shops)." },
+    "/adminNotifications/{notificationId}": { "schema": "AppNotification", "description": "Super Admin inbox notifications." },
+    "/categories/{categoryId}": { "schema": "Category", "description": "Wholesale catalog categories." },
+    "/products/{productId}": { "schema": "Product", "description": "Wholesale catalog products and inventory." },
+    "/stockMovements/{movementId}": { "schema": "StockMovement", "description": "Stock movement audit records." },
+    "/offlineSales/{saleId}": { "schema": "OfflineSale", "description": "Admin offline counter cash sales." },
+    "/expenses/{expenseId}": { "schema": "Expense", "description": "Admin operating expenses." },
+    "/deliveryRoutes/{routeId}": { "schema": "DeliveryRoute", "description": "Admin delivery routes." },
+    "/settings/{settingId}": { "schema": "SiteSettings", "description": "Brand and site customization." },
+    "/auditLogs/{logId}": { "schema": "AuditLog", "description": "Admin operational audit logs." }
+  }
+}

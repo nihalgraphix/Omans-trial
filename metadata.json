@@ -1,0 +1,6 @@
+{
+  "name": "Verve Wholesale",
+  "description": "Centralized wholesale e-commerce and business management platform with real-time order lifecycle, cash ledger accounting, inventory control, delivery route optimization, and PDF invoicing.",
+  "requestFramePermissions": ["geolocation"],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

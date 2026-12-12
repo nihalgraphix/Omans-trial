@@ -1,0 +1,945 @@
+import React, { useMemo, useState } from 'react';
+import {
+  ArrowDown,
+  ArrowUp,
+  FileText,
+  MapPin,
+  MessageSquare,
+  Navigation,
+  Search,
+  ShieldCheck,
+  Store,
+  UserCheck,
+  Wallet,
+} from 'lucide-react';
+import { useApp } from '../../contexts/AppContext';
+import { ROLE_CONFIGS, type AccountStatus, type DeliveryRoute, type DeliveryStop, type UserProfile, type UserRole } from '../../types';
+import { buildChronologicalLedger, formatCurrency, roundMoney } from '../../utils/accounting';
+import { calculateDriverSettlement, groupOrdersIntoStops, optimizeStopSequence } from '../../utils/routing';
+import { generateDeliveryRoutePdf } from '../../utils/pdf';
+import { DeliveryRouteMap } from '../../components/maps/GoogleMapsWidgets';
+import { EmptyState, Modal, SectionHeader, StatCard, StatusText } from '../../components/ui/Primitives';
+
+const ASSIGNABLE_ROLES: UserRole[] = ['shop', 'retail_partner', 'vip_shop', 'distributor'];
+
+export function AdminShopsView({
+  onOpenChat,
+  onOpenLedger,
+}: {
+  onOpenChat: (shopId: string) => void;
+  onOpenLedger: (shopId: string) => void;
+}) {
+  const { users, orders, shopLedgers, products, settings, adminUpdateShop } = useApp();
+  const [search, setSearch] = useState('');
+  const [statusFilter, setStatusFilter] = useState<'all' | AccountStatus>('all');
+  const [selectedShop, setSelectedShop] = useState<UserProfile | null>(null);
+
+  // Edit form state inside modal
+  const [editStatus, setEditStatus] = useState<AccountStatus>('active');
+  const [editRole, setEditRole] = useState<UserRole>('shop');
+  const [editTitle, setEditTitle] = useState('');
+  const [editCreditLimit, setEditCreditLimit] = useState('0');
+  const [roleNote, setRoleNote] = useState('');
+  const [customPricesDraft, setCustomPricesDraft] = useState<Record<string, string>>({});
+  const [saving, setSaving] = useState(false);
+
+  const shops = useMemo(
+    () => users.filter((u) => u.role !== 'super_admin'),
+    [users]
+  );
+
+  const shopMetrics = useMemo(() => {
+    const map: Record<
+      string,
+      { orderCount: number; totalPurchases: number; cashPaid: number; outstanding: number }
+    > = {};
+    for (const s of shops) {
+      const sOrders = orders.filter((o) => o.shopId === s.uid);
+      const validOrders = sOrders.filter(
+        (o) => !['Pending', 'Rejected', 'Cancelled', 'Returned'].includes(o.status)
+      );
+      const ledger = buildChronologicalLedger(shopLedgers, s.uid);
+      map[s.uid] = {
+        orderCount: sOrders.length,
+        totalPurchases: validOrders.reduce((sum, o) => sum + o.grandTotal, 0),
+        cashPaid: validOrders.reduce((sum, o) => sum + o.cashReceived, 0),
+        outstanding: ledger.closingBalance > 0 ? ledger.closingBalance : validOrders.reduce((sum, o) => sum + o.outstandingBalance, 0),
+      };
+    }
+    return map;
+  }, [shops, orders, shopLedgers]);
+
+  const filteredShops = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    return shops.filter((s) => {
+      if (statusFilter !== 'all' && s.accountStatus !== statusFilter) return false;
+      if (!q) return true;
+      return (
+        (s.shopName || '').toLowerCase().includes(q) ||
+        s.fullName.toLowerCase().includes(q) ||
+        s.email.toLowerCase().includes(q) ||
+        (s.phone || '').toLowerCase().includes(q) ||
+        s.businessTitle.toLowerCase().includes(q)
+      );
+    });
+  }, [shops, search, statusFilter]);
+
+  const openShopModal = (shop: UserProfile) => {
+    setSelectedShop(shop);
+    setEditStatus(shop.accountStatus);
+    setEditRole(shop.role);
+    setEditTitle(shop.businessTitle || ROLE_CONFIGS[shop.role]?.title || 'Registered Shop');
+    setEditCreditLimit(String(shop.creditLimit ?? 0));
+    setRoleNote('');
+    const draft: Record<string, string> = {};
+    if (shop.customPrices) {
+      Object.entries(shop.customPrices).forEach(([pid, price]) => {
+        draft[pid] = String(price);
+      });
+    }
+    setCustomPricesDraft(draft);
+  };
+
+  const handleSaveShop = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!selectedShop) return;
+    setSaving(true);
+    try {
+      const cleanedCustomPrices: Record<string, number> = {};
+      Object.entries(customPricesDraft).forEach(([pid, val]) => {
+        const num = Number(val);
+        if (num > 0) cleanedCustomPrices[pid] = roundMoney(num);
+      });
+      await adminUpdateShop(selectedShop.uid, {
+        accountStatus: editStatus,
+        role: editRole,
+        businessTitle: editTitle.trim() || ROLE_CONFIGS[editRole].title,
+        creditLimit: Math.max(0, Number(editCreditLimit) || 0),
+        customPrices: cleanedCustomPrices,
+        roleChangeNote: roleNote.trim() || undefined,
+      });
+      setSelectedShop(null);
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const totalReceivables = Object.values(shopMetrics).reduce((s, m) => s + m.outstanding, 0);
+  const activeCount = shops.filter((s) => s.accountStatus === 'active').length;
+  const pendingCount = shops.filter((s) => s.accountStatus === 'pending').length;
+
+  return (
+    <div className="space-y-6">
+      <SectionHeader
+        title="Shops & Wholesale Accounts"
+        description="Manage registered shops, account status, trade titles, role privileges, credit limits, and shop-specific wholesale rates."
+      />
+
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+        <StatCard
+          label="Registered Shops"
+          value={String(shops.length)}
+          subtext={`${activeCount} active · ${pendingCount} pending`}
+          icon={<Store className="w-4 h-4" />}
+        />
+        <StatCard
+          label="VIP & Distributors"
+          value={String(shops.filter((s) => s.role === 'vip_shop' || s.role === 'distributor').length)}
+          subtext="Priority dispatch tiers"
+          tone="accent"
+          icon={<UserCheck className="w-4 h-4" />}
+        />
+        <StatCard
+          label="Total Receivables"
+          value={formatCurrency(totalReceivables, settings.currencySymbol)}
+          subtext="Across all shop ledgers"
+          tone={totalReceivables > 0 ? 'warning' : 'positive'}
+          icon={<Wallet className="w-4 h-4" />}
+        />
+        <StatCard
+          label="Active Super Admin"
+          value="1 Locked"
+          subtext="Public admin signup blocked"
+          tone="positive"
+          icon={<ShieldCheck className="w-4 h-4" />}
+        />
+      </div>
+
+      <div className="card-shell p-5 space-y-4">
+        <div className="flex flex-col sm:flex-row gap-3 justify-between">
+          <div className="relative flex-1 max-w-md">
+            <Search className="w-4 h-4 text-[#858B95] absolute left-3.5 top-1/2 -translate-y-1/2" />
+            <input
+              type="text"
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              placeholder="Search shop name, owner, phone, or title..."
+              className="w-full pl-10 pr-4 py-2 text-sm rounded-xl border border-[#E9EBEF] dark:border-[#30333A] bg-white dark:bg-[#101114]"
+            />
+          </div>
+          <div className="flex items-center gap-1.5 flex-wrap">
+            {(['all', 'active', 'pending', 'suspended', 'deactivated'] as const).map((st) => (
+              <button
+                key={st}
+                type="button"
+                onClick={() => setStatusFilter(st)}
+                className={`px-3 py-1.5 text-xs font-medium rounded-xl capitalize transition-colors ${
+                  statusFilter === st
+                    ? 'bg-[#17191C] text-white dark:bg-[#F5F5F5] dark:text-[#101114]'
+                    : 'text-[#858B95] hover:bg-[#F7F8FA] dark:hover:bg-[#22252B]'
+                }`}
+              >
+                {st}
+              </button>
+            ))}
+          </div>
+        </div>
+
+        {filteredShops.length === 0 ? (
+          <EmptyState
+            title="No shops match this filter"
+            description="Registered wholesale shops will appear here as soon as they complete onboarding."
+          />
+        ) : (
+          <div className="overflow-x-auto">
+            <table className="w-full text-sm">
+              <thead>
+                <tr className="border-b border-[#E9EBEF] dark:border-[#30333A] text-left text-xs text-[#858B95]">
+                  <th className="pb-3 font-medium">Shop & Contact</th>
+                  <th className="pb-3 font-medium">Trade Title & Tier</th>
+                  <th className="pb-3 font-medium">Status</th>
+                  <th className="pb-3 font-medium text-right">Orders</th>
+                  <th className="pb-3 font-medium text-right">Purchases</th>
+                  <th className="pb-3 font-medium text-right">Outstanding</th>
+                  <th className="pb-3 font-medium text-right">Actions</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-[#E9EBEF] dark:divide-[#30333A]">
+                {filteredShops.map((shop) => {
+                  const m = shopMetrics[shop.uid] ?? { orderCount: 0, totalPurchases: 0, cashPaid: 0, outstanding: 0 };
+                  const tier = ROLE_CONFIGS[shop.role];
+                  return (
+                    <tr key={shop.uid} className="hover:bg-[#F7F8FA]/70 dark:hover:bg-[#22252B]/40">
+                      <td className="py-3.5 pr-4">
+                        <div className="font-medium">{shop.shopName || shop.fullName}</div>
+                        <div className="text-xs text-[#858B95]">
+                          {shop.ownerName || shop.fullName} · {shop.phone || shop.email}
+                        </div>
+                      </td>
+                      <td className="py-3.5 pr-4">
+                        <div className="font-medium text-xs">{shop.businessTitle}</div>
+                        <div className="text-xs text-[#858B95]">
+                          {tier.discountBonusPct > 0 ? `${tier.discountBonusPct}% tier discount` : 'Standard pricing'} · Limit{' '}
+                          <span className="font-mono-num">{formatCurrency(shop.creditLimit, settings.currencySymbol)}</span>
+                        </div>
+                      </td>
+                      <td className="py-3.5 pr-4">
+                        <StatusText status={shop.accountStatus} />
+                      </td>
+                      <td className="py-3.5 pr-4 text-right font-mono-num">{m.orderCount}</td>
+                      <td className="py-3.5 pr-4 text-right font-mono-num">
+                        {formatCurrency(m.totalPurchases, settings.currencySymbol)}
+                      </td>
+                      <td className="py-3.5 pr-4 text-right font-mono-num font-medium">
+                        <span className={m.outstanding > 0 ? 'text-amber-600 dark:text-amber-400' : 'text-emerald-600 dark:text-emerald-400'}>
+                          {formatCurrency(m.outstanding, settings.currencySymbol)}
+                        </span>
+                      </td>
+                      <td className="py-3.5 text-right">
+                        <div className="inline-flex items-center gap-1.5">
+                          <button
+                            type="button"
+                            onClick={() => openShopModal(shop)}
+                            className="px-3 py-1.5 text-xs font-medium rounded-xl border border-[#E9EBEF] dark:border-[#30333A] hover:bg-[#F7F8FA] dark:hover:bg-[#22252B]"
+                          >
+                            Manage Role
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => onOpenLedger(shop.uid)}
+                            title="Open shop ledger"
+                            className="p-2 rounded-xl text-[#858B95] hover:text-[#17191C] dark:hover:text-white hover:bg-[#F7F8FA] dark:hover:bg-[#22252B]"
+                          >
+                            <FileText className="w-4 h-4" />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => onOpenChat(shop.uid)}
+                            title="Message shop"
+                            className="p-2 rounded-xl text-[#858B95] hover:text-[var(--accent)] hover:bg-[#F7F8FA] dark:hover:bg-[#22252B]"
+                          >
+                            <MessageSquare className="w-4 h-4" />
+                          </button>
+                        </div>
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </div>
+
+      <Modal
+        open={Boolean(selectedShop)}
+        onClose={() => setSelectedShop(null)}
+        title={selectedShop ? `Manage ${selectedShop.shopName || selectedShop.fullName}` : 'Manage Shop'}
+        subtitle="Changing a shop's role or business title immediately updates its portal interface, pricing discount tier, and permissions."
+        maxWidth="max-w-3xl"
+      >
+        {selectedShop && (
+          <form onSubmit={handleSaveShop} className="space-y-5">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              <div>
+                <label className="block text-xs font-medium text-[#858B95] mb-1.5">Account Status</label>
+                <select
+                  value={editStatus}
+                  onChange={(e) => setEditStatus(e.target.value as AccountStatus)}
+                  className="w-full px-3.5 py-2.5 text-sm rounded-xl border border-[#E9EBEF] dark:border-[#30333A] bg-white dark:bg-[#101114]"
+                >
+                  <option value="active">Active (Approved)</option>
+                  <option value="pending">Pending Approval</option>
+                  <option value="suspended">Suspended</option>
+                  <option value="deactivated">Deactivated</option>
+                </select>
+              </div>
+              <div>
+                <label className="block text-xs font-medium text-[#858B95] mb-1.5">Assigned Role / Tier</label>
+                <select
+                  value={editRole}
+                  onChange={(e) => {
+                    const nextRole = e.target.value as UserRole;
+                    setEditRole(nextRole);
+                    setEditTitle(ROLE_CONFIGS[nextRole].title);
+                  }}
+                  className="w-full px-3.5 py-2.5 text-sm rounded-xl border border-[#E9EBEF] dark:border-[#30333A] bg-white dark:bg-[#101114]"
+                >
+                  {ASSIGNABLE_ROLES.map((r) => (
+                    <option key={r} value={r}>
+                      {ROLE_CONFIGS[r].title} ({ROLE_CONFIGS[r].discountBonusPct}% tier bonus · {ROLE_CONFIGS[r].creditTermsLabel})
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div>
+                <label className="block text-xs font-medium text-[#858B95] mb-1.5">Custom Business Title</label>
+                <input
+                  type="text"
+                  value={editTitle}
+                  onChange={(e) => setEditTitle(e.target.value)}
+                  className="w-full px-3.5 py-2.5 text-sm rounded-xl border border-[#E9EBEF] dark:border-[#30333A] bg-white dark:bg-[#101114]"
+                  required
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-medium text-[#858B95] mb-1.5">Credit Limit ({settings.currencySymbol})</label>
+                <input
+                  type="number"
+                  min={0}
+                  step="100"
+                  value={editCreditLimit}
+                  onChange={(e) => setEditCreditLimit(e.target.value)}
+                  className="w-full px-3.5 py-2.5 text-sm rounded-xl border border-[#E9EBEF] dark:border-[#30333A] bg-white dark:bg-[#101114] font-mono-num"
+                />
+              </div>
+            </div>
+
+            <div>
+              <label className="block text-xs font-medium text-[#858B95] mb-1.5">Role / Account Update Reason (Audit Note)</label>
+              <input
+                type="text"
+                value={roleNote}
+                onChange={(e) => setRoleNote(e.target.value)}
+                placeholder="e.g., Promoted to VIP tier after quarterly volume target"
+                className="w-full px-3.5 py-2.5 text-sm rounded-xl border border-[#E9EBEF] dark:border-[#30333A] bg-white dark:bg-[#101114]"
+              />
+            </div>
+
+            <div className="rounded-2xl border border-[#E9EBEF] dark:border-[#30333A] p-4 space-y-3">
+              <div className="flex items-center justify-between">
+                <h3 className="text-sm font-semibold">Shop-Specific Contract Pricing (Optional)</h3>
+                <span className="text-xs text-[#858B95]">Overrides catalog price for this shop only</span>
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 max-h-48 overflow-y-auto pr-1">
+                {products
+                  .filter((p) => !p.archived)
+                  .slice(0, 8)
+                  .map((p) => (
+                    <div key={p.id} className="flex items-center justify-between gap-2 text-xs">
+                      <div className="min-w-0">
+                        <div className="font-medium truncate">{p.name}</div>
+                        <div className="text-[#858B95] font-mono-num">
+                          Base: {formatCurrency(p.wholesalePrice, settings.currencySymbol)}
+                        </div>
+                      </div>
+                      <input
+                        type="number"
+                        min={0}
+                        step="1"
+                        placeholder="Default"
+                        value={customPricesDraft[p.id] ?? ''}
+                        onChange={(e) =>
+                          setCustomPricesDraft((prev) => ({ ...prev, [p.id]: e.target.value }))
+                        }
+                        className="w-24 px-2.5 py-1.5 text-xs rounded-xl border border-[#E9EBEF] dark:border-[#30333A] bg-white dark:bg-[#101114] font-mono-num text-right"
+                      />
+                    </div>
+                  ))}
+              </div>
+            </div>
+
+            {selectedShop.deliveryAddress && (
+              <div className="text-xs text-[#858B95] flex items-center gap-2">
+                <MapPin className="w-3.5 h-3.5 shrink-0" />
+                <span>
+                  {selectedShop.deliveryAddress}
+                  {typeof selectedShop.deliveryLat === 'number' && typeof selectedShop.deliveryLng === 'number'
+                    ? ` (${selectedShop.deliveryLat.toFixed(4)}, ${selectedShop.deliveryLng.toFixed(4)})`
+                    : ''}
+                </span>
+              </div>
+            )}
+
+            {selectedShop.roleHistory && selectedShop.roleHistory.length > 0 && (
+              <div className="space-y-1.5">
+                <h4 className="text-xs font-semibold text-[#858B95]">Role Change History</h4>
+                <div className="space-y-1 max-h-28 overflow-y-auto">
+                  {selectedShop.roleHistory.map((rh, i) => (
+                    <div key={i} className="text-xs text-[#858B95] flex justify-between gap-2">
+                      <span>
+                        {rh.fromTitle} → <strong className="text-[#17191C] dark:text-[#F5F5F5]">{rh.toTitle}</strong>
+                        {rh.note ? ` · ${rh.note}` : ''}
+                      </span>
+                      <span className="shrink-0">{new Date(rh.changedAt).toLocaleDateString('en-IN')}</span>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            <div className="flex justify-end gap-2.5 pt-2">
+              <button
+                type="button"
+                onClick={() => setSelectedShop(null)}
+                className="px-4 py-2 text-sm rounded-xl border border-[#E9EBEF] dark:border-[#30333A]"
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                disabled={saving}
+                className="px-5 py-2 text-sm font-medium rounded-xl bg-[var(--accent)] text-white hover:opacity-95 disabled:opacity-60"
+              >
+                {saving ? 'Saving...' : 'Save Account Changes'}
+              </button>
+            </div>
+          </form>
+        )}
+      </Modal>
+    </div>
+  );
+}
+
+export function AdminDeliveryRoutesView() {
+  const {
+    orders,
+    deliveryRoutes,
+    settings,
+    saveDeliveryRoute,
+    updateRouteSettlement,
+    notifyToast,
+  } = useApp();
+
+  const dispatchableOrders = useMemo(
+    () =>
+      orders.filter((o) =>
+        ['Approved', 'Processing', 'Packed', 'Dispatched'].includes(o.status)
+      ),
+    [orders]
+  );
+
+  const [selectedOrderIds, setSelectedOrderIds] = useState<string[]>(() =>
+    dispatchableOrders.slice(0, 3).map((o) => o.id)
+  );
+  const [routeName, setRouteName] = useState(`Metro Dispatch ${new Date().toLocaleDateString('en-IN')}`);
+  const [driverName, setDriverName] = useState('');
+  const [stops, setStops] = useState<DeliveryStop[]>(() => {
+    const initial = groupOrdersIntoStops(dispatchableOrders.slice(0, 3));
+    return optimizeStopSequence({ lat: settings.depotLat, lng: settings.depotLng }, initial).orderedStops;
+  });
+  const [routeMetrics, setRouteMetrics] = useState(() => {
+    const initial = groupOrdersIntoStops(dispatchableOrders.slice(0, 3));
+    const opt = optimizeStopSequence({ lat: settings.depotLat, lng: settings.depotLng }, initial);
+    return { distanceKm: opt.estimatedDistanceKm, durationMin: opt.estimatedDurationMin };
+  });
+  const [savingRoute, setSavingRoute] = useState(false);
+
+  // Driver settlement modal
+  const [settlingRoute, setSettlingRoute] = useState<DeliveryRoute | null>(null);
+  const [actualDistanceKm, setActualDistanceKm] = useState('');
+  const [routeExpenses, setRouteExpenses] = useState('0');
+  const [actualCash, setActualCash] = useState('');
+  const [settlementNotes, setSettlementNotes] = useState('');
+  const [settlementStatus, setSettlementStatus] = useState<DeliveryRoute['status']>('completed');
+
+  const rebuildStopsFromSelection = (ids: string[], optimize = true) => {
+    const chosen = dispatchableOrders.filter((o) => ids.includes(o.id));
+    const grouped = groupOrdersIntoStops(chosen);
+    if (optimize) {
+      const opt = optimizeStopSequence({ lat: settings.depotLat, lng: settings.depotLng }, grouped);
+      setStops(opt.orderedStops);
+      setRouteMetrics({ distanceKm: opt.estimatedDistanceKm, durationMin: opt.estimatedDurationMin });
+    } else {
+      setStops(grouped);
+    }
+  };
+
+  const toggleOrder = (orderId: string) => {
+    const next = selectedOrderIds.includes(orderId)
+      ? selectedOrderIds.filter((id) => id !== orderId)
+      : [...selectedOrderIds, orderId];
+    setSelectedOrderIds(next);
+    rebuildStopsFromSelection(next, true);
+  };
+
+  const moveStop = (index: number, delta: -1 | 1) => {
+    const target = index + delta;
+    if (target < 0 || target >= stops.length) return;
+    const copy = [...stops];
+    const [moved] = copy.splice(index, 1);
+    copy.splice(target, 0, moved);
+    setStops(copy.map((s, idx) => ({ ...s, stopIndex: idx + 1 })));
+  };
+
+  const handleOptimize = () => {
+    const opt = optimizeStopSequence({ lat: settings.depotLat, lng: settings.depotLng }, stops);
+    setStops(opt.orderedStops);
+    setRouteMetrics({ distanceKm: opt.estimatedDistanceKm, durationMin: opt.estimatedDurationMin });
+    notifyToast('success', 'Stop sequence optimized for shortest driving path.');
+  };
+
+  const handleSaveRoute = async () => {
+    if (stops.length === 0) {
+      notifyToast('error', 'Select at least one order to plan a route.');
+      return;
+    }
+    setSavingRoute(true);
+    try {
+      const now = new Date().toISOString();
+      const expectedCash = roundMoney(stops.reduce((sum, s) => sum + s.expectedCash, 0));
+      const newRoute: DeliveryRoute = {
+        id: `rt-${Date.now().toString(36)}`,
+        routeName: routeName.trim() || 'Wholesale Delivery Route',
+        driverName: driverName.trim() || 'Assigned Driver',
+        status: 'dispatched',
+        stops,
+        estimatedDistanceKm: routeMetrics.distanceKm,
+        estimatedDurationMin: routeMetrics.durationMin,
+        expectedCash,
+        createdAt: now,
+        updatedAt: now,
+      };
+      await saveDeliveryRoute(newRoute);
+    } finally {
+      setSavingRoute(false);
+    }
+  };
+
+  const openSettlement = (route: DeliveryRoute) => {
+    setSettlingRoute(route);
+    setActualDistanceKm(String(route.actualDistanceKm ?? route.estimatedDistanceKm));
+    setRouteExpenses(String(route.routeExpenses ?? 0));
+    setActualCash(String(route.actualCashCollected ?? route.expectedCash));
+    setSettlementNotes(route.settlementNotes ?? '');
+    setSettlementStatus(route.status === 'completed' ? 'completed' : 'completed');
+  };
+
+  const handleConfirmSettlement = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!settlingRoute) return;
+    await updateRouteSettlement(settlingRoute.id, {
+      actualDistanceKm: Math.max(0, Number(actualDistanceKm) || 0),
+      routeExpenses: Math.max(0, Number(routeExpenses) || 0),
+      actualCashCollected: Math.max(0, Number(actualCash) || 0),
+      settlementNotes: settlementNotes.trim(),
+      status: settlementStatus,
+    });
+    setSettlingRoute(null);
+  };
+
+  const settlementPreview = settlingRoute
+    ? calculateDriverSettlement(settlingRoute.expectedCash, Number(actualCash) || 0)
+    : null;
+
+  return (
+    <div className="space-y-6">
+      <SectionHeader
+        title="Delivery & Route Optimization"
+        description="Group wholesale orders by shop, compute Google Maps multi-stop routes, assign drivers, and reconcile driver cash settlements."
+        actions={
+          <button
+            type="button"
+            onClick={handleOptimize}
+            disabled={stops.length < 2}
+            className="inline-flex items-center gap-2 px-4 py-2.5 text-sm font-medium rounded-xl border border-[#E9EBEF] dark:border-[#30333A] bg-white dark:bg-[#191B20] hover:bg-[#F7F8FA] dark:hover:bg-[#22252B] disabled:opacity-50"
+          >
+            <Navigation className="w-4 h-4 text-[var(--accent)]" />
+            Optimize Sequence
+          </button>
+        }
+      />
+
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
+        <div className="lg:col-span-7 space-y-4">
+          <div className="card-shell p-4 space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="text-sm font-semibold">Live Multi-Stop Delivery Map</div>
+              <div className="text-xs text-[#858B95] font-mono-num">
+                {stops.length} stops · {routeMetrics.distanceKm} km · ~{routeMetrics.durationMin} mins · Expected COD{' '}
+                {formatCurrency(
+                  stops.reduce((s, st) => s + st.expectedCash, 0),
+                  settings.currencySymbol
+                )}
+              </div>
+            </div>
+            <DeliveryRouteMap
+              depot={{ lat: settings.depotLat, lng: settings.depotLng, label: settings.brandName }}
+              stops={stops}
+              onRouteMetrics={(m) =>
+                setRouteMetrics((prev) =>
+                  prev.distanceKm === m.distanceKm && prev.durationMin === m.durationMin ? prev : m
+                )
+              }
+            />
+          </div>
+
+          <div className="card-shell p-5 space-y-3">
+            <h3 className="text-sm font-semibold">Stop Sequence (Manual Reorder Supported)</h3>
+            {stops.length === 0 ? (
+              <p className="text-xs text-[#858B95]">Select approved orders on the right to populate stops.</p>
+            ) : (
+              <div className="space-y-2">
+                {stops.map((stop, idx) => (
+                  <div
+                    key={stop.shopId}
+                    className="flex items-center justify-between gap-3 p-3 rounded-2xl border border-[#E9EBEF] dark:border-[#30333A]"
+                  >
+                    <div className="flex items-start gap-3 min-w-0">
+                      <div className="w-7 h-7 rounded-xl bg-[var(--accent)] text-white text-xs font-semibold flex items-center justify-center shrink-0 font-mono-num">
+                        {stop.stopIndex}
+                      </div>
+                      <div className="min-w-0">
+                        <div className="text-sm font-medium truncate">{stop.shopName}</div>
+                        <div className="text-xs text-[#858B95] truncate">{stop.address}</div>
+                        <div className="text-xs text-[#858B95] mt-0.5 font-mono-num">
+                          Orders: {stop.orderNumbers.join(', ')} · COD {formatCurrency(stop.expectedCash, settings.currencySymbol)}
+                        </div>
+                      </div>
+                    </div>
+                    <div className="flex items-center gap-1 shrink-0">
+                      <button
+                        type="button"
+                        onClick={() => moveStop(idx, -1)}
+                        disabled={idx === 0}
+                        aria-label={`Move ${stop.shopName} up`}
+                        className="p-1.5 rounded-lg border border-[#E9EBEF] dark:border-[#30333A] disabled:opacity-30"
+                      >
+                        <ArrowUp className="w-3.5 h-3.5" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => moveStop(idx, 1)}
+                        disabled={idx === stops.length - 1}
+                        aria-label={`Move ${stop.shopName} down`}
+                        className="p-1.5 rounded-lg border border-[#E9EBEF] dark:border-[#30333A] disabled:opacity-30"
+                      >
+                        <ArrowDown className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        </div>
+
+        <div className="lg:col-span-5 space-y-4">
+          <div className="card-shell p-5 space-y-4">
+            <h3 className="text-sm font-semibold">Dispatch Configuration</h3>
+            <div className="space-y-3">
+              <div>
+                <label className="block text-xs font-medium text-[#858B95] mb-1">Route Name</label>
+                <input
+                  type="text"
+                  value={routeName}
+                  onChange={(e) => setRouteName(e.target.value)}
+                  className="w-full px-3.5 py-2 text-sm rounded-xl border border-[#E9EBEF] dark:border-[#30333A] bg-white dark:bg-[#101114]"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-medium text-[#858B95] mb-1">Assigned Driver Name</label>
+                <input
+                  type="text"
+                  value={driverName}
+                  onChange={(e) => setDriverName(e.target.value)}
+                  placeholder="Enter delivery driver name"
+                  className="w-full px-3.5 py-2 text-sm rounded-xl border border-[#E9EBEF] dark:border-[#30333A] bg-white dark:bg-[#101114]"
+                />
+              </div>
+            </div>
+
+            <div className="space-y-2">
+              <div className="flex items-center justify-between text-xs">
+                <span className="font-medium text-[#858B95]">Orders Ready for Dispatch</span>
+                <span className="font-mono-num">{selectedOrderIds.length} selected</span>
+              </div>
+              <div className="max-h-56 overflow-y-auto space-y-1.5 pr-1">
+                {dispatchableOrders.map((ord) => {
+                  const checked = selectedOrderIds.includes(ord.id);
+                  return (
+                    <label
+                      key={ord.id}
+                      className={`flex items-center justify-between gap-2 p-2.5 rounded-xl border cursor-pointer text-xs transition-colors ${
+                        checked
+                          ? 'border-[var(--accent)] bg-[var(--accent-soft)]'
+                          : 'border-[#E9EBEF] dark:border-[#30333A]'
+                      }`}
+                    >
+                      <div className="flex items-center gap-2.5 min-w-0">
+                        <input
+                          type="checkbox"
+                          checked={checked}
+                          onChange={() => toggleOrder(ord.id)}
+                          className="rounded"
+                        />
+                        <div className="min-w-0">
+                          <div className="font-medium truncate">
+                            {ord.orderNumber} · {ord.shopName}
+                          </div>
+                          <div className="text-[#858B95] truncate">{ord.status}</div>
+                        </div>
+                      </div>
+                      <span className="font-mono-num shrink-0 font-medium">
+                        {formatCurrency(ord.outstandingBalance, settings.currencySymbol)}
+                      </span>
+                    </label>
+                  );
+                })}
+                {dispatchableOrders.length === 0 && (
+                  <p className="text-xs text-[#858B95] py-3">No approved or packed orders awaiting dispatch.</p>
+                )}
+              </div>
+            </div>
+
+            <button
+              type="button"
+              onClick={handleSaveRoute}
+              disabled={savingRoute || stops.length === 0}
+              className="w-full py-2.5 text-sm font-medium rounded-xl bg-[var(--accent)] text-white hover:opacity-95 disabled:opacity-50"
+            >
+              {savingRoute ? 'Dispatching Route...' : 'Save & Dispatch Delivery Route'}
+            </button>
+          </div>
+        </div>
+      </div>
+
+      {/* Saved Routes & Settlements */}
+      <div className="card-shell p-5 space-y-4">
+        <h3 className="text-base font-semibold">Active & Completed Delivery Routes</h3>
+        {deliveryRoutes.length === 0 ? (
+          <EmptyState
+            title="No routes created yet"
+            description="Select orders above to generate an optimized route manifest."
+          />
+        ) : (
+          <div className="overflow-x-auto">
+            <table className="w-full text-sm">
+              <thead>
+                <tr className="border-b border-[#E9EBEF] dark:border-[#30333A] text-left text-xs text-[#858B95]">
+                  <th className="pb-3 font-medium">Route & Driver</th>
+                  <th className="pb-3 font-medium">Stops / Distance</th>
+                  <th className="pb-3 font-medium">Status</th>
+                  <th className="pb-3 font-medium text-right">Expected COD</th>
+                  <th className="pb-3 font-medium text-right">Settled Cash</th>
+                  <th className="pb-3 font-medium text-right">Actions</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-[#E9EBEF] dark:divide-[#30333A]">
+                {deliveryRoutes.map((rt) => {
+                  const variance =
+                    typeof rt.actualCashCollected === 'number'
+                      ? calculateDriverSettlement(rt.expectedCash, rt.actualCashCollected)
+                      : null;
+                  return (
+                    <tr key={rt.id}>
+                      <td className="py-3.5 pr-4">
+                        <div className="font-medium">{rt.routeName}</div>
+                        <div className="text-xs text-[#858B95]">
+                          Driver: {rt.driverName}
+                        </div>
+                      </td>
+                      <td className="py-3.5 pr-4 text-xs font-mono-num">
+                        {rt.stops.length} stops · {rt.actualDistanceKm ?? rt.estimatedDistanceKm} km
+                      </td>
+                      <td className="py-3.5 pr-4">
+                        <StatusText status={rt.status} />
+                      </td>
+                      <td className="py-3.5 pr-4 text-right font-mono-num">
+                        {formatCurrency(rt.expectedCash, settings.currencySymbol)}
+                      </td>
+                      <td className="py-3.5 pr-4 text-right font-mono-num">
+                        {typeof rt.actualCashCollected === 'number' ? (
+                          <div>
+                            <div>{formatCurrency(rt.actualCashCollected, settings.currencySymbol)}</div>
+                            {variance && variance.status !== 'Balanced' && (
+                              <div className="text-[11px] text-amber-600 dark:text-amber-400">
+                                {variance.status}: {formatCurrency(Math.abs(variance.variance), settings.currencySymbol)}
+                              </div>
+                            )}
+                          </div>
+                        ) : (
+                          <span className="text-xs text-[#858B95]">Pending</span>
+                        )}
+                      </td>
+                      <td className="py-3.5 text-right">
+                        <div className="inline-flex items-center gap-1.5">
+                          <button
+                            type="button"
+                            onClick={() => openSettlement(rt)}
+                            className="px-3 py-1.5 text-xs font-medium rounded-xl border border-[#E9EBEF] dark:border-[#30333A] hover:bg-[#F7F8FA] dark:hover:bg-[#22252B]"
+                          >
+                            Driver Settlement
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => generateDeliveryRoutePdf(rt, settings)}
+                            className="px-3 py-1.5 text-xs font-medium rounded-xl bg-[#17191C] text-white dark:bg-[#F5F5F5] dark:text-[#101114]"
+                          >
+                            Route PDF
+                          </button>
+                        </div>
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </div>
+
+      <Modal
+        open={Boolean(settlingRoute)}
+        onClose={() => setSettlingRoute(null)}
+        title={settlingRoute ? `Driver Cash Settlement · ${settlingRoute.routeName}` : 'Driver Settlement'}
+        subtitle="Verify driver cash handover against expected COD collections and log route mileage."
+      >
+        {settlingRoute && (
+          <form onSubmit={handleConfirmSettlement} className="space-y-4">
+            <div className="grid grid-cols-2 gap-3 p-3.5 rounded-2xl bg-[#F7F8FA] dark:bg-[#101114] text-xs">
+              <div>
+                <div className="text-[#858B95]">Expected COD Total</div>
+                <div className="text-base font-semibold font-mono-num mt-0.5">
+                  {formatCurrency(settlingRoute.expectedCash, settings.currencySymbol)}
+                </div>
+              </div>
+              <div>
+                <div className="text-[#858B95]">Reconciliation Status</div>
+                <div
+                  className={`text-base font-semibold mt-0.5 ${
+                    settlementPreview?.status === 'Balanced'
+                      ? 'text-emerald-600'
+                      : settlementPreview?.status === 'Shortage'
+                      ? 'text-red-600'
+                      : 'text-amber-600'
+                  }`}
+                >
+                  {settlementPreview?.status}{' '}
+                  {settlementPreview && settlementPreview.variance !== 0
+                    ? `(${formatCurrency(Math.abs(settlementPreview.variance), settings.currencySymbol)})`
+                    : ''}
+                </div>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div>
+                <label className="block text-xs font-medium text-[#858B95] mb-1">Actual Cash Collected ({settings.currencySymbol})</label>
+                <input
+                  type="number"
+                  min={0}
+                  step="1"
+                  required
+                  value={actualCash}
+                  onChange={(e) => setActualCash(e.target.value)}
+                  className="w-full px-3.5 py-2.5 text-sm rounded-xl border border-[#E9EBEF] dark:border-[#30333A] bg-white dark:bg-[#101114] font-mono-num"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-medium text-[#858B95] mb-1">Actual Distance (km)</label>
+                <input
+                  type="number"
+                  min={0}
+                  step="0.1"
+                  value={actualDistanceKm}
+                  onChange={(e) => setActualDistanceKm(e.target.value)}
+                  className="w-full px-3.5 py-2.5 text-sm rounded-xl border border-[#E9EBEF] dark:border-[#30333A] bg-white dark:bg-[#101114] font-mono-num"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-medium text-[#858B95] mb-1">Route Fuel / Toll Expense ({settings.currencySymbol})</label>
+                <input
+                  type="number"
+                  min={0}
+                  step="1"
+                  value={routeExpenses}
+                  onChange={(e) => setRouteExpenses(e.target.value)}
+                  className="w-full px-3.5 py-2.5 text-sm rounded-xl border border-[#E9EBEF] dark:border-[#30333A] bg-white dark:bg-[#101114] font-mono-num"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-medium text-[#858B95] mb-1">Route Status</label>
+                <select
+                  value={settlementStatus}
+                  onChange={(e) => setSettlementStatus(e.target.value as DeliveryRoute['status'])}
+                  className="w-full px-3.5 py-2.5 text-sm rounded-xl border border-[#E9EBEF] dark:border-[#30333A] bg-white dark:bg-[#101114]"
+                >
+                  <option value="in_progress">In Progress</option>
+                  <option value="completed">Completed & Settled</option>
+                </select>
+              </div>
+            </div>
+
+            <div>
+              <label className="block text-xs font-medium text-[#858B95] mb-1">Settlement Notes</label>
+              <textarea
+                rows={2}
+                value={settlementNotes}
+                onChange={(e) => setSettlementNotes(e.target.value)}
+                placeholder="Note any cash shortage, partial shop handover, or toll receipt..."
+                className="w-full px-3.5 py-2.5 text-sm rounded-xl border border-[#E9EBEF] dark:border-[#30333A] bg-white dark:bg-[#101114]"
+              />
+            </div>
+
+            <div className="flex justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setSettlingRoute(null)}
+                className="px-4 py-2 text-sm rounded-xl border border-[#E9EBEF] dark:border-[#30333A]"
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                className="px-5 py-2 text-sm font-medium rounded-xl bg-[var(--accent)] text-white"
+              >
+                Confirm Settlement
+              </button>
+            </div>
+          </form>
+        )}
+      </Modal>
+    </div>
+  );
+}

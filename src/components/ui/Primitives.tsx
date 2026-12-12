@@ -1,0 +1,267 @@
+import React, { useState } from 'react';
+import { AnimatePresence, motion } from 'motion/react';
+import { Package, X } from 'lucide-react';
+import type { DateRangePreset } from '../../types';
+
+export function Modal({
+  open,
+  onClose,
+  title,
+  subtitle,
+  children,
+  maxWidth = 'max-w-2xl',
+}: {
+  open: boolean;
+  onClose: () => void;
+  title: string;
+  subtitle?: string;
+  children: React.ReactNode;
+  maxWidth?: string;
+}) {
+  return (
+    <AnimatePresence>
+      {open && (
+        <div
+          className="fixed inset-0 z-50 flex items-end sm:items-center justify-center p-2.5 sm:p-4 bg-black/45 backdrop-blur-xs"
+          role="dialog"
+          aria-modal="true"
+          aria-label={title}
+        >
+          <motion.div
+            initial={{ opacity: 0, scale: 0.97, y: 12 }}
+            animate={{ opacity: 1, scale: 1, y: 0 }}
+            exit={{ opacity: 0, scale: 0.97, y: 12 }}
+            transition={{ duration: 0.16 }}
+            className={`w-full ${maxWidth} max-h-[92dvh] flex flex-col bg-white dark:bg-[#191B20] border border-[#E9EBEF] dark:border-[#30333A] rounded-[22px] sm:rounded-[24px] shadow-2xl overflow-hidden`}
+          >
+            <div className="flex items-start justify-between gap-3 px-4 sm:px-6 py-4 sm:py-5 border-b border-[#E9EBEF] dark:border-[#30333A]">
+              <div className="min-w-0">
+                <h2 className="text-base sm:text-lg font-semibold tracking-tight truncate">{title}</h2>
+                {subtitle && (
+                  <p className="text-xs text-[#858B95] dark:text-[#A1A5AE] mt-0.5">{subtitle}</p>
+                )}
+              </div>
+              <button
+                type="button"
+                onClick={onClose}
+                aria-label={`Close ${title}`}
+                className="p-2 min-h-[40px] min-w-[40px] flex items-center justify-center rounded-xl text-[#858B95] hover:text-[#17191C] dark:hover:text-white hover:bg-[#F7F8FA] dark:hover:bg-[#22252B] transition-colors shrink-0"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <div className="p-4 sm:p-6 overflow-y-auto">{children}</div>
+          </motion.div>
+        </div>
+      )}
+    </AnimatePresence>
+  );
+}
+
+export function StatCard({
+  label,
+  value,
+  subtext,
+  tone = 'neutral',
+  icon,
+}: {
+  label: string;
+  value: string;
+  subtext?: string;
+  tone?: 'neutral' | 'positive' | 'warning' | 'danger' | 'accent';
+  icon?: React.ReactNode;
+}) {
+  const toneClass = {
+    neutral: 'text-[#17191C] dark:text-[#F5F5F5]',
+    positive: 'text-emerald-600 dark:text-emerald-400',
+    warning: 'text-amber-600 dark:text-amber-400',
+    danger: 'text-red-600 dark:text-red-400',
+    accent: 'text-[var(--accent)]',
+  }[tone];
+
+  return (
+    <div className="card-shell p-4 sm:p-5 flex flex-col justify-between gap-2.5 sm:gap-3 min-w-0">
+      <div className="flex items-center justify-between gap-2">
+        <span className="text-xs font-medium text-[#858B95] dark:text-[#A1A5AE] truncate">{label}</span>
+        {icon && (
+          <div className="w-8 h-8 rounded-xl bg-[#F7F8FA] dark:bg-[#22252B] text-[#858B95] dark:text-[#A1A5AE] flex items-center justify-center shrink-0">
+            {icon}
+          </div>
+        )}
+      </div>
+      <div className="min-w-0">
+        <div className={`text-xl sm:text-2xl font-semibold tracking-tight font-mono-num truncate ${toneClass}`}>
+          {value}
+        </div>
+        {subtext && (
+          <p className="text-xs text-[#858B95] dark:text-[#A1A5AE] mt-1 line-clamp-2">{subtext}</p>
+        )}
+      </div>
+    </div>
+  );
+}
+
+export function SectionHeader({
+  title,
+  description,
+  actions,
+}: {
+  title: string;
+  description?: string;
+  actions?: React.ReactNode;
+}) {
+  return (
+    <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-3 sm:gap-4 mb-5 sm:mb-6">
+      <div className="min-w-0">
+        <h1 className="text-xl sm:text-2xl font-semibold tracking-tight text-[#17191C] dark:text-[#F5F5F5]">
+          {title}
+        </h1>
+        {description && (
+          <p className="text-xs sm:text-sm text-[#858B95] dark:text-[#A1A5AE] mt-1">{description}</p>
+        )}
+      </div>
+      {actions && <div className="flex flex-wrap items-center gap-2 shrink-0">{actions}</div>}
+    </div>
+  );
+}
+
+const DATE_PRESETS: { key: DateRangePreset; label: string }[] = [
+  { key: 'all', label: 'All Time' },
+  { key: 'today', label: 'Today' },
+  { key: 'yesterday', label: 'Yesterday' },
+  { key: 'last7', label: 'Last 7 Days' },
+  { key: 'thisMonth', label: 'This Month' },
+  { key: 'prevMonth', label: 'Prev Month' },
+  { key: 'thisYear', label: 'This Year' },
+  { key: 'custom', label: 'Custom' },
+];
+
+export function DateFilterBar({
+  preset,
+  onPresetChange,
+  customStart,
+  customEnd,
+  onCustomStartChange,
+  onCustomEndChange,
+}: {
+  preset: DateRangePreset;
+  onPresetChange: (p: DateRangePreset) => void;
+  customStart: string;
+  customEnd: string;
+  onCustomStartChange: (v: string) => void;
+  onCustomEndChange: (v: string) => void;
+}) {
+  return (
+    <div className="flex flex-col sm:flex-row sm:flex-wrap sm:items-center gap-2 max-w-full">
+      <div className="max-w-full overflow-x-auto pb-0.5 sm:pb-0">
+        <div className="inline-flex flex-nowrap sm:flex-wrap items-center gap-1 p-1 rounded-xl bg-white dark:bg-[#191B20] border border-[#E9EBEF] dark:border-[#30333A]">
+          {DATE_PRESETS.map((item) => (
+            <button
+              key={item.key}
+              type="button"
+              onClick={() => onPresetChange(item.key)}
+              className={`px-3 py-1.5 text-xs font-medium rounded-lg transition-colors whitespace-nowrap shrink-0 ${
+                preset === item.key
+                  ? 'bg-[#17191C] text-white dark:bg-[#F5F5F5] dark:text-[#101114]'
+                  : 'text-[#858B95] hover:text-[#17191C] dark:hover:text-white'
+              }`}
+            >
+              {item.label}
+            </button>
+          ))}
+        </div>
+      </div>
+      {preset === 'custom' && (
+        <div className="flex flex-wrap items-center gap-2">
+          <input
+            type="date"
+            aria-label="Start date"
+            value={customStart}
+            onChange={(e) => onCustomStartChange(e.target.value)}
+            className="px-3 py-1.5 text-xs rounded-xl border border-[#E9EBEF] dark:border-[#30333A] bg-white dark:bg-[#191B20]"
+          />
+          <span className="text-xs text-[#858B95]">to</span>
+          <input
+            type="date"
+            aria-label="End date"
+            value={customEnd}
+            onChange={(e) => onCustomEndChange(e.target.value)}
+            className="px-3 py-1.5 text-xs rounded-xl border border-[#E9EBEF] dark:border-[#30333A] bg-white dark:bg-[#191B20]"
+          />
+        </div>
+      )}
+    </div>
+  );
+}
+
+export function StatusText({ status }: { status: string }) {
+  const s = status.toLowerCase();
+  let color = 'text-[#858B95] dark:text-[#A1A5AE]';
+  if (['completed', 'delivered', 'paid', 'active', 'available', 'received'].includes(s)) {
+    color = 'text-emerald-600 dark:text-emerald-400';
+  } else if (['pending', 'partial', 'amendment requested', 'planned', 'on_route', 'ordered'].includes(s)) {
+    color = 'text-amber-600 dark:text-amber-400';
+  } else if (['approved', 'processing', 'packed', 'dispatched', 'in_progress'].includes(s)) {
+    color = 'text-[var(--accent)]';
+  } else if (['rejected', 'cancelled', 'delivery failed', 'returned', 'suspended', 'deactivated', 'unpaid', 'maintenance'].includes(s)) {
+    color = 'text-red-600 dark:text-red-400';
+  }
+  const formatted = status
+    .replace(/_/g, ' ')
+    .replace(/\b\w/g, (c) => c.toUpperCase());
+  return <span className={`text-xs font-semibold whitespace-nowrap ${color}`}>{formatted}</span>;
+}
+
+export function EmptyState({
+  title,
+  description,
+  action,
+}: {
+  title: string;
+  description: string;
+  action?: React.ReactNode;
+}) {
+  return (
+    <div className="card-shell p-6 sm:p-10 text-center flex flex-col items-center justify-center gap-3">
+      <div className="w-11 h-11 rounded-2xl bg-[#F7F8FA] dark:bg-[#22252B] text-[#858B95] flex items-center justify-center">
+        <Package className="w-5 h-5" />
+      </div>
+      <h3 className="text-base font-semibold">{title}</h3>
+      <p className="text-xs sm:text-sm text-[#858B95] dark:text-[#A1A5AE] max-w-md">{description}</p>
+      {action && <div className="mt-2">{action}</div>}
+    </div>
+  );
+}
+
+export function ProductImage({
+  src,
+  alt,
+  className = 'w-full h-44',
+}: {
+  src?: string;
+  alt: string;
+  className?: string;
+}) {
+  const [failed, setFailed] = useState(false);
+
+  if (!src || failed) {
+    return (
+      <div
+        className={`${className} rounded-2xl bg-gradient-to-br from-[#F1F3F7] to-[#E5E8EF] dark:from-[#22252B] dark:to-[#191B20] flex flex-col items-center justify-center gap-1.5 text-[#858B95] p-3 text-center`}
+      >
+        <Package className="w-6 h-6 opacity-60" />
+        <span className="text-[11px] font-medium line-clamp-2 max-w-[140px]">{alt}</span>
+      </div>
+    );
+  }
+
+  return (
+    <img
+      src={src}
+      alt={alt}
+      referrerPolicy="no-referrer"
+      onError={() => setFailed(true)}
+      className={`${className} rounded-2xl object-cover bg-[#F7F8FA] dark:bg-[#22252B]`}
+    />
+  );
+}

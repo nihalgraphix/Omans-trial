@@ -1,0 +1,1241 @@
+import React, { useEffect, useMemo, useState } from 'react';
+import { AnimatePresence, motion } from 'motion/react';
+import {
+  Activity,
+  AlertTriangle,
+  Banknote,
+  BarChart3,
+  Bell,
+  BookOpen,
+  Boxes,
+  ChevronLeft,
+  ChevronRight,
+  Clock,
+  Database,
+  FileBarChart2,
+  FileText,
+  FolderKanban,
+  Globe,
+  Layers,
+  LayoutDashboard,
+  LogIn,
+  LogOut,
+  Menu,
+  MessageSquare,
+  Moon,
+  Package,
+  Palette,
+  Receipt,
+  Route,
+  Search,
+  Shield,
+  ShoppingBag,
+  ShoppingCart,
+  Sliders,
+  Store,
+  Sun,
+  TrendingUp,
+  User,
+  Wallet,
+  X,
+  Zap,
+} from 'lucide-react';
+import { AppProvider, useApp } from './contexts/AppContext';
+import { ErrorBoundary } from './components/ErrorBoundary';
+import { MapsProviderWrapper } from './components/maps/GoogleMapsWidgets';
+import { EmailVerificationScreen, SignInScreen, ShopProfileSetupScreen } from './pages/auth/AuthScreens';
+import {
+  AdminOverview,
+  CombinedBusinessView,
+  OfflineBusinessView,
+  OnlineBusinessView,
+} from './pages/admin/AdminOverviewAndBusiness';
+import { AdminIntelligenceView } from './pages/admin/AdminIntelligenceView';
+import {
+  AdminCategoriesView,
+  AdminInventoryView,
+  AdminOrdersView,
+  AdminProductsView,
+} from './pages/admin/AdminOrdersAndCatalog';
+import {
+  AdminDeliveryRoutesView,
+  AdminShopsView,
+} from './pages/admin/AdminShopsFleetSuppliers';
+import {
+  ActivityLogsView,
+  AdminExpensesView,
+  AdminFinancialReportsView,
+  AdminInvoicesView,
+  AdminPaymentsView,
+  AdminPdfReportsView,
+  AdminProfileView,
+  AdminShopLedgersView,
+  BackupExportView,
+  SystemSettingsView,
+  WebsiteCustomizationView,
+} from './pages/admin/AdminFinanceDocsSettings';
+import {
+  ShopCartView,
+  ShopCatalogView,
+  ShopCategoriesView,
+  ShopDashboardView,
+  ShopOrdersView,
+} from './pages/shop/ShopWorkspace';
+import {
+  ShopAnalyticsView,
+  ShopInvoicesView,
+  ShopLedgerView,
+  ShopProfileView,
+} from './pages/shop/ShopAnalyticsLedgerInvoices';
+import { MessagesView, NotificationsView } from './pages/shared/ChatAndNotifications';
+import { ShopAccountGate } from './components/shop/ShopAccountGate';
+import { Modal } from './components/ui/Primitives';
+import { ACCENT_THEME_PRESETS, normalizeHexColor } from './utils/themeColor';
+
+interface NavItem {
+  id: string;
+  label: string;
+  icon: React.ComponentType<{ className?: string }>;
+  badge?: number;
+}
+
+interface NavGroup {
+  group: string;
+  items: NavItem[];
+}
+
+const SHOP_ALLOWED_TABS = new Set<string>([
+  'shop-dashboard',
+  'shop-products',
+  'shop-categories',
+  'shop-cart',
+  'shop-orders',
+  'shop-history',
+  'shop-analytics',
+  'shop-ledger',
+  'shop-invoices',
+  'shop-profile',
+  'messages',
+  'notifications',
+]);
+
+function MapsQuotaBanner() {
+  const [quotaHit, setQuotaHit] = useState(false);
+
+  useEffect(() => {
+    const handler = () => setQuotaHit(true);
+    window.addEventListener('gmp-quota-exceeded', handler);
+    return () => window.removeEventListener('gmp-quota-exceeded', handler);
+  }, []);
+
+  if (!quotaHit) return null;
+
+  return (
+    <div
+      role="alert"
+      className="sticky top-0 z-50 w-full bg-amber-50 dark:bg-amber-950/90 border-b border-amber-300 dark:border-amber-800 px-4 py-2.5 text-xs text-amber-950 dark:text-amber-100 flex items-center justify-between gap-3"
+    >
+      <div className="flex items-center gap-2">
+        <AlertTriangle className="w-4 h-4 text-amber-600 dark:text-amber-400 shrink-0" />
+        <span>
+          Google Maps Platform demo quota exceeded. To restore live map tiles, Places autocomplete, and Routes API, connect your own billing-enabled API key.{' '}
+          <a
+            href="https://developers.google.com/maps/ai/ai-studio?utm_campaign=gmp_mcp_codeassist_v1_aistudio#quota_exceeded_errors"
+            target="_blank"
+            rel="noopener noreferrer"
+            className="font-semibold underline"
+          >
+            Learn how to resolve quota errors
+          </a>
+        </span>
+      </div>
+      <button
+        type="button"
+        onClick={() => setQuotaHit(false)}
+        aria-label="Dismiss quota notice"
+        className="p-1 rounded-lg hover:bg-amber-200/50 dark:hover:bg-amber-900/50"
+      >
+        <X className="w-3.5 h-3.5" />
+      </button>
+    </div>
+  );
+}
+
+function AppShell() {
+  const {
+    authReady,
+    isSignedIn,
+    pendingVerificationEmail,
+    currentUser,
+    isSuperAdmin,
+    theme,
+    toggleTheme,
+    settings,
+    orders,
+    products,
+    users,
+    notifications,
+    conversations,
+    cart,
+    updateSiteSettings,
+    exportFullBackupJson,
+    logout,
+  } = useApp();
+
+  const [activeTab, setActiveTab] = useState<string>('shop-products');
+  const [showAuthScreen, setShowAuthScreen] = useState(false);
+  const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
+  const [mobileNavOpen, setMobileNavOpen] = useState(false);
+  const [accentMenuOpen, setAccentMenuOpen] = useState(false);
+  const [sidebarFilter, setSidebarFilter] = useState('');
+  const [searchOpen, setSearchOpen] = useState(false);
+  const [globalQuery, setGlobalQuery] = useState('');
+  const [ledgerShopFocus, setLedgerShopFocus] = useState<string | null>(null);
+  const [catalogCategoryFocus, setCatalogCategoryFocus] = useState<string | null>(null);
+
+  // Strict role-based route enforcement & smooth guest-to-signed-in handoff
+  useEffect(() => {
+    if (!isSignedIn) {
+      if (!SHOP_ALLOWED_TABS.has(activeTab)) {
+        setActiveTab('shop-products');
+      }
+      return;
+    }
+    setShowAuthScreen(false);
+    if (isSuperAdmin && activeTab.startsWith('shop-')) {
+      setActiveTab('overview');
+    } else if (!isSuperAdmin && !SHOP_ALLOWED_TABS.has(activeTab)) {
+      setActiveTab('shop-products');
+    }
+  }, [isSuperAdmin, isSignedIn, activeTab]);
+
+  // Global Cmd+K shortcut
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
+        e.preventDefault();
+        setSearchOpen((v) => !v);
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, []);
+
+  const unreadNotifs = useMemo(
+    () => notifications.filter((n) => !n.read).length,
+    [notifications]
+  );
+
+  const unreadMessages = useMemo(
+    () =>
+      conversations.reduce(
+        (sum, c) => sum + (isSuperAdmin ? c.unreadByAdmin : c.unreadByShop),
+        0
+      ),
+    [conversations, isSuperAdmin]
+  );
+
+  const pendingOrdersCount = useMemo(
+    () => orders.filter((o) => o.status === 'Pending' || o.status === 'Amendment Requested').length,
+    [orders]
+  );
+
+  const cartCount = useMemo(() => cart.reduce((s, i) => s + i.quantity, 0), [cart]);
+
+  const adminNavGroups: NavGroup[] = useMemo(
+    () => [
+      {
+        group: 'MAIN',
+        items: [
+          { id: 'overview', label: 'Overview', icon: LayoutDashboard },
+          { id: 'intelligence', label: 'Business Intelligence', icon: TrendingUp },
+          { id: 'online-business', label: 'Online Business', icon: Globe },
+          { id: 'offline-business', label: 'Offline Business', icon: Store },
+          { id: 'combined-business', label: 'Combined Business', icon: Layers },
+        ],
+      },
+      {
+        group: 'MANAGEMENT',
+        items: [
+          { id: 'orders', label: 'Orders', icon: ShoppingBag, badge: pendingOrdersCount },
+          { id: 'products', label: 'Products', icon: Package },
+          { id: 'categories', label: 'Categories', icon: FolderKanban },
+          { id: 'inventory', label: 'Inventory', icon: Boxes },
+          { id: 'shops', label: 'Shops / Customers', icon: Store },
+          { id: 'routes', label: 'Delivery & Routes', icon: Route },
+        ],
+      },
+      {
+        group: 'FINANCE',
+        items: [
+          { id: 'payments', label: 'Payments & Collections', icon: Banknote },
+          { id: 'ledgers', label: 'Shop Ledgers', icon: BookOpen },
+          { id: 'expenses', label: 'Expenses', icon: Wallet },
+          { id: 'financial-reports', label: 'Financial Reports', icon: BarChart3 },
+        ],
+      },
+      {
+        group: 'COMMUNICATION',
+        items: [
+          { id: 'notifications', label: 'Notifications', icon: Bell, badge: unreadNotifs },
+          { id: 'messages', label: 'Messages', icon: MessageSquare, badge: unreadMessages },
+        ],
+      },
+      {
+        group: 'DOCUMENTS',
+        items: [
+          { id: 'invoices', label: 'Invoices', icon: Receipt },
+          { id: 'pdf-reports', label: 'PDF Reports', icon: FileBarChart2 },
+        ],
+      },
+      {
+        group: 'SETTINGS',
+        items: [
+          { id: 'customization', label: 'Website Customization', icon: Palette },
+          { id: 'admin-profile', label: 'Admin Profile', icon: Shield },
+          { id: 'system-settings', label: 'System Settings', icon: Sliders },
+          { id: 'activity-logs', label: 'Activity Logs', icon: Activity },
+          { id: 'backup-export', label: 'Backup & Export', icon: Database },
+        ],
+      },
+    ],
+    [pendingOrdersCount, unreadNotifs, unreadMessages]
+  );
+
+  const shopNavGroups: NavGroup[] = useMemo(
+    () => [
+      {
+        group: 'FOOD PRODUCTS',
+        items: [
+          { id: 'shop-products', label: 'Products', icon: Package },
+          { id: 'shop-categories', label: 'Categories', icon: FolderKanban },
+          { id: 'shop-cart', label: 'Shopping Cart', icon: ShoppingCart, badge: cartCount },
+          { id: 'shop-dashboard', label: 'Dashboard', icon: LayoutDashboard },
+        ],
+      },
+      {
+        group: 'ORDERS & FINANCE',
+        items: [
+          { id: 'shop-orders', label: 'My Orders', icon: ShoppingBag },
+          { id: 'shop-history', label: 'Order History', icon: Clock },
+          { id: 'shop-analytics', label: 'Analytics', icon: BarChart3 },
+          { id: 'shop-ledger', label: 'My Ledger', icon: BookOpen },
+          { id: 'shop-invoices', label: 'Invoices', icon: FileText },
+        ],
+      },
+      {
+        group: 'ACCOUNT',
+        items: [
+          { id: 'notifications', label: 'Notifications', icon: Bell, badge: unreadNotifs },
+          { id: 'messages', label: 'Messages', icon: MessageSquare, badge: unreadMessages },
+          { id: 'shop-profile', label: 'My Profile', icon: User },
+        ],
+      },
+    ],
+    [cartCount, unreadNotifs, unreadMessages]
+  );
+
+  const navGroups = isSuperAdmin ? adminNavGroups : shopNavGroups;
+
+  const filteredNavGroups = useMemo(() => {
+    const q = sidebarFilter.trim().toLowerCase();
+    if (!q) return navGroups;
+    return navGroups
+      .map((g) => ({
+        ...g,
+        items: g.items.filter((i) => i.label.toLowerCase().includes(q)),
+      }))
+      .filter((g) => g.items.length > 0);
+  }, [navGroups, sidebarFilter]);
+
+  const activeNavLabel = useMemo(() => {
+    for (const g of navGroups) {
+      const found = g.items.find((i) => i.id === activeTab);
+      if (found) return found.label;
+    }
+    return isSuperAdmin ? 'Overview' : 'Products';
+  }, [navGroups, activeTab, isSuperAdmin]);
+
+  const quickActions = useMemo(() => {
+    const base = isSuperAdmin
+      ? [
+          {
+            id: 'qa-bi',
+            label: 'Open Reorder Forecast & Credit Risk',
+            keywords: 'forecast stockout aging intelligence abc margin',
+            run: () => handleNavigate('intelligence'),
+          },
+          {
+            id: 'qa-orders',
+            label: 'Manage Incoming Shop Orders & Pipeline',
+            keywords: 'orders approve bulk pipeline dispatch',
+            run: () => handleNavigate('orders'),
+          },
+          {
+            id: 'qa-offline',
+            label: 'Record Offline Counter Sale',
+            keywords: 'offline pos cash counter sale',
+            run: () => handleNavigate('offline-business'),
+          },
+          {
+            id: 'qa-backup',
+            label: 'Download Full JSON Backup',
+            keywords: 'backup export json snapshot',
+            run: () => {
+              const json = exportFullBackupJson();
+              const blob = new Blob([json], { type: 'application/json' });
+              const url = URL.createObjectURL(blob);
+              const a = document.createElement('a');
+              a.href = url;
+              a.download = `omans-backup-${new Date().toISOString().slice(0, 10)}.json`;
+              a.click();
+              URL.revokeObjectURL(url);
+            },
+          },
+        ]
+      : [
+          {
+            id: 'qa-shop-catalog',
+            label: 'Browse Wholesale Catalog & Quick Order Pad',
+            keywords: 'catalog products quick order sku csv',
+            run: () => handleNavigate('shop-products'),
+          },
+          {
+            id: 'qa-shop-cart',
+            label: 'Open Shopping Cart & Saved Templates',
+            keywords: 'cart checkout templates reorder',
+            run: () => handleNavigate('shop-cart'),
+          },
+          {
+            id: 'qa-shop-ledger',
+            label: 'View My Trade Ledger & Balance',
+            keywords: 'ledger balance credit due payment',
+            run: () => handleNavigate('shop-ledger'),
+          },
+        ];
+
+    return [
+      ...base,
+      {
+        id: 'qa-theme',
+        label: `Switch to ${theme === 'light' ? 'Dark' : 'Light'} Mode`,
+        keywords: 'theme dark light appearance mode',
+        run: () => toggleTheme(),
+      },
+    ];
+  }, [isSuperAdmin, theme, toggleTheme, exportFullBackupJson]);
+
+  // Global search results
+  const searchResults = useMemo(() => {
+    const q = globalQuery.trim().toLowerCase();
+    const actions = quickActions.filter(
+      (a) => !q || a.label.toLowerCase().includes(q) || a.keywords.includes(q)
+    );
+    const pages = navGroups.flatMap((g) => g.items).filter((i) => !q || i.label.toLowerCase().includes(q));
+    const matchedOrders = q
+      ? orders.filter((o) => o.orderNumber.toLowerCase().includes(q) || o.shopName.toLowerCase().includes(q)).slice(0, 5)
+      : [];
+    const matchedProducts = q
+      ? products.filter((p) => !p.archived && (p.name.toLowerCase().includes(q) || p.sku.toLowerCase().includes(q))).slice(0, 5)
+      : [];
+    const matchedShops =
+      q && isSuperAdmin
+        ? users
+            .filter(
+              (u) =>
+                u.role !== 'super_admin' &&
+                ((u.shopName || '').toLowerCase().includes(q) ||
+                  u.fullName.toLowerCase().includes(q) ||
+                  u.email.toLowerCase().includes(q))
+            )
+            .slice(0, 5)
+        : [];
+    return { actions, pages: pages.slice(0, 8), matchedOrders, matchedProducts, matchedShops };
+  }, [globalQuery, quickActions, navGroups, orders, products, users, isSuperAdmin]);
+
+  if (!authReady) {
+    return (
+      <div className="min-h-screen flex items-center justify-center bg-[#F7F8FA] dark:bg-[#101114]">
+        <div className="card-shell px-8 py-6 text-center space-y-2">
+          <div className="w-8 h-8 rounded-full border-2 border-[var(--accent)] border-t-transparent animate-spin mx-auto" />
+          <p className="text-sm font-medium">Loading {settings.brandName}...</p>
+        </div>
+      </div>
+    );
+  }
+
+  if (pendingVerificationEmail && !isSignedIn) {
+    return <EmailVerificationScreen />;
+  }
+
+  if (!isSignedIn && showAuthScreen) {
+    return <SignInScreen onBackToShop={() => setShowAuthScreen(false)} />;
+  }
+
+  if (isSignedIn && !isSuperAdmin && !currentUser?.profileComplete) {
+    return <ShopProfileSetupScreen />;
+  }
+
+  if (
+    !isSuperAdmin &&
+    currentUser &&
+    (currentUser.accountStatus === 'suspended' || currentUser.accountStatus === 'deactivated')
+  ) {
+    return (
+      <div className="min-h-screen flex items-center justify-center bg-[#F7F8FA] dark:bg-[#101114] p-6">
+        <div className="card-shell max-w-md w-full p-8 text-center space-y-4">
+          <div className="w-12 h-12 rounded-2xl bg-red-500/10 text-red-600 dark:text-red-400 flex items-center justify-center mx-auto">
+            <Shield className="w-6 h-6" />
+          </div>
+          <h1 className="text-lg font-semibold">
+            Shop Account {currentUser.accountStatus === 'suspended' ? 'Suspended' : 'Deactivated'}
+          </h1>
+          <p className="text-sm text-[#858B95]">
+            Your wholesale shop account ({currentUser.shopName || currentUser.email}) is currently{' '}
+            {currentUser.accountStatus}. Please contact {settings.brandName} administration at{' '}
+            {settings.contactEmail || settings.contactPhone} to restore access.
+          </p>
+          <button
+            type="button"
+            onClick={() => void logout()}
+            className="w-full py-2.5 rounded-xl bg-[#17191C] text-white dark:bg-[#F5F5F5] dark:text-[#101114] text-sm font-semibold"
+          >
+            Sign Out
+          </button>
+        </div>
+      </div>
+    );
+  }
+
+  const handleNavigate = (tab: string) => {
+    if (!isSuperAdmin && !SHOP_ALLOWED_TABS.has(tab)) {
+      setActiveTab('shop-products');
+      setMobileNavOpen(false);
+      return;
+    }
+    setActiveTab(tab);
+    setMobileNavOpen(false);
+  };
+
+  const renderContent = () => {
+    // Public storefront views work seamlessly for both guests and signed-in shops
+    if (!isSuperAdmin) {
+      if (activeTab === 'shop-products') {
+        return (
+          <ShopCatalogView
+            initialCategoryId={catalogCategoryFocus}
+            onOpenCart={() => handleNavigate('shop-cart')}
+            onOpenCategories={() => handleNavigate('shop-categories')}
+            onRequireSignIn={() => setShowAuthScreen(true)}
+          />
+        );
+      }
+      if (activeTab === 'shop-categories') {
+        return (
+          <ShopCategoriesView
+            onSelectCategory={(cid) => {
+              setCatalogCategoryFocus(cid);
+              handleNavigate('shop-products');
+            }}
+          />
+        );
+      }
+      if (activeTab === 'shop-cart') {
+        return (
+          <ShopCartView
+            onOrderPlaced={() => handleNavigate('shop-orders')}
+            onRequireSignIn={() => setShowAuthScreen(true)}
+          />
+        );
+      }
+      if (!isSignedIn) {
+        return (
+          <ShopAccountGate
+            tabId={activeTab}
+            brandName={settings.brandName}
+            onSignIn={() => setShowAuthScreen(true)}
+            onBackToCatalog={() => handleNavigate('shop-products')}
+          />
+        );
+      }
+    }
+
+    if (activeTab === 'messages') return <MessagesView />;
+    if (activeTab === 'notifications') return <NotificationsView />;
+
+    if (isSuperAdmin) {
+      switch (activeTab) {
+        case 'overview':
+          return <AdminOverview onNavigate={handleNavigate} />;
+        case 'intelligence':
+          return (
+            <AdminIntelligenceView
+              onNavigate={handleNavigate}
+              onOpenLedger={(sid) => {
+                setLedgerShopFocus(sid);
+                handleNavigate('ledgers');
+              }}
+            />
+          );
+        case 'online-business':
+          return <OnlineBusinessView onNavigate={handleNavigate} />;
+        case 'offline-business':
+          return <OfflineBusinessView />;
+        case 'combined-business':
+          return <CombinedBusinessView />;
+        case 'orders':
+          return <AdminOrdersView />;
+        case 'products':
+          return <AdminProductsView />;
+        case 'categories':
+          return <AdminCategoriesView />;
+        case 'inventory':
+          return <AdminInventoryView />;
+        case 'shops':
+          return (
+            <AdminShopsView
+              onOpenChat={() => handleNavigate('messages')}
+              onOpenLedger={(sid) => {
+                setLedgerShopFocus(sid);
+                handleNavigate('ledgers');
+              }}
+            />
+          );
+        case 'routes':
+          return <AdminDeliveryRoutesView />;
+        case 'payments':
+          return <AdminPaymentsView />;
+        case 'ledgers':
+          return <AdminShopLedgersView initialShopId={ledgerShopFocus} />;
+        case 'expenses':
+          return <AdminExpensesView />;
+        case 'financial-reports':
+          return <AdminFinancialReportsView />;
+        case 'invoices':
+          return <AdminInvoicesView />;
+        case 'pdf-reports':
+          return <AdminPdfReportsView />;
+        case 'customization':
+          return <WebsiteCustomizationView />;
+        case 'admin-profile':
+          return <AdminProfileView />;
+        case 'system-settings':
+          return <SystemSettingsView />;
+        case 'activity-logs':
+          return <ActivityLogsView />;
+        case 'backup-export':
+          return <BackupExportView />;
+        default:
+          return <AdminOverview onNavigate={handleNavigate} />;
+      }
+    }
+
+    switch (activeTab) {
+      case 'shop-dashboard':
+        return <ShopDashboardView onNavigate={handleNavigate} />;
+      case 'shop-products':
+        return (
+          <ShopCatalogView
+            initialCategoryId={catalogCategoryFocus}
+            onOpenCart={() => handleNavigate('shop-cart')}
+          />
+        );
+      case 'shop-categories':
+        return (
+          <ShopCategoriesView
+            onSelectCategory={(cid) => {
+              setCatalogCategoryFocus(cid);
+              handleNavigate('shop-products');
+            }}
+          />
+        );
+      case 'shop-cart':
+        return <ShopCartView onOrderPlaced={() => handleNavigate('shop-orders')} />;
+      case 'shop-orders':
+        return <ShopOrdersView onReorderComplete={() => handleNavigate('shop-cart')} />;
+      case 'shop-history':
+        return <ShopOrdersView historyOnly onReorderComplete={() => handleNavigate('shop-cart')} />;
+      case 'shop-analytics':
+        return <ShopAnalyticsView />;
+      case 'shop-ledger':
+        return <ShopLedgerView />;
+      case 'shop-invoices':
+        return <ShopInvoicesView />;
+      case 'shop-profile':
+        return <ShopProfileView />;
+      default:
+        return <ShopDashboardView onNavigate={handleNavigate} />;
+    }
+  };
+
+  const SidebarContent = ({ compact = false }: { compact?: boolean }) => (
+    <div className="flex flex-col h-full">
+      <div className="px-4 py-4 flex items-center justify-between gap-2 border-b border-[#E9EBEF] dark:border-[#30333A]">
+        <div className="flex items-center gap-2.5 min-w-0">
+          <div className="w-9 h-9 rounded-xl bg-[var(--accent)] text-[var(--accent-foreground)] flex items-center justify-center font-bold text-sm shrink-0">
+            {(settings.brandName || 'OM').slice(0, 2).toUpperCase()}
+          </div>
+          {!compact && (
+            <div className="min-w-0">
+              <div className="font-semibold text-sm truncate">{settings.brandName}</div>
+              <div className="text-[11px] text-[#858B95] truncate">
+                {isSuperAdmin
+                  ? 'Admin Control Center'
+                  : isSignedIn
+                  ? currentUser?.businessTitle || 'Shop Portal'
+                  : 'Food Products'}
+              </div>
+            </div>
+          )}
+        </div>
+        <button
+          type="button"
+          onClick={() => setSidebarCollapsed((c) => !c)}
+          aria-label={compact ? 'Expand sidebar' : 'Collapse sidebar'}
+          className="hidden lg:flex p-1.5 rounded-xl text-[#858B95] hover:bg-[#F7F8FA] dark:hover:bg-[#22252B]"
+        >
+          {compact ? <ChevronRight className="w-4 h-4" /> : <ChevronLeft className="w-4 h-4" />}
+        </button>
+      </div>
+
+      {!compact && (
+        <div className="px-3 pt-3">
+          <div className="relative">
+            <Search className="w-3.5 h-3.5 text-[#858B95] absolute left-3 top-1/2 -translate-y-1/2" />
+            <input
+              type="text"
+              value={sidebarFilter}
+              onChange={(e) => setSidebarFilter(e.target.value)}
+              placeholder="Filter menu..."
+              aria-label="Filter navigation menu"
+              className="w-full pl-8 pr-3 py-1.5 text-xs rounded-xl border border-[#E9EBEF] dark:border-[#30333A] bg-[#F7F8FA] dark:bg-[#101114]"
+            />
+          </div>
+        </div>
+      )}
+
+      <nav className="flex-1 overflow-y-auto px-3 py-3 space-y-5">
+        {filteredNavGroups.map((group) => (
+          <div key={group.group} className="space-y-1">
+            {!compact && (
+              <div className="px-2.5 text-[10px] font-semibold tracking-wider text-[#858B95] uppercase">
+                {group.group}
+              </div>
+            )}
+            {group.items.map((item) => {
+              const Icon = item.icon;
+              const active = activeTab === item.id;
+              return (
+                <button
+                  key={item.id}
+                  type="button"
+                  onClick={() => handleNavigate(item.id)}
+                  title={compact ? item.label : undefined}
+                  className={`w-full flex items-center justify-between gap-2.5 px-2.5 py-2 rounded-xl text-xs font-medium transition-colors ${
+                    active
+                      ? 'bg-[#17191C] text-white dark:bg-[#F5F5F5] dark:text-[#101114]'
+                      : 'text-[#525866] dark:text-[#A1A5AE] hover:bg-[#F7F8FA] dark:hover:bg-[#22252B] hover:text-[#17191C] dark:hover:text-white'
+                  }`}
+                >
+                  <div className="flex items-center gap-2.5 min-w-0">
+                    <Icon className="w-4 h-4 shrink-0" />
+                    {!compact && <span className="truncate">{item.label}</span>}
+                  </div>
+                  {!compact && typeof item.badge === 'number' && item.badge > 0 && (
+                    <span
+                      className={`text-[10px] font-mono-num font-semibold px-1.5 py-0.5 rounded-md ${
+                        active
+                          ? 'bg-white/20 text-white dark:bg-[#101114]/15 dark:text-[#101114]'
+                          : 'bg-[var(--accent-soft)] text-[var(--accent)]'
+                      }`}
+                    >
+                      {item.badge}
+                    </span>
+                  )}
+                </button>
+              );
+            })}
+          </div>
+        ))}
+      </nav>
+
+      <div className="p-3 border-t border-[#E9EBEF] dark:border-[#30333A] space-y-2">
+        {isSignedIn ? (
+          <button
+            type="button"
+            onClick={() => void logout()}
+            className="w-full flex items-center gap-2.5 px-2.5 py-2 rounded-xl text-xs font-medium text-[#858B95] hover:text-red-600 hover:bg-red-50/70 dark:hover:bg-red-950/25 transition-colors"
+          >
+            <LogOut className="w-4 h-4 shrink-0" />
+            {!compact && <span>Sign Out</span>}
+          </button>
+        ) : (
+          <button
+            type="button"
+            onClick={() => {
+              setMobileNavOpen(false);
+              setShowAuthScreen(true);
+            }}
+            className="w-full flex items-center justify-center gap-2 px-2.5 py-2.5 min-h-[42px] rounded-xl text-xs font-semibold text-[var(--accent-foreground)] bg-[var(--accent)] hover:opacity-95 transition-opacity"
+          >
+            <LogIn className="w-4 h-4 shrink-0" />
+            {!compact && <span>Sign In / Register</span>}
+          </button>
+        )}
+      </div>
+    </div>
+  );
+
+  return (
+    <div className="min-h-screen flex bg-[#F7F8FA] dark:bg-[#101114] text-[#17191C] dark:text-[#F5F5F5]">
+      {/* Desktop Sidebar */}
+      <aside
+        className={`hidden lg:flex flex-col shrink-0 sticky top-0 h-screen bg-white dark:bg-[#191B20] border-r border-[#E9EBEF] dark:border-[#30333A] transition-[width] duration-200 ${
+          sidebarCollapsed ? 'w-[72px]' : 'w-[256px]'
+        }`}
+      >
+        <SidebarContent compact={sidebarCollapsed} />
+      </aside>
+
+      {/* Mobile Drawer */}
+      <AnimatePresence>
+        {mobileNavOpen && (
+          <div className="fixed inset-0 z-50 lg:hidden flex">
+            <div
+              className="fixed inset-0 bg-black/40 backdrop-blur-xs"
+              onClick={() => setMobileNavOpen(false)}
+            />
+            <motion.aside
+              initial={{ x: -280 }}
+              animate={{ x: 0 }}
+              exit={{ x: -280 }}
+              transition={{ duration: 0.18 }}
+              className="relative z-10 w-[272px] max-w-[85vw] h-full bg-white dark:bg-[#191B20] border-r border-[#E9EBEF] dark:border-[#30333A]"
+            >
+              <SidebarContent compact={false} />
+            </motion.aside>
+          </div>
+        )}
+      </AnimatePresence>
+
+      {/* Main Column */}
+      <div className="flex-1 min-w-0 flex flex-col">
+        <header className="sticky top-0 z-30 glass-surface border-b border-[#E9EBEF] dark:border-[#30333A] px-3 sm:px-6 h-14 sm:h-16 flex items-center justify-between gap-2 sm:gap-3">
+          <div className="flex items-center gap-2 sm:gap-3 min-w-0">
+            <button
+              type="button"
+              onClick={() => setMobileNavOpen(true)}
+              aria-label="Open navigation menu"
+              className="hidden md:flex lg:hidden min-h-[40px] min-w-[40px] items-center justify-center rounded-xl border border-[#E9EBEF] dark:border-[#30333A] bg-white dark:bg-[#191B20] shrink-0"
+            >
+              <Menu className="w-4 h-4" />
+            </button>
+            <div className="min-w-0">
+              <div className="text-sm font-semibold truncate">{activeNavLabel}</div>
+              <div className="text-[11px] text-[#858B95] truncate hidden sm:block">
+                {settings.brandName} ·{' '}
+                {isSuperAdmin
+                  ? 'Super Admin'
+                  : isSignedIn
+                  ? currentUser?.shopName || currentUser?.fullName
+                  : 'Food Products'}
+              </div>
+            </div>
+          </div>
+
+          <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+            <button
+              type="button"
+              onClick={() => setSearchOpen(true)}
+              aria-label="Global search"
+              className="inline-flex items-center justify-center gap-2 px-2.5 sm:px-3 min-h-[40px] min-w-[40px] text-xs text-[#858B95] rounded-xl border border-[#E9EBEF] dark:border-[#30333A] bg-white dark:bg-[#191B20] hover:text-[#17191C] dark:hover:text-white"
+            >
+              <Search className="w-3.5 h-3.5" />
+              <span className="hidden sm:inline">Search...</span>
+              <kbd className="hidden md:inline text-[10px] font-mono-num opacity-70">⌘K</kbd>
+            </button>
+
+            {isSuperAdmin && (
+              <div className="relative">
+                <button
+                  type="button"
+                  onClick={() => setAccentMenuOpen((v) => !v)}
+                  aria-label="Change accent color"
+                  aria-expanded={accentMenuOpen}
+                  className="min-h-[40px] min-w-[40px] px-2.5 flex items-center justify-center gap-1.5 rounded-xl border border-[#E9EBEF] dark:border-[#30333A] bg-white dark:bg-[#191B20] hover:border-[var(--accent)] transition-colors"
+                >
+                  <span
+                    className="w-3.5 h-3.5 rounded-full border border-black/15 shrink-0"
+                    style={{ backgroundColor: normalizeHexColor(settings.accentColor) }}
+                  />
+                  <Palette className="w-3.5 h-3.5 hidden sm:block text-[#858B95]" />
+                </button>
+                {accentMenuOpen && (
+                  <>
+                    <div
+                      className="fixed inset-0 z-40"
+                      onClick={() => setAccentMenuOpen(false)}
+                    />
+                    <div className="absolute right-0 mt-2 w-64 z-50 card-shell p-3.5 space-y-3 shadow-xl">
+                      <div className="flex items-center justify-between">
+                        <span className="text-xs font-semibold">Platform Accent Color</span>
+                        <span className="text-[10px] font-mono-num text-[#858B95]">
+                          {normalizeHexColor(settings.accentColor)}
+                        </span>
+                      </div>
+                      <div className="grid grid-cols-4 gap-2">
+                        {ACCENT_THEME_PRESETS.map((preset) => {
+                          const active = normalizeHexColor(settings.accentColor) === preset.hex;
+                          return (
+                            <button
+                              key={preset.hex}
+                              type="button"
+                              title={preset.name}
+                              aria-label={`Set accent to ${preset.name}`}
+                              onClick={() => {
+                                void updateSiteSettings({ accentColor: preset.hex });
+                                setAccentMenuOpen(false);
+                              }}
+                              className={`h-8 rounded-xl border-2 transition-transform ${
+                                active
+                                  ? 'scale-105 border-[#17191C] dark:border-white'
+                                  : 'border-transparent hover:scale-105'
+                              }`}
+                              style={{ backgroundColor: preset.hex }}
+                            />
+                          );
+                        })}
+                      </div>
+                      <div className="flex items-center justify-between gap-2 pt-2 border-t border-[#E9EBEF] dark:border-[#30333A]">
+                        <label className="inline-flex items-center gap-2 text-xs text-[#858B95] cursor-pointer">
+                          <span>Custom</span>
+                          <input
+                            type="color"
+                            value={normalizeHexColor(settings.accentColor)}
+                            onChange={(e) => void updateSiteSettings({ accentColor: e.target.value })}
+                            aria-label="Pick custom platform accent color"
+                            className="w-7 h-7 rounded-lg cursor-pointer bg-transparent border-0"
+                          />
+                        </label>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setAccentMenuOpen(false);
+                            handleNavigate('customization');
+                          }}
+                          className="text-xs font-semibold text-[var(--accent)] hover:underline"
+                        >
+                          All Branding
+                        </button>
+                      </div>
+                    </div>
+                  </>
+                )}
+              </div>
+            )}
+
+            {!isSuperAdmin && (
+              <button
+                type="button"
+                onClick={() => handleNavigate('shop-cart')}
+                aria-label="Open shopping cart"
+                className="hidden md:flex relative min-h-[40px] min-w-[40px] items-center justify-center rounded-xl border border-[#E9EBEF] dark:border-[#30333A] bg-white dark:bg-[#191B20]"
+              >
+                <ShoppingCart className="w-4 h-4" />
+                {cartCount > 0 && (
+                  <span className="absolute -top-1 -right-1 min-w-[18px] h-[18px] px-1 rounded-full bg-[var(--accent)] text-[var(--accent-foreground)] text-[10px] font-mono-num font-semibold flex items-center justify-center">
+                    {cartCount}
+                  </span>
+                )}
+              </button>
+            )}
+
+            <button
+              type="button"
+              onClick={() => handleNavigate('notifications')}
+              aria-label="Notifications"
+              className="hidden sm:flex relative min-h-[40px] min-w-[40px] items-center justify-center rounded-xl border border-[#E9EBEF] dark:border-[#30333A] bg-white dark:bg-[#191B20]"
+            >
+              <Bell className="w-4 h-4" />
+              {unreadNotifs > 0 && (
+                <span className="absolute -top-1 -right-1 min-w-[18px] h-[18px] px-1 rounded-full bg-[var(--accent)] text-[var(--accent-foreground)] text-[10px] font-mono-num font-semibold flex items-center justify-center">
+                  {unreadNotifs}
+                </span>
+              )}
+            </button>
+
+            <button
+              type="button"
+              onClick={toggleTheme}
+              aria-label={`Switch to ${theme === 'light' ? 'dark' : 'light'} mode`}
+              className="min-h-[40px] min-w-[40px] flex items-center justify-center rounded-xl border border-[#E9EBEF] dark:border-[#30333A] bg-white dark:bg-[#191B20]"
+            >
+              {theme === 'light' ? <Moon className="w-4 h-4" /> : <Sun className="w-4 h-4" />}
+            </button>
+
+            {!isSignedIn && (
+              <button
+                type="button"
+                onClick={() => setShowAuthScreen(true)}
+                className="inline-flex items-center gap-1.5 px-3 sm:px-3.5 min-h-[40px] rounded-xl text-xs font-semibold text-[var(--accent-foreground)] bg-[var(--accent)] hover:opacity-95 whitespace-nowrap shrink-0"
+              >
+                <LogIn className="w-3.5 h-3.5" />
+                <span>Sign In</span>
+              </button>
+            )}
+          </div>
+        </header>
+
+        <main className="flex-1 p-3.5 sm:p-6 lg:p-8 pb-24 md:pb-8 max-w-[1600px] w-full mx-auto min-w-0">
+          <AnimatePresence mode="wait">
+            <motion.div
+              key={`${isSuperAdmin ? 'admin' : 'shop'}-${activeTab}`}
+              initial={{ opacity: 0, y: 6 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0, y: -4 }}
+              transition={{ duration: 0.14 }}
+            >
+              {renderContent()}
+            </motion.div>
+          </AnimatePresence>
+        </main>
+
+        {/* Mobile Floating Translucent Liquid Glass Bottom Dock */}
+        <div className="md:hidden fixed bottom-3 inset-x-0 z-40 px-4 pb-safe pointer-events-none flex justify-center">
+          <nav
+            aria-label="Mobile quick navigation"
+            className="pointer-events-auto w-full max-w-[340px] rounded-full liquid-glass-dock px-2 py-1.5 relative overflow-hidden"
+          >
+            {/* Subtle top glass specular sheen */}
+            <span
+              aria-hidden="true"
+              className="pointer-events-none absolute inset-x-7 top-0 h-[1px] bg-gradient-to-r from-transparent via-white/90 dark:via-white/45 to-transparent"
+            />
+            <div className="grid grid-cols-5 h-[46px] items-center gap-1 relative">
+              {(isSuperAdmin
+                ? [
+                    { id: 'overview', label: 'Overview', icon: LayoutDashboard, badge: 0 },
+                    { id: 'orders', label: 'Orders', icon: ShoppingBag, badge: pendingOrdersCount },
+                    { id: 'products', label: 'Products', icon: Package, badge: 0 },
+                    { id: 'customization', label: 'Brand', icon: Palette, badge: 0 },
+                  ]
+                : [
+                    { id: 'shop-products', label: 'Shop', icon: Package, badge: 0 },
+                    { id: 'shop-categories', label: 'Categories', icon: FolderKanban, badge: 0 },
+                    { id: 'shop-cart', label: 'Cart', icon: ShoppingCart, badge: cartCount },
+                    { id: 'shop-orders', label: 'Orders', icon: ShoppingBag, badge: 0 },
+                  ]
+              ).map((item) => {
+                const Icon = item.icon;
+                const isActive = activeTab === item.id;
+                return (
+                  <button
+                    key={item.id}
+                    type="button"
+                    aria-label={item.label}
+                    title={item.label}
+                    aria-current={isActive ? 'page' : undefined}
+                    onClick={() => handleNavigate(item.id)}
+                    className={`relative flex items-center justify-center min-h-[44px] rounded-full transition-colors duration-150 active:scale-95 ${
+                      isActive
+                        ? 'text-[#111318] dark:text-white'
+                        : 'text-[#5A6170] dark:text-[#A8B0BE] hover:text-[#111318] dark:hover:text-white'
+                    }`}
+                  >
+                    {isActive && (
+                      <motion.span
+                        layoutId="mobile-dock-active-lens"
+                        transition={{ type: 'spring', stiffness: 420, damping: 32 }}
+                        aria-hidden="true"
+                        className="pointer-events-none absolute inset-x-0.5 inset-y-0 rounded-full liquid-glass-lens"
+                      />
+                    )}
+                    <span className="relative z-10 flex items-center justify-center">
+                      <Icon className="w-[21px] h-[21px]" strokeWidth={isActive ? 2.15 : 1.8} />
+                      {item.badge > 0 && (
+                        <span className="absolute -top-1.5 -right-2.5 min-w-[16px] h-[16px] px-1 rounded-full bg-[#17191C] text-white dark:bg-white dark:text-[#101114] text-[9px] font-mono-num font-semibold flex items-center justify-center shadow-xs">
+                          {item.badge}
+                        </span>
+                      )}
+                    </span>
+                  </button>
+                );
+              })}
+              <button
+                type="button"
+                aria-label="Menu"
+                title="Menu"
+                onClick={() => setMobileNavOpen(true)}
+                className="relative flex items-center justify-center min-h-[44px] rounded-full text-[#5A6170] dark:text-[#A8B0BE] hover:text-[#111318] dark:hover:text-white transition-colors duration-150 active:scale-95"
+              >
+                <Menu className="w-[21px] h-[21px]" strokeWidth={1.85} />
+              </button>
+            </div>
+          </nav>
+        </div>
+      </div>
+
+      {/* Global Search & Command Palette */}
+      <Modal
+        open={searchOpen}
+        onClose={() => {
+          setSearchOpen(false);
+          setGlobalQuery('');
+        }}
+        title="Command Palette & Global Search"
+        maxWidth="max-w-xl"
+      >
+        <div className="space-y-4">
+          <div className="relative">
+            <Search className="w-4 h-4 text-[#858B95] absolute left-3.5 top-1/2 -translate-y-1/2" />
+            <input
+              autoFocus
+              value={globalQuery}
+              onChange={(e) => setGlobalQuery(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter') {
+                  if (searchResults.actions.length > 0 && globalQuery.trim()) {
+                    searchResults.actions[0].run();
+                    setSearchOpen(false);
+                    setGlobalQuery('');
+                  } else if (searchResults.pages.length > 0) {
+                    handleNavigate(searchResults.pages[0].id);
+                    setSearchOpen(false);
+                    setGlobalQuery('');
+                  }
+                }
+              }}
+              placeholder={
+                isSuperAdmin
+                  ? 'Run a command, jump to section, or search order #, SKU, or shop...'
+                  : 'Run a command, jump to section, or search order # or SKU...'
+              }
+              className="w-full pl-10 pr-4 py-2.5 text-sm rounded-xl border border-[#E9EBEF] dark:border-[#30333A] bg-white dark:bg-[#101114]"
+            />
+          </div>
+
+          <div className="space-y-3 max-h-96 overflow-y-auto">
+            {searchResults.actions.length > 0 && (
+              <div className="space-y-1">
+                <div className="text-[11px] font-semibold text-[#858B95] uppercase">Quick Actions</div>
+                {searchResults.actions.map((act) => (
+                  <button
+                    key={act.id}
+                    type="button"
+                    onClick={() => {
+                      act.run();
+                      setSearchOpen(false);
+                      setGlobalQuery('');
+                    }}
+                    className="w-full text-left px-3 py-2 text-sm rounded-xl hover:bg-[#F7F8FA] dark:hover:bg-[#22252B] flex items-center gap-2.5"
+                  >
+                    <Zap className="w-4 h-4 text-[var(--accent)] shrink-0" />
+                    <span>{act.label}</span>
+                  </button>
+                ))}
+              </div>
+            )}
+
+            {searchResults.pages.length > 0 && (
+              <div className="space-y-1">
+                <div className="text-[11px] font-semibold text-[#858B95] uppercase">Navigation</div>
+                {searchResults.pages.map((p) => (
+                  <button
+                    key={p.id}
+                    type="button"
+                    onClick={() => {
+                      handleNavigate(p.id);
+                      setSearchOpen(false);
+                      setGlobalQuery('');
+                    }}
+                    className="w-full text-left px-3 py-2 text-sm rounded-xl hover:bg-[#F7F8FA] dark:hover:bg-[#22252B] flex items-center gap-2.5"
+                  >
+                    <p.icon className="w-4 h-4 text-[#858B95]" />
+                    <span>{p.label}</span>
+                  </button>
+                ))}
+              </div>
+            )}
+
+            {searchResults.matchedShops.length > 0 && (
+              <div className="space-y-1">
+                <div className="text-[11px] font-semibold text-[#858B95] uppercase">Registered Shops</div>
+                {searchResults.matchedShops.map((s) => (
+                  <button
+                    key={s.uid}
+                    type="button"
+                    onClick={() => {
+                      setLedgerShopFocus(s.uid);
+                      handleNavigate('ledgers');
+                      setSearchOpen(false);
+                      setGlobalQuery('');
+                    }}
+                    className="w-full text-left px-3 py-2 text-xs rounded-xl hover:bg-[#F7F8FA] dark:hover:bg-[#22252B] flex justify-between"
+                  >
+                    <span className="font-medium">{s.shopName || s.fullName}</span>
+                    <span className="text-[#858B95]">{s.businessTitle} · Ledger</span>
+                  </button>
+                ))}
+              </div>
+            )}
+
+            {searchResults.matchedOrders.length > 0 && (
+              <div className="space-y-1">
+                <div className="text-[11px] font-semibold text-[#858B95] uppercase">Orders</div>
+                {searchResults.matchedOrders.map((o) => (
+                  <button
+                    key={o.id}
+                    type="button"
+                    onClick={() => {
+                      handleNavigate(isSuperAdmin ? 'orders' : 'shop-orders');
+                      setSearchOpen(false);
+                      setGlobalQuery('');
+                    }}
+                    className="w-full text-left px-3 py-2 text-xs rounded-xl hover:bg-[#F7F8FA] dark:hover:bg-[#22252B] flex justify-between"
+                  >
+                    <span className="font-mono-num font-medium">{o.orderNumber} · {o.shopName}</span>
+                    <span className="text-[#858B95]">{o.status}</span>
+                  </button>
+                ))}
+              </div>
+            )}
+
+            {searchResults.matchedProducts.length > 0 && (
+              <div className="space-y-1">
+                <div className="text-[11px] font-semibold text-[#858B95] uppercase">Products</div>
+                {searchResults.matchedProducts.map((p) => (
+                  <button
+                    key={p.id}
+                    type="button"
+                    onClick={() => {
+                      handleNavigate(isSuperAdmin ? 'products' : 'shop-products');
+                      setSearchOpen(false);
+                      setGlobalQuery('');
+                    }}
+                    className="w-full text-left px-3 py-2 text-xs rounded-xl hover:bg-[#F7F8FA] dark:hover:bg-[#22252B] flex justify-between"
+                  >
+                    <span>{p.name}</span>
+                    <span className="font-mono-num text-[#858B95]">{p.sku}</span>
+                  </button>
+                ))}
+              </div>
+            )}
+          </div>
+        </div>
+      </Modal>
+    </div>
+  );
+}
+
+export default function App() {
+  return (
+    <ErrorBoundary>
+      <MapsProviderWrapper>
+        <AppProvider>
+          <MapsQuotaBanner />
+          <AppShell />
+        </AppProvider>
+      </MapsProviderWrapper>
+    </ErrorBoundary>
+  );
+}

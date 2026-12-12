@@ -1,0 +1,647 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // --- Core Primitives ---
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    // Exactly ONE Super Admin bound to verified primary email
+    function isSuperAdmin() {
+      return isSignedIn()
+        && request.auth.token.email_verified == true
+        && request.auth.token.email == 'nihal.graphix@gmail.com';
+    }
+
+    function isOwner(uid) {
+      return isSignedIn() && request.auth.uid == uid;
+    }
+
+    function userExists(userId) {
+      return exists(/databases/$(database)/documents/users/$(userId));
+    }
+
+    function isValidString(val, maxLen) {
+      return val is string && val.size() <= maxLen;
+    }
+
+    function isNonEmptyString(val, maxLen) {
+      return val is string && val.size() >= 1 && val.size() <= maxLen;
+    }
+
+    function isNonNegNumber(val) {
+      return (val is int || val is float) && val >= 0;
+    }
+
+    // --- Validation Blueprints ---
+    function isValidUser(data) {
+      return data.keys().hasAll(['uid', 'email', 'fullName', 'role', 'businessTitle', 'accountStatus', 'profileComplete', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly([
+          'uid', 'email', 'fullName', 'role', 'businessTitle', 'accountStatus',
+          'profileComplete', 'shopName', 'ownerName', 'phone', 'contactPerson',
+          'shopAddress', 'deliveryAddress', 'deliveryLat', 'deliveryLng',
+          'gstNumber', 'businessReg', 'creditLimit', 'avatarUrl',
+          'notifyOrders', 'notifyPayments', 'notifyChat',
+          'customPrices', 'roleHistory', 'savedLists', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.uid)
+        && isNonEmptyString(data.email, 180)
+        && isNonEmptyString(data.fullName, 120)
+        && data.role in ['super_admin', 'shop', 'vip_shop', 'distributor', 'retail_partner']
+        && isNonEmptyString(data.businessTitle, 64)
+        && data.accountStatus in ['pending', 'active', 'suspended', 'deactivated']
+        && data.profileComplete is bool
+        && (!('shopName' in data) || isValidString(data.shopName, 140))
+        && (!('ownerName' in data) || isValidString(data.ownerName, 120))
+        && (!('phone' in data) || isValidString(data.phone, 32))
+        && (!('contactPerson' in data) || isValidString(data.contactPerson, 120))
+        && (!('shopAddress' in data) || isValidString(data.shopAddress, 300))
+        && (!('deliveryAddress' in data) || isValidString(data.deliveryAddress, 300))
+        && (!('gstNumber' in data) || isValidString(data.gstNumber, 32))
+        && (!('creditLimit' in data) || isNonNegNumber(data.creditLimit))
+        && isNonEmptyString(data.createdAt, 64)
+        && isNonEmptyString(data.updatedAt, 64);
+    }
+
+    function isValidCartItem(data) {
+      return data.keys().hasAll(['productId', 'quantity', 'updatedAt'])
+        && data.keys().hasOnly(['productId', 'quantity', 'updatedAt'])
+        && isValidId(data.productId)
+        && (data.quantity is int || data.quantity is float) && data.quantity >= 1 && data.quantity <= 100000
+        && isNonEmptyString(data.updatedAt, 64);
+    }
+
+    function isValidCategory(data) {
+      return data.keys().hasAll(['id', 'name', 'slug', 'active', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['id', 'name', 'slug', 'description', 'active', 'createdAt', 'updatedAt'])
+        && isValidId(data.id)
+        && isNonEmptyString(data.name, 80)
+        && isNonEmptyString(data.slug, 80)
+        && (!('description' in data) || isValidString(data.description, 300))
+        && data.active is bool
+        && isNonEmptyString(data.createdAt, 64)
+        && isNonEmptyString(data.updatedAt, 64);
+    }
+
+    function isValidProduct(data) {
+      return data.keys().hasAll([
+          'id', 'name', 'sku', 'categoryId', 'unitType', 'purchaseCost',
+          'wholesalePrice', 'availableStock', 'reservedStock', 'minStockLevel',
+          'enabled', 'featured', 'archived', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'name', 'sku', 'barcode', 'description', 'categoryId', 'categoryName',
+          'unitType', 'purchaseCost', 'wholesalePrice', 'discountPercent',
+          'availableStock', 'reservedStock', 'damagedStock', 'expiredStock', 'returnedStock',
+          'minStockLevel', 'expiryDate', 'enabled', 'featured', 'archived',
+          'promoLabel', 'imageUrl', 'images', 'shopPrices', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.id)
+        && isNonEmptyString(data.name, 160)
+        && isNonEmptyString(data.sku, 64)
+        && isValidId(data.categoryId)
+        && isNonEmptyString(data.unitType, 32)
+        && isNonNegNumber(data.purchaseCost)
+        && isNonNegNumber(data.wholesalePrice)
+        && isNonNegNumber(data.availableStock)
+        && isNonNegNumber(data.reservedStock)
+        && isNonNegNumber(data.minStockLevel)
+        && data.enabled is bool
+        && data.featured is bool
+        && data.archived is bool
+        && (!('description' in data) || isValidString(data.description, 1000))
+        && (!('imageUrl' in data) || isValidString(data.imageUrl, 500))
+        && (!('images' in data) || (data.images is list && data.images.size() <= 6))
+        && isNonEmptyString(data.createdAt, 64)
+        && isNonEmptyString(data.updatedAt, 64);
+    }
+
+    function isValidOrder(data) {
+      return data.keys().hasAll([
+          'id', 'orderNumber', 'shopId', 'shopName', 'deliveryAddress',
+          'status', 'items', 'subtotal', 'grandTotal', 'costOfGoods',
+          'cashReceived', 'outstandingBalance', 'paymentStatus', 'statusHistory',
+          'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'orderNumber', 'shopId', 'shopName', 'shopPhone', 'deliveryAddress',
+          'deliveryLat', 'deliveryLng', 'status', 'items', 'subtotal', 'discountTotal',
+          'deliveryCharge', 'grandTotal', 'costOfGoods', 'cashReceived',
+          'outstandingBalance', 'paymentStatus', 'notes', 'rejectionReason',
+          'amendmentNote', 'routeId', 'driverName',
+          'deliveryProof', 'statusHistory', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.id)
+        && isNonEmptyString(data.orderNumber, 40)
+        && isValidId(data.shopId)
+        && isNonEmptyString(data.shopName, 140)
+        && isNonEmptyString(data.deliveryAddress, 300)
+        && data.status in ['Pending', 'Approved', 'Processing', 'Packed', 'Dispatched', 'Delivered', 'Completed', 'Rejected', 'Cancelled', 'Amendment Requested', 'Delivery Failed', 'Returned']
+        && data.items is list && data.items.size() >= 1 && data.items.size() <= 100
+        && data.statusHistory is list && data.statusHistory.size() >= 1 && data.statusHistory.size() <= 40
+        && isNonNegNumber(data.subtotal)
+        && isNonNegNumber(data.grandTotal)
+        && isNonNegNumber(data.costOfGoods)
+        && isNonNegNumber(data.cashReceived)
+        && isNonNegNumber(data.outstandingBalance)
+        && data.paymentStatus in ['Unpaid', 'Partial', 'Paid']
+        && (!('notes' in data) || isValidString(data.notes, 500))
+        && (!('rejectionReason' in data) || isValidString(data.rejectionReason, 300))
+        && (!('amendmentNote' in data) || isValidString(data.amendmentNote, 300))
+        && isNonEmptyString(data.createdAt, 64)
+        && isNonEmptyString(data.updatedAt, 64);
+    }
+
+    function isValidStockMovement(data) {
+      return data.keys().hasAll(['id', 'productId', 'productName', 'type', 'quantityDelta', 'actorUid', 'createdAt'])
+        && data.keys().hasOnly(['id', 'productId', 'productName', 'type', 'quantityDelta', 'referenceId', 'note', 'actorUid', 'createdAt'])
+        && isValidId(data.id)
+        && isValidId(data.productId)
+        && isNonEmptyString(data.productName, 160)
+        && data.type in ['reserve', 'release', 'deduct', 'purchase', 'return', 'damage', 'expiry', 'adjustment']
+        && (data.quantityDelta is int || data.quantityDelta is float)
+        && isValidId(data.actorUid)
+        && isNonEmptyString(data.createdAt, 64);
+    }
+
+    function isValidPayment(data) {
+      return data.keys().hasAll(['id', 'receiptNumber', 'shopId', 'shopName', 'amount', 'method', 'source', 'idempotencyKey', 'createdAt'])
+        && data.keys().hasOnly(['id', 'receiptNumber', 'shopId', 'shopName', 'orderId', 'orderNumber', 'amount', 'method', 'source', 'collectedBy', 'notes', 'idempotencyKey', 'createdAt'])
+        && isValidId(data.id)
+        && isNonEmptyString(data.receiptNumber, 40)
+        && isValidId(data.shopId)
+        && isNonEmptyString(data.shopName, 140)
+        && isNonNegNumber(data.amount) && data.amount > 0
+        && data.method in ['Cash on Delivery', 'Cash Collection', 'Cash Settlement']
+        && data.source in ['online', 'offline']
+        && isNonEmptyString(data.idempotencyKey, 128)
+        && isNonEmptyString(data.createdAt, 64);
+    }
+
+    function isValidLedgerEntry(data) {
+      return data.keys().hasAll(['id', 'shopId', 'shopName', 'entryType', 'description', 'debit', 'credit', 'createdAt'])
+        && data.keys().hasOnly(['id', 'shopId', 'shopName', 'entryType', 'referenceId', 'description', 'debit', 'credit', 'createdAt'])
+        && isValidId(data.id)
+        && isValidId(data.shopId)
+        && isNonEmptyString(data.shopName, 140)
+        && data.entryType in ['order_debit', 'cash_credit', 'return_adjustment', 'discount_adjustment', 'credit_note', 'manual_correction']
+        && isNonEmptyString(data.description, 300)
+        && isNonNegNumber(data.debit)
+        && isNonNegNumber(data.credit)
+        && isNonEmptyString(data.createdAt, 64);
+    }
+
+    function isValidOfflineSale(data) {
+      return data.keys().hasAll(['id', 'transactionId', 'customerName', 'items', 'subtotal', 'grandTotal', 'costOfGoods', 'cashReceived', 'outstandingBalance', 'paymentMethod', 'reversed', 'createdAt'])
+        && data.keys().hasOnly(['id', 'transactionId', 'customerName', 'customerPhone', 'items', 'subtotal', 'discount', 'grandTotal', 'costOfGoods', 'cashReceived', 'outstandingBalance', 'paymentMethod', 'reversed', 'notes', 'createdAt', 'updatedAt'])
+        && isValidId(data.id)
+        && isNonEmptyString(data.transactionId, 40)
+        && isNonEmptyString(data.customerName, 140)
+        && data.items is list && data.items.size() >= 1 && data.items.size() <= 100
+        && isNonNegNumber(data.grandTotal)
+        && isNonNegNumber(data.cashReceived)
+        && data.reversed is bool
+        && isNonEmptyString(data.createdAt, 64);
+    }
+
+    function isValidExpense(data) {
+      return data.keys().hasAll(['id', 'transactionId', 'category', 'amount', 'description', 'paymentMethod', 'source', 'reversed', 'createdAt'])
+        && data.keys().hasOnly(['id', 'transactionId', 'category', 'amount', 'description', 'paymentMethod', 'source', 'reversed', 'createdAt', 'updatedAt'])
+        && isValidId(data.id)
+        && isNonEmptyString(data.transactionId, 40)
+        && isNonEmptyString(data.category, 64)
+        && isNonNegNumber(data.amount) && data.amount > 0
+        && isNonEmptyString(data.description, 300)
+        && data.source in ['online', 'offline', 'shared']
+        && data.reversed is bool
+        && isNonEmptyString(data.createdAt, 64);
+    }
+
+    function isValidRoute(data) {
+      return data.keys().hasAll(['id', 'routeName', 'driverName', 'status', 'stops', 'estimatedDistanceKm', 'estimatedDurationMin', 'expectedCash', 'createdAt'])
+        && data.keys().hasOnly(['id', 'routeName', 'driverName', 'status', 'stops', 'estimatedDistanceKm', 'estimatedDurationMin', 'actualDistanceKm', 'routeExpenses', 'expectedCash', 'actualCashCollected', 'settlementDate', 'settlementNotes', 'createdAt', 'updatedAt'])
+        && isValidId(data.id)
+        && isNonEmptyString(data.routeName, 120)
+        && isNonEmptyString(data.driverName, 120)
+        && data.stops is list && data.stops.size() <= 50
+        && data.status in ['planned', 'dispatched', 'in_progress', 'completed']
+        && isNonEmptyString(data.createdAt, 64);
+    }
+
+    function isValidConversation(data) {
+      return data.keys().hasAll(['id', 'shopId', 'shopName', 'lastMessage', 'unreadByAdmin', 'unreadByShop', 'updatedAt'])
+        && data.keys().hasOnly(['id', 'shopId', 'shopName', 'lastMessage', 'unreadByAdmin', 'unreadByShop', 'updatedAt'])
+        && isValidId(data.id)
+        && isValidId(data.shopId)
+        && data.id == data.shopId
+        && isNonEmptyString(data.shopName, 140)
+        && isValidString(data.lastMessage, 400)
+        && isNonNegNumber(data.unreadByAdmin)
+        && isNonNegNumber(data.unreadByShop)
+        && isNonEmptyString(data.updatedAt, 64);
+    }
+
+    function isValidChatMessage(data) {
+      return data.keys().hasAll(['id', 'senderUid', 'senderRole', 'senderName', 'text', 'read', 'createdAt'])
+        && data.keys().hasOnly(['id', 'senderUid', 'senderRole', 'senderName', 'text', 'orderNumber', 'attachmentName', 'attachmentType', 'attachmentUrl', 'read', 'createdAt'])
+        && isValidId(data.id)
+        && isValidId(data.senderUid)
+        && data.senderRole in ['super_admin', 'shop']
+        && isNonEmptyString(data.senderName, 120)
+        && isNonEmptyString(data.text, 2000)
+        && data.read is bool
+        && isNonEmptyString(data.createdAt, 64);
+    }
+
+    function isValidNotification(data) {
+      return data.keys().hasAll(['id', 'recipientUid', 'recipientRole', 'title', 'body', 'category', 'read', 'createdAt'])
+        && data.keys().hasOnly(['id', 'recipientUid', 'recipientRole', 'title', 'body', 'category', 'referenceId', 'read', 'createdAt'])
+        && isValidId(data.id)
+        && isNonEmptyString(data.recipientUid, 128)
+        && data.recipientRole in ['super_admin', 'shop']
+        && isNonEmptyString(data.title, 140)
+        && isNonEmptyString(data.body, 400)
+        && isNonEmptyString(data.category, 40)
+        && data.read is bool
+        && isNonEmptyString(data.createdAt, 64);
+    }
+
+    function isValidSettings(data) {
+      return data.keys().hasAll(['brandName', 'accentColor', 'currencySymbol', 'updatedAt'])
+        && data.keys().hasOnly([
+          'brandName', 'tagline', 'logoUrl', 'headerText', 'homepageTitle',
+          'homepageDescription', 'heroSlides', 'heroAutoplaySeconds',
+          'welcomeMessage', 'announcement', 'accentColor',
+          'contactPhone', 'contactEmail', 'businessAddress', 'depotLat', 'depotLng',
+          'invoiceFooter', 'footerText', 'currencySymbol', 'showOutOfStock', 'updatedAt'
+        ])
+        && isNonEmptyString(data.brandName, 100)
+        && isNonEmptyString(data.accentColor, 16)
+        && isNonEmptyString(data.currencySymbol, 8)
+        && (!('heroSlides' in data) || (data.heroSlides is list && data.heroSlides.size() <= 8 && (data.heroSlides.size() == 0 || data.heroSlides[0] is map)))
+        && (!('heroAutoplaySeconds' in data) || ((data.heroAutoplaySeconds is int || data.heroAutoplaySeconds is float) && data.heroAutoplaySeconds >= 0 && data.heroAutoplaySeconds <= 60))
+        && isNonEmptyString(data.updatedAt, 64);
+    }
+
+    function isValidAuditLog(data) {
+      return data.keys().hasAll(['id', 'actorUid', 'actorName', 'action', 'entityType', 'details', 'createdAt'])
+        && data.keys().hasOnly(['id', 'actorUid', 'actorName', 'action', 'entityType', 'entityId', 'details', 'createdAt'])
+        && isValidId(data.id)
+        && isValidId(data.actorUid)
+        && isNonEmptyString(data.actorName, 120)
+        && isNonEmptyString(data.action, 120)
+        && isNonEmptyString(data.entityType, 64)
+        && isNonEmptyString(data.details, 500)
+        && isNonEmptyString(data.createdAt, 64);
+    }
+
+    // --- Collection Rules ---
+
+    match /test/connection {
+      allow get: if true;
+    }
+
+    // Dedicated Per-User Root Profile & Isolated User Subcollections
+    match /users/{userId} {
+      allow get: if isValidId(userId) && (isOwner(userId) || isSuperAdmin());
+      allow list: if isSuperAdmin();
+      allow create: if isValidId(userId)
+        && isValidUser(incoming())
+        && incoming().uid == userId
+        && (
+          (isSuperAdmin() && incoming().role == 'super_admin' && incoming().email == 'nihal.graphix@gmail.com') ||
+          (isOwner(userId) && incoming().role == 'shop' && incoming().accountStatus == 'active' && (!('creditLimit' in incoming()) || incoming().creditLimit == 0))
+        );
+      allow update: if isValidId(userId)
+        && isValidUser(incoming())
+        && incoming().uid == existing().uid
+        && incoming().createdAt == existing().createdAt
+        && (
+          (isSuperAdmin() && (existing().role != 'super_admin' || incoming().role == 'super_admin')) ||
+          (
+            isOwner(userId)
+            && existing().role != 'super_admin'
+            && incoming().role == existing().role
+            && incoming().businessTitle == existing().businessTitle
+            && incoming().accountStatus == existing().accountStatus
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'fullName', 'shopName', 'ownerName', 'phone', 'contactPerson',
+              'shopAddress', 'deliveryAddress', 'deliveryLat', 'deliveryLng',
+              'gstNumber', 'businessReg', 'avatarUrl', 'profileComplete',
+              'notifyOrders', 'notifyPayments', 'notifyChat', 'savedLists', 'updatedAt'
+            ])
+          )
+        );
+      allow delete: if isValidId(userId) && isSuperAdmin() && existing().role != 'super_admin';
+
+      // Per-user Shopping Cart subcollection
+      match /cart/{productId} {
+        allow get: if isValidId(userId) && isValidId(productId) && userExists(userId) && isOwner(userId);
+        allow list: if isValidId(userId) && userExists(userId) && isOwner(userId);
+        allow create, update: if isValidId(userId) && isValidId(productId)
+          && userExists(userId)
+          && isOwner(userId)
+          && isValidCartItem(incoming())
+          && incoming().productId == productId;
+        allow delete: if isValidId(userId) && isValidId(productId) && userExists(userId) && isOwner(userId);
+      }
+
+      // Per-user Wholesale Orders subcollection
+      match /orders/{orderId} {
+        allow get: if isValidId(userId) && isValidId(orderId) && userExists(userId) && (isOwner(userId) || isSuperAdmin());
+        allow list: if isValidId(userId) && userExists(userId) && (isOwner(userId) || isSuperAdmin());
+        allow create: if isValidId(userId) && isValidId(orderId)
+          && userExists(userId)
+          && isValidOrder(incoming())
+          && incoming().shopId == userId
+          && incoming().id == orderId
+          && (
+            isSuperAdmin() ||
+            (
+              isOwner(userId)
+              && incoming().status == 'Pending'
+              && incoming().cashReceived == 0
+              && incoming().paymentStatus == 'Unpaid'
+            )
+          );
+        allow update: if isValidId(userId) && isValidId(orderId)
+          && userExists(userId)
+          && isValidOrder(incoming())
+          && incoming().shopId == userId
+          && incoming().shopId == existing().shopId
+          && incoming().orderNumber == existing().orderNumber
+          && incoming().createdAt == existing().createdAt
+          && (
+            isSuperAdmin() ||
+            (
+              isOwner(userId)
+              && existing().status == 'Pending'
+              && incoming().status in ['Pending', 'Cancelled']
+              && incoming().cashReceived == existing().cashReceived
+              && incoming().paymentStatus == existing().paymentStatus
+              && incoming().diff(existing()).affectedKeys().hasOnly([
+                'items', 'subtotal', 'discountTotal', 'grandTotal', 'costOfGoods',
+                'outstandingBalance', 'notes', 'deliveryAddress', 'deliveryLat',
+                'deliveryLng', 'status', 'statusHistory', 'updatedAt'
+              ])
+            ) ||
+            (
+              isOwner(userId)
+              && existing().status in ['Approved', 'Processing', 'Packed']
+              && incoming().status == 'Amendment Requested'
+              && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'amendmentNote', 'statusHistory', 'updatedAt'])
+            )
+          );
+        allow delete: if isValidId(userId) && isValidId(orderId) && userExists(userId) && isSuperAdmin();
+      }
+
+      // Per-user Cash Payment Receipts subcollection
+      match /payments/{paymentId} {
+        allow get: if isValidId(userId) && isValidId(paymentId) && userExists(userId) && (isOwner(userId) || isSuperAdmin());
+        allow list: if isValidId(userId) && userExists(userId) && (isOwner(userId) || isSuperAdmin());
+        allow create: if isValidId(userId) && isValidId(paymentId)
+          && userExists(userId)
+          && isSuperAdmin()
+          && isValidPayment(incoming())
+          && incoming().shopId == userId
+          && incoming().id == paymentId;
+        allow update, delete: if false;
+      }
+
+      // Per-user Double-Entry Ledger subcollection
+      match /ledgers/{entryId} {
+        allow get: if isValidId(userId) && isValidId(entryId) && userExists(userId) && (isOwner(userId) || isSuperAdmin());
+        allow list: if isValidId(userId) && userExists(userId) && (isOwner(userId) || isSuperAdmin());
+        allow create: if isValidId(userId) && isValidId(entryId)
+          && userExists(userId)
+          && isSuperAdmin()
+          && isValidLedgerEntry(incoming())
+          && incoming().shopId == userId
+          && incoming().id == entryId;
+        allow update, delete: if false;
+      }
+
+      // Per-user Private Notifications subcollection
+      match /notifications/{notificationId} {
+        allow get: if isValidId(userId) && isValidId(notificationId) && userExists(userId) && (isOwner(userId) || isSuperAdmin());
+        allow list: if isValidId(userId) && userExists(userId) && (isOwner(userId) || isSuperAdmin());
+        allow create: if isValidId(userId) && isValidId(notificationId)
+          && userExists(userId)
+          && isSuperAdmin()
+          && isValidNotification(incoming())
+          && incoming().recipientUid == userId
+          && incoming().recipientRole == 'shop';
+        allow update: if isValidId(userId) && isValidId(notificationId)
+          && userExists(userId)
+          && (isOwner(userId) || isSuperAdmin())
+          && isValidNotification(incoming())
+          && incoming().diff(existing()).affectedKeys().hasOnly(['read']);
+        allow delete: if isValidId(userId) && isValidId(notificationId) && userExists(userId) && (isOwner(userId) || isSuperAdmin());
+      }
+
+      // Per-user Direct Admin-Shop Conversation Metadata subcollection
+      match /conversations/{conversationId} {
+        allow get: if isValidId(userId) && isValidId(conversationId) && userExists(userId) && (isOwner(userId) || isSuperAdmin());
+        allow list: if isValidId(userId) && userExists(userId) && (isOwner(userId) || isSuperAdmin());
+        allow create, update: if isValidId(userId) && isValidId(conversationId)
+          && userExists(userId)
+          && conversationId == userId
+          && isValidConversation(incoming())
+          && incoming().shopId == userId
+          && (isOwner(userId) || isSuperAdmin());
+        allow delete: if false;
+      }
+
+      // Per-user Direct Admin-Shop Chat Messages subcollection
+      match /messages/{messageId} {
+        allow get: if isValidId(userId) && isValidId(messageId) && userExists(userId) && (isOwner(userId) || isSuperAdmin());
+        allow list: if isValidId(userId) && userExists(userId) && (isOwner(userId) || isSuperAdmin());
+        allow create: if isValidId(userId) && isValidId(messageId)
+          && userExists(userId)
+          && isValidChatMessage(incoming())
+          && incoming().senderUid == request.auth.uid
+          && (
+            (isSuperAdmin() && incoming().senderRole == 'super_admin') ||
+            (isOwner(userId) && incoming().senderRole == 'shop')
+          );
+        allow update: if isValidId(userId) && isValidId(messageId)
+          && userExists(userId)
+          && isValidChatMessage(incoming())
+          && (isOwner(userId) || isSuperAdmin())
+          && incoming().diff(existing()).affectedKeys().hasOnly(['read']);
+        allow delete: if false;
+      }
+    }
+
+    // Super Admin Collection Group Read Access across isolated user subcollections
+    match /{path=**}/orders/{orderId} {
+      allow get: if isValidId(orderId) && isSuperAdmin();
+      allow list: if isSuperAdmin();
+    }
+
+    match /{path=**}/payments/{paymentId} {
+      allow get: if isValidId(paymentId) && isSuperAdmin();
+      allow list: if isSuperAdmin();
+    }
+
+    match /{path=**}/ledgers/{entryId} {
+      allow get: if isValidId(entryId) && isSuperAdmin();
+      allow list: if isSuperAdmin();
+    }
+
+    match /{path=**}/conversations/{conversationId} {
+      allow get: if isValidId(conversationId) && isSuperAdmin();
+      allow list: if isSuperAdmin();
+    }
+
+    // Super Admin Central Incoming Shop Orders Queue (strictly unreadable by shops)
+    match /adminOrders/{orderId} {
+      allow get: if isValidId(orderId) && isSuperAdmin();
+      allow list: if isSuperAdmin();
+      allow create: if isValidId(orderId)
+        && isValidOrder(incoming())
+        && incoming().id == orderId
+        && (
+          isSuperAdmin() ||
+          (
+            isSignedIn()
+            && incoming().shopId == request.auth.uid
+            && incoming().status == 'Pending'
+            && incoming().cashReceived == 0
+            && incoming().paymentStatus == 'Unpaid'
+          )
+        );
+      allow update: if isValidId(orderId)
+        && isValidOrder(incoming())
+        && incoming().id == orderId
+        && incoming().shopId == existing().shopId
+        && incoming().orderNumber == existing().orderNumber
+        && incoming().createdAt == existing().createdAt
+        && (
+          isSuperAdmin() ||
+          (
+            isSignedIn()
+            && existing().shopId == request.auth.uid
+            && existing().status == 'Pending'
+            && incoming().status in ['Pending', 'Cancelled']
+            && incoming().cashReceived == existing().cashReceived
+            && incoming().paymentStatus == existing().paymentStatus
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'items', 'subtotal', 'discountTotal', 'grandTotal', 'costOfGoods',
+              'outstandingBalance', 'notes', 'deliveryAddress', 'deliveryLat',
+              'deliveryLng', 'status', 'statusHistory', 'updatedAt'
+            ])
+          ) ||
+          (
+            isSignedIn()
+            && existing().shopId == request.auth.uid
+            && existing().status in ['Approved', 'Processing', 'Packed']
+            && incoming().status == 'Amendment Requested'
+            && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'amendmentNote', 'statusHistory', 'updatedAt'])
+          )
+        );
+      allow delete: if isValidId(orderId) && isSuperAdmin();
+    }
+
+    // Super Admin Dedicated Inbox (for shop registrations, new orders, amendments, and chat alerts)
+    match /adminNotifications/{notificationId} {
+      allow get: if isValidId(notificationId) && isSuperAdmin();
+      allow list: if isSuperAdmin();
+      allow create: if isValidId(notificationId)
+        && isSignedIn()
+        && isValidNotification(incoming())
+        && incoming().recipientRole == 'super_admin';
+      allow update: if isValidId(notificationId)
+        && isSuperAdmin()
+        && isValidNotification(incoming())
+        && incoming().diff(existing()).affectedKeys().hasOnly(['read']);
+      allow delete: if isValidId(notificationId) && isSuperAdmin();
+    }
+
+    // --- Shared Catalog & Admin-Only Operational Collections ---
+
+    match /categories/{categoryId} {
+      allow get: if isValidId(categoryId) && (isSuperAdmin() || resource.data.active == true);
+      allow list: if isSuperAdmin() || resource.data.active == true;
+      allow create, update: if isValidId(categoryId) && isSuperAdmin() && isValidCategory(incoming());
+      allow delete: if isValidId(categoryId) && isSuperAdmin();
+    }
+
+    match /products/{productId} {
+      allow get: if isValidId(productId) && (isSuperAdmin() || resource.data.enabled == true);
+      allow list: if isSuperAdmin() || resource.data.enabled == true;
+      allow create: if isValidId(productId) && isSuperAdmin() && isValidProduct(incoming());
+      allow update: if isValidId(productId) && isValidProduct(incoming()) && incoming().id == existing().id && incoming().createdAt == existing().createdAt && (
+        isSuperAdmin() ||
+        (
+          isSignedIn()
+          && incoming().diff(existing()).affectedKeys().hasOnly(['availableStock', 'reservedStock', 'updatedAt'])
+          && (incoming().availableStock + incoming().reservedStock) == (existing().availableStock + existing().reservedStock)
+        )
+      );
+      allow delete: if isValidId(productId) && isSuperAdmin();
+    }
+
+    match /stockMovements/{movementId} {
+      allow get: if isValidId(movementId) && isSuperAdmin();
+      allow list: if isSuperAdmin();
+      allow create: if isValidId(movementId) && isValidStockMovement(incoming()) && (
+        isSuperAdmin() ||
+        (isSignedIn() && incoming().actorUid == request.auth.uid && incoming().type in ['reserve', 'release'])
+      );
+      allow update, delete: if false;
+    }
+
+    match /offlineSales/{saleId} {
+      allow get: if isValidId(saleId) && isSuperAdmin();
+      allow list: if isSuperAdmin();
+      allow create, update: if isValidId(saleId) && isSuperAdmin() && isValidOfflineSale(incoming());
+      allow delete: if false;
+    }
+
+    match /expenses/{expenseId} {
+      allow get: if isValidId(expenseId) && isSuperAdmin();
+      allow list: if isSuperAdmin();
+      allow create, update: if isValidId(expenseId) && isSuperAdmin() && isValidExpense(incoming());
+      allow delete: if false;
+    }
+
+    match /deliveryRoutes/{routeId} {
+      allow get: if isValidId(routeId) && isSuperAdmin();
+      allow list: if isSuperAdmin();
+      allow create, update: if isValidId(routeId) && isSuperAdmin() && isValidRoute(incoming());
+      allow delete: if isValidId(routeId) && isSuperAdmin();
+    }
+
+    match /settings/{settingId} {
+      allow get: if isValidId(settingId);
+      allow list: if false;
+      allow create, update: if isValidId(settingId) && isSuperAdmin() && isValidSettings(incoming());
+      allow delete: if false;
+    }
+
+    match /auditLogs/{logId} {
+      allow get: if isValidId(logId) && isSuperAdmin();
+      allow list: if isSuperAdmin();
+      allow create: if isValidId(logId) && isSignedIn() && isValidAuditLog(incoming()) && incoming().actorUid == request.auth.uid;
+      allow update, delete: if false;
+    }
+  }
+}

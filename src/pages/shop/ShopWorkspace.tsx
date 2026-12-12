@@ -1,0 +1,1420 @@
+import React, { useMemo, useRef, useState } from 'react';
+import {
+  Area,
+  AreaChart,
+  CartesianGrid,
+  ResponsiveContainer,
+  Tooltip,
+  XAxis,
+  YAxis,
+} from 'recharts';
+import {
+  ArrowRight,
+  Award,
+  Bookmark,
+  CheckCircle2,
+  ClipboardList,
+  Clock,
+  Download,
+  Edit3,
+  FolderKanban,
+  Lock,
+  Megaphone,
+  Minus,
+  Package,
+  Plus,
+  RefreshCw,
+  Search,
+  ShoppingCart,
+  Trash2,
+  Upload,
+  Wallet,
+  XCircle,
+  Zap,
+} from 'lucide-react';
+import { useApp } from '../../contexts/AppContext';
+import { ROLE_CONFIGS, type Order, type OrderStatus, type SavedShoppingList } from '../../types';
+import { buildChronologicalLedger, formatCurrency } from '../../utils/accounting';
+import {
+  buildOrderLineItems,
+  canShopEditOrCancelOrder,
+  canShopRequestAmendment,
+  getEffectiveWholesalePrice,
+} from '../../utils/inventory';
+import { parseQuickOrderCsv } from '../../utils/intelligence';
+import { generateOrderInvoicePdf } from '../../utils/pdf';
+import { EmptyState, Modal, ProductImage, SectionHeader, StatCard, StatusText } from '../../components/ui/Primitives';
+import { HeroSlider } from '../../components/shop/HeroSlider';
+
+const ORDER_PROGRESS_STEPS: { status: OrderStatus; label: string }[] = [
+  { status: 'Pending', label: 'Submitted' },
+  { status: 'Approved', label: 'Approved' },
+  { status: 'Processing', label: 'Processing' },
+  { status: 'Packed', label: 'Packed' },
+  { status: 'Dispatched', label: 'Dispatched' },
+  { status: 'Delivered', label: 'Delivered' },
+];
+
+function getOrderStepIndex(status: OrderStatus): number {
+  if (status === 'Completed') return 5;
+  if (status === 'Amendment Requested') return 1;
+  return ORDER_PROGRESS_STEPS.findIndex((s) => s.status === status);
+}
+
+export function ShopDashboardView({
+  onNavigate,
+}: {
+  onNavigate: (tab: string) => void;
+}) {
+  const { currentUser, orders, products, shopLedgers, settings, addToCart, notifyToast } = useApp();
+  const tier = currentUser ? ROLE_CONFIGS[currentUser.role] : ROLE_CONFIGS.shop;
+  const savedLists = currentUser?.savedLists ?? [];
+
+  const validOrders = useMemo(
+    () => orders.filter((o) => !['Rejected', 'Cancelled', 'Returned'].includes(o.status)),
+    [orders]
+  );
+  const totalPurchases = validOrders
+    .filter((o) => o.status !== 'Pending')
+    .reduce((s, o) => s + o.grandTotal, 0);
+  const amountPaid = validOrders.reduce((s, o) => s + o.cashReceived, 0);
+  const pendingCount = orders.filter((o) => o.status === 'Pending' || o.status === 'Amendment Requested').length;
+  const completedCount = orders.filter((o) => o.status === 'Delivered' || o.status === 'Completed').length;
+
+  const ledger = useMemo(
+    () => (currentUser ? buildChronologicalLedger(shopLedgers, currentUser.uid) : { closingBalance: 0, rows: [] }),
+    [shopLedgers, currentUser]
+  );
+
+  const monthlyData = useMemo(() => {
+    const map: Record<string, { month: string; Spend: number; Paid: number }> = {};
+    orders.forEach((o) => {
+      if (['Rejected', 'Cancelled', 'Returned'].includes(o.status)) return;
+      const d = new Date(o.createdAt);
+      const key = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+      const label = d.toLocaleDateString('en-IN', { month: 'short', day: 'numeric' });
+      if (!map[key]) map[key] = { month: label, Spend: 0, Paid: 0 };
+      map[key].Spend += o.grandTotal;
+      map[key].Paid += o.cashReceived;
+    });
+    const list = Object.entries(map)
+      .sort(([a], [b]) => a.localeCompare(b))
+      .map(([, v]) => v);
+    return list.length > 0 ? list : [{ month: 'Current', Spend: totalPurchases, Paid: amountPaid }];
+  }, [orders, totalPurchases, amountPaid]);
+
+  const frequentProducts = useMemo(() => {
+    const counts: Record<string, number> = {};
+    orders.forEach((o) => {
+      o.items.forEach((it) => {
+        counts[it.productId] = (counts[it.productId] ?? 0) + it.quantity;
+      });
+    });
+    return products
+      .filter((p) => !p.archived && p.enabled)
+      .sort((a, b) => (counts[b.id] ?? 0) - (counts[a.id] ?? 0))
+      .slice(0, 4);
+  }, [orders, products]);
+
+  const handleLoadSavedList = (list: SavedShoppingList) => {
+    let added = 0;
+    list.items.forEach((it) => {
+      const prod = products.find((p) => p.id === it.productId && !p.archived && p.enabled && p.availableStock > 0);
+      if (prod) {
+        addToCart(prod.id, Math.min(it.quantity, prod.availableStock));
+        added++;
+      }
+    });
+    if (added > 0) {
+      notifyToast('success', `Loaded "${list.name}" (${added} SKU${added === 1 ? '' : 's'}) into cart.`);
+      onNavigate('shop-cart');
+    } else {
+      notifyToast('info', `No in-stock products found in "${list.name}".`);
+    }
+  };
+
+  return (
+    <div className="space-y-6">
+      {settings.announcement && (
+        <div className="card-shell px-4 py-3 flex items-center justify-between gap-3 bg-[var(--accent-soft)] border-[var(--accent)]/20">
+          <div className="flex items-center gap-2.5 text-xs sm:text-sm">
+            <Megaphone className="w-4 h-4 text-[var(--accent)] shrink-0" />
+            <span className="font-medium">{settings.announcement}</span>
+          </div>
+          <button
+            type="button"
+            onClick={() => onNavigate('shop-products')}
+            className="text-xs font-semibold text-[var(--accent)] shrink-0 hover:underline"
+          >
+            Browse Catalog
+          </button>
+        </div>
+      )}
+
+      <div className="flex flex-col md:flex-row md:items-end justify-between gap-4">
+        <div>
+          <p className="text-xs font-medium text-[#858B95] uppercase tracking-wider">
+            {currentUser?.businessTitle || tier.title} · {tier.creditTermsLabel}
+            {tier.discountBonusPct > 0 ? ` · ${tier.discountBonusPct}% Tier Discount Active` : ''}
+          </p>
+          <h1 className="text-2xl font-semibold tracking-tight mt-1">
+            {currentUser?.shopName || currentUser?.fullName}
+          </h1>
+          <p className="text-sm text-[#858B95] mt-0.5">{settings.welcomeMessage}</p>
+        </div>
+        <div className="flex items-center gap-2.5">
+          <button
+            type="button"
+            onClick={() => onNavigate('shop-products')}
+            className="inline-flex items-center gap-2 px-4 py-2.5 text-sm font-medium rounded-xl bg-[var(--accent)] text-white whitespace-nowrap shrink-0"
+          >
+            Order Stock
+            <ArrowRight className="w-4 h-4" />
+          </button>
+        </div>
+      </div>
+
+      {/* Role Privilege Strip */}
+      <div className="card-shell p-4 flex flex-wrap items-center justify-between gap-4 text-xs">
+        <div className="flex items-center gap-2.5">
+          <Award className="w-4 h-4 text-[var(--accent)]" />
+          <span>
+            Account Tier: <strong>{currentUser?.businessTitle}</strong> ({tier.creditTermsLabel})
+          </span>
+        </div>
+        <div className="flex flex-wrap items-center gap-4 text-[#858B95] font-mono-num">
+          <span>
+            Tier Bonus: <strong className="text-[#17191C] dark:text-[#F5F5F5]">{tier.discountBonusPct}%</strong>
+          </span>
+          <span>
+            Priority Dispatch:{' '}
+            <strong className="text-[#17191C] dark:text-[#F5F5F5]">{tier.priorityDispatch ? 'Enabled' : 'Standard'}</strong>
+          </span>
+          <span>
+            Credit Limit:{' '}
+            <strong className="text-[#17191C] dark:text-[#F5F5F5]">
+              {formatCurrency(currentUser?.creditLimit ?? 0, settings.currencySymbol)}
+            </strong>
+          </span>
+        </div>
+      </div>
+
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+        <StatCard
+          label="Total Purchases"
+          value={formatCurrency(totalPurchases, settings.currencySymbol)}
+          subtext={`${orders.length} total orders`}
+          icon={<Package className="w-4 h-4" />}
+        />
+        <StatCard
+          label="Pending / Completed"
+          value={`${pendingCount} / ${completedCount}`}
+          subtext="Active & delivered orders"
+          tone="accent"
+          icon={<Clock className="w-4 h-4" />}
+        />
+        <StatCard
+          label="Cash Paid"
+          value={formatCurrency(amountPaid, settings.currencySymbol)}
+          subtext="Verified cash settlements"
+          tone="positive"
+          icon={<CheckCircle2 className="w-4 h-4" />}
+        />
+        <StatCard
+          label="Outstanding Balance"
+          value={formatCurrency(Math.max(0, ledger.closingBalance), settings.currencySymbol)}
+          subtext="Cash on Delivery & ledger due"
+          tone={ledger.closingBalance > 0 ? 'warning' : 'positive'}
+          icon={<Wallet className="w-4 h-4" />}
+        />
+      </div>
+
+      {/* Saved Reorder Templates Strip */}
+      {savedLists.length > 0 && (
+        <div className="card-shell p-5 space-y-3">
+          <div className="flex items-center justify-between">
+            <div className="flex items-center gap-2">
+              <Bookmark className="w-4 h-4 text-[var(--accent)]" />
+              <h2 className="text-sm font-semibold">Saved Reorder Templates</h2>
+            </div>
+            <span className="text-xs text-[#858B95] font-mono-num">{savedLists.length} saved</span>
+          </div>
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+            {savedLists.slice(0, 6).map((list) => {
+              const totalUnits = list.items.reduce((s, i) => s + i.quantity, 0);
+              return (
+                <div
+                  key={list.id}
+                  className="p-3.5 rounded-xl border border-[#E9EBEF] dark:border-[#30333A] flex items-center justify-between gap-3"
+                >
+                  <div className="min-w-0">
+                    <div className="text-sm font-semibold truncate">{list.name}</div>
+                    <div className="text-xs text-[#858B95] font-mono-num">
+                      {list.items.length} SKUs · {totalUnits} units
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => handleLoadSavedList(list)}
+                    className="px-3 py-1.5 rounded-lg text-xs font-semibold bg-[var(--accent)] text-white shrink-0 whitespace-nowrap"
+                  >
+                    Load Cart
+                  </button>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      )}
+
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
+        <div className="lg:col-span-7 card-shell p-5 space-y-4">
+          <div className="flex items-center justify-between">
+            <h2 className="text-sm font-semibold">Purchase & Payment Activity</h2>
+            <button
+              type="button"
+              onClick={() => onNavigate('shop-analytics')}
+              className="text-xs text-[var(--accent)] font-medium hover:underline"
+            >
+              Full Analytics
+            </button>
+          </div>
+          <div className="h-60">
+            <ResponsiveContainer width="100%" height="100%">
+              <AreaChart data={monthlyData}>
+                <CartesianGrid strokeDasharray="3 3" stroke="#E9EBEF" opacity={0.4} />
+                <XAxis dataKey="month" tick={{ fontSize: 11 }} />
+                <YAxis tick={{ fontSize: 11 }} />
+                <Tooltip formatter={(val) => formatCurrency(Number(val ?? 0), settings.currencySymbol)} />
+                <Area type="monotone" dataKey="Spend" stroke={settings.accentColor || '#2563EB'} fill={settings.accentColor || '#2563EB'} fillOpacity={0.14} strokeWidth={2} />
+                <Area type="monotone" dataKey="Paid" stroke="#10B981" fill="#10B98120" strokeWidth={2} />
+              </AreaChart>
+            </ResponsiveContainer>
+          </div>
+        </div>
+
+        <div className="lg:col-span-5 card-shell p-5 space-y-4">
+          <div className="flex items-center justify-between">
+            <h2 className="text-sm font-semibold">Recent Orders</h2>
+            <button
+              type="button"
+              onClick={() => onNavigate('shop-orders')}
+              className="text-xs text-[var(--accent)] font-medium hover:underline"
+            >
+              View All
+            </button>
+          </div>
+          {orders.length === 0 ? (
+            <p className="text-xs text-[#858B95] py-8 text-center">No wholesale orders placed yet.</p>
+          ) : (
+            <div className="divide-y divide-[#E9EBEF] dark:divide-[#30333A]">
+              {orders.slice(0, 5).map((ord) => (
+                <div key={ord.id} className="py-3 flex items-center justify-between gap-2 text-xs">
+                  <div>
+                    <div className="font-mono-num font-semibold">{ord.orderNumber}</div>
+                    <div className="text-[#858B95]">
+                      {new Date(ord.createdAt).toLocaleDateString('en-IN')} · {ord.items.length} lines
+                    </div>
+                  </div>
+                  <div className="text-right">
+                    <div className="font-mono-num font-semibold">
+                      {formatCurrency(ord.grandTotal, settings.currencySymbol)}
+                    </div>
+                    <StatusText status={ord.status} />
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+      </div>
+
+      {/* Frequently Purchased Quick Reorder */}
+      <div className="space-y-3">
+        <div className="flex items-center justify-between">
+          <h2 className="text-base font-semibold">Quick Restock Favorites</h2>
+          <button
+            type="button"
+            onClick={() => onNavigate('shop-products')}
+            className="text-xs text-[var(--accent)] font-medium hover:underline"
+          >
+            All Wholesale Products
+          </button>
+        </div>
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+          {frequentProducts.map((p) => {
+            const { unitPrice, discountPercent } = getEffectiveWholesalePrice(p, currentUser);
+            return (
+              <div key={p.id} className="card-shell p-4 flex flex-col justify-between gap-3">
+                <ProductImage src={p.imageUrl} alt={p.name} className="w-full h-36" />
+                <div>
+                  <div className="text-[11px] text-[#858B95]">
+                    {p.categoryName} · {p.unitType}
+                  </div>
+                  <h3 className="text-sm font-semibold mt-0.5 line-clamp-1">{p.name}</h3>
+                  <div className="flex items-baseline gap-2 mt-1.5 font-mono-num">
+                    <span className="text-base font-semibold">
+                      {formatCurrency(unitPrice, settings.currencySymbol)}
+                    </span>
+                    {discountPercent > 0 && (
+                      <span className="text-xs text-emerald-600 dark:text-emerald-400">-{discountPercent}%</span>
+                    )}
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  disabled={p.availableStock <= 0}
+                  onClick={() => addToCart(p.id, 1)}
+                  className="w-full py-2 text-xs font-medium rounded-xl bg-[#17191C] text-white dark:bg-[#F5F5F5] dark:text-[#101114] hover:opacity-90 disabled:opacity-40"
+                >
+                  {p.availableStock > 0 ? 'Quick Add to Cart' : 'Out of Stock'}
+                </button>
+              </div>
+            );
+          })}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+export function ShopCatalogView({
+  initialCategoryId,
+  onOpenCart,
+  onOpenCategories,
+  onRequireSignIn,
+}: {
+  initialCategoryId?: string | null;
+  onOpenCart: () => void;
+  onOpenCategories?: () => void;
+  onRequireSignIn?: () => void;
+}) {
+  const { isSignedIn, products, categories, currentUser, settings, cart, addToCart, notifyToast } = useApp();
+  const catalogSectionRef = useRef<HTMLDivElement | null>(null);
+  const [search, setSearch] = useState('');
+  const [categoryId, setCategoryId] = useState<string>(initialCategoryId || 'all');
+  const [onlyFeatured, setOnlyFeatured] = useState(false);
+  const [sortBy, setSortBy] = useState<'default' | 'priceAsc' | 'priceDesc' | 'inStock'>('default');
+  const [qtyDraft, setQtyDraft] = useState<Record<string, number>>({});
+
+  // Quick Order Pad modal (bulk SKU + Qty or CSV)
+  const [quickOrderOpen, setQuickOrderOpen] = useState(false);
+  const [quickOrderText, setQuickOrderText] = useState('');
+
+  const productsById = useMemo(() => {
+    const rec: Record<string, (typeof products)[number]> = {};
+    products.forEach((p) => {
+      rec[p.id] = p;
+    });
+    return rec;
+  }, [products]);
+
+  const parsedQuickOrder = useMemo(
+    () => (quickOrderText.trim() ? parseQuickOrderCsv(quickOrderText, products) : { matched: [], errors: [], totalUnits: 0 }),
+    [quickOrderText, products]
+  );
+
+  const quickOrderEstimate = useMemo(() => {
+    return parsedQuickOrder.matched.reduce((sum, line) => {
+      const prod = productsById[line.productId];
+      if (!prod) return sum;
+      const { unitPrice } = getEffectiveWholesalePrice(prod, currentUser);
+      return sum + unitPrice * line.acceptedQty;
+    }, 0);
+  }, [parsedQuickOrder.matched, productsById, currentUser]);
+
+  const visibleProducts = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    const list = products.filter((p) => {
+      if (p.archived || !p.enabled) return false;
+      if (!settings.showOutOfStock && p.availableStock <= 0) return false;
+      if (categoryId !== 'all' && p.categoryId !== categoryId) return false;
+      if (onlyFeatured && !p.featured) return false;
+      if (!q) return true;
+      return (
+        p.name.toLowerCase().includes(q) ||
+        p.sku.toLowerCase().includes(q) ||
+        p.categoryName.toLowerCase().includes(q)
+      );
+    });
+    if (sortBy === 'priceAsc') {
+      return [...list].sort(
+        (a, b) => getEffectiveWholesalePrice(a, currentUser).unitPrice - getEffectiveWholesalePrice(b, currentUser).unitPrice
+      );
+    }
+    if (sortBy === 'priceDesc') {
+      return [...list].sort(
+        (a, b) => getEffectiveWholesalePrice(b, currentUser).unitPrice - getEffectiveWholesalePrice(a, currentUser).unitPrice
+      );
+    }
+    if (sortBy === 'inStock') {
+      return [...list].sort((a, b) => b.availableStock - a.availableStock);
+    }
+    return list;
+  }, [products, settings.showOutOfStock, categoryId, onlyFeatured, search, sortBy, currentUser]);
+
+  const cartItemCount = cart.reduce((s, i) => s + i.quantity, 0);
+
+  const handleQuickOrderFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    setQuickOrderText(await file.text());
+    e.target.value = '';
+  };
+
+  const handleCommitQuickOrder = () => {
+    if (parsedQuickOrder.matched.length === 0) return;
+    parsedQuickOrder.matched.forEach((line) => {
+      addToCart(line.productId, line.acceptedQty);
+    });
+    notifyToast(
+      'success',
+      `Added ${parsedQuickOrder.totalUnits} unit(s) across ${parsedQuickOrder.matched.length} SKU(s) to cart.`
+    );
+    setQuickOrderText('');
+    setQuickOrderOpen(false);
+    onOpenCart();
+  };
+
+  return (
+    <div className="space-y-6">
+      {/* Dynamic Admin-Managed Hero Slider */}
+      <HeroSlider
+        settings={settings}
+        isSignedIn={isSignedIn}
+        cartItemCount={cartItemCount}
+        onOpenQuickOrder={() => setQuickOrderOpen(true)}
+        onOpenCart={onOpenCart}
+        onOpenCategories={onOpenCategories}
+        onRequireSignIn={onRequireSignIn}
+        onScrollToCatalog={() => catalogSectionRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' })}
+      />
+
+      {/* Filters */}
+      <div ref={catalogSectionRef} className="flex flex-col lg:flex-row gap-3 items-stretch lg:items-center justify-between">
+        <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2 flex-1 max-w-xl">
+          <div className="relative flex-1">
+            <Search className="w-4 h-4 text-[#858B95] absolute left-3.5 top-1/2 -translate-y-1/2" />
+            <input
+              type="text"
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              placeholder="Search products, SKU, or category..."
+              className="w-full pl-10 pr-4 py-2.5 min-h-[42px] text-sm rounded-xl border border-[#E9EBEF] dark:border-[#30333A] bg-white dark:bg-[#191B20]"
+            />
+          </div>
+          <select
+            aria-label="Sort products"
+            value={sortBy}
+            onChange={(e) => setSortBy(e.target.value as typeof sortBy)}
+            className="px-3 py-2.5 min-h-[42px] text-xs rounded-xl border border-[#E9EBEF] dark:border-[#30333A] bg-white dark:bg-[#191B20]"
+          >
+            <option value="default">Featured Order</option>
+            <option value="priceAsc">Price: Low to High</option>
+            <option value="priceDesc">Price: High to Low</option>
+            <option value="inStock">Highest Stock</option>
+          </select>
+        </div>
+
+        <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5 lg:pb-0 lg:flex-wrap">
+          <button
+            type="button"
+            onClick={() => setCategoryId('all')}
+            className={`px-3.5 py-2 text-xs font-medium rounded-xl ${
+              categoryId === 'all'
+                ? 'bg-[#17191C] text-white dark:bg-[#F5F5F5] dark:text-[#101114]'
+                : 'bg-white dark:bg-[#191B20] border border-[#E9EBEF] dark:border-[#30333A] text-[#858B95]'
+            }`}
+          >
+            All Categories
+          </button>
+          {categories
+            .filter((c) => c.active)
+            .map((cat) => (
+              <button
+                key={cat.id}
+                type="button"
+                onClick={() => setCategoryId(cat.id)}
+                className={`px-3.5 py-2 text-xs font-medium rounded-xl ${
+                  categoryId === cat.id
+                    ? 'bg-[#17191C] text-white dark:bg-[#F5F5F5] dark:text-[#101114]'
+                    : 'bg-white dark:bg-[#191B20] border border-[#E9EBEF] dark:border-[#30333A] text-[#858B95]'
+                }`}
+              >
+                {cat.name}
+              </button>
+            ))}
+          <button
+            type="button"
+            onClick={() => setOnlyFeatured((v) => !v)}
+            className={`px-3.5 py-2 text-xs font-medium rounded-xl ${
+              onlyFeatured
+                ? 'bg-[var(--accent)] text-white'
+                : 'bg-white dark:bg-[#191B20] border border-[#E9EBEF] dark:border-[#30333A] text-[#858B95]'
+            }`}
+          >
+            Featured
+          </button>
+        </div>
+      </div>
+
+      {visibleProducts.length === 0 ? (
+        <EmptyState
+          title={search.trim() || categoryId !== 'all' || onlyFeatured ? 'No products found' : 'Catalog is currently empty'}
+          description={
+            search.trim() || categoryId !== 'all' || onlyFeatured
+              ? 'Try clearing your search or category filters.'
+              : 'No wholesale products have been published yet. Administrators can sign in to add inventory.'
+          }
+          action={
+            !isSignedIn && onRequireSignIn && !search.trim() && categoryId === 'all' && !onlyFeatured ? (
+              <button
+                type="button"
+                onClick={onRequireSignIn}
+                className="inline-flex items-center gap-2 px-4 py-2 text-xs font-semibold rounded-xl bg-[var(--accent)] text-white"
+              >
+                <Lock className="w-3.5 h-3.5" />
+                Sign In to Account
+              </button>
+            ) : undefined
+          }
+        />
+      ) : (
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-5">
+          {visibleProducts.map((prod) => {
+            const { unitPrice, discountPercent } = getEffectiveWholesalePrice(prod, currentUser);
+            const qty = qtyDraft[prod.id] ?? 1;
+            const outOfStock = prod.availableStock <= 0;
+            return (
+              <div key={prod.id} className="card-shell p-4 flex flex-col justify-between gap-4">
+                <div className="space-y-3">
+                  <ProductImage src={prod.imageUrl} alt={prod.name} className="w-full h-44" />
+                  <div className="space-y-1">
+                    <div className="flex items-center justify-between text-[11px] text-[#858B95]">
+                      <span>{prod.categoryName}</span>
+                      <span className="font-mono-num">{prod.sku}</span>
+                    </div>
+                    <h3 className="text-sm font-semibold leading-snug">{prod.name}</h3>
+                    {prod.description && (
+                      <p className="text-xs text-[#858B95] line-clamp-2">{prod.description}</p>
+                    )}
+                  </div>
+                </div>
+
+                <div className="space-y-3 pt-2 border-t border-[#E9EBEF] dark:border-[#30333A]">
+                  <div className="flex items-end justify-between">
+                    <div>
+                      <div className="text-lg font-semibold font-mono-num">
+                        {formatCurrency(unitPrice, settings.currencySymbol)}
+                        <span className="text-xs font-normal text-[#858B95]"> / {prod.unitType}</span>
+                      </div>
+                      {discountPercent > 0 && (
+                        <div className="text-[11px] text-emerald-600 dark:text-emerald-400 font-mono-num">
+                          List {formatCurrency(prod.wholesalePrice, settings.currencySymbol)} · {discountPercent}% off
+                        </div>
+                      )}
+                    </div>
+                    <div
+                      className={`text-xs font-mono-num font-medium ${
+                        outOfStock
+                          ? 'text-red-500'
+                          : prod.availableStock <= prod.minStockLevel
+                          ? 'text-amber-600 dark:text-amber-400'
+                          : 'text-emerald-600 dark:text-emerald-400'
+                      }`}
+                    >
+                      {outOfStock ? 'Out of stock' : `${prod.availableStock} in stock`}
+                    </div>
+                  </div>
+
+                  <div className="flex items-center gap-2">
+                    <div className="flex items-center border border-[#E9EBEF] dark:border-[#30333A] rounded-xl overflow-hidden">
+                      <button
+                        type="button"
+                        disabled={outOfStock || qty <= 1}
+                        onClick={() => setQtyDraft((prev) => ({ ...prev, [prod.id]: Math.max(1, qty - 1) }))}
+                        aria-label={`Decrease ${prod.name} quantity`}
+                        className="p-2 hover:bg-[#F7F8FA] dark:hover:bg-[#22252B] disabled:opacity-40"
+                      >
+                        <Minus className="w-3.5 h-3.5" />
+                      </button>
+                      <span className="px-3 text-xs font-mono-num font-semibold">{qty}</span>
+                      <button
+                        type="button"
+                        disabled={outOfStock || qty >= prod.availableStock}
+                        onClick={() =>
+                          setQtyDraft((prev) => ({ ...prev, [prod.id]: Math.min(prod.availableStock, qty + 1) }))
+                        }
+                        aria-label={`Increase ${prod.name} quantity`}
+                        className="p-2 hover:bg-[#F7F8FA] dark:hover:bg-[#22252B] disabled:opacity-40"
+                      >
+                        <Plus className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+                    <button
+                      type="button"
+                      disabled={outOfStock}
+                      onClick={() => addToCart(prod.id, qty)}
+                      className="flex-1 py-2 text-xs font-medium rounded-xl bg-[var(--accent)] text-white hover:opacity-95 disabled:opacity-40"
+                    >
+                      Add to Cart
+                    </button>
+                  </div>
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      )}
+
+      {/* Quick Order Pad Modal */}
+      <Modal
+        open={quickOrderOpen}
+        onClose={() => setQuickOrderOpen(false)}
+        title="Quick Order Pad · Bulk SKU & CSV"
+        subtitle="Paste SKU and quantity pairs or upload a CSV to load bulk wholesale items with your tier pricing."
+        maxWidth="max-w-2xl"
+      >
+        <div className="space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+            <span className="text-[#858B95]">Format: one SKU & quantity per line (e.g., VW-1001, 12)</span>
+            <label className="px-3 py-1.5 rounded-lg border border-[#E9EBEF] dark:border-[#30333A] font-semibold cursor-pointer inline-flex items-center gap-1.5">
+              <Upload className="w-3.5 h-3.5" />
+              <span>Upload CSV</span>
+              <input type="file" accept=".csv,.txt" onChange={handleQuickOrderFile} className="hidden" />
+            </label>
+          </div>
+
+          <textarea
+            rows={5}
+            value={quickOrderText}
+            onChange={(e) => setQuickOrderText(e.target.value)}
+            placeholder={
+              products.length > 0
+                ? `${products[0].sku}, 5\n${products[1]?.sku || 'VW-1002'}, 10`
+                : 'SKU-001, 10\nSKU-002, 25'
+            }
+            className="w-full px-3.5 py-2.5 text-xs font-mono-num rounded-xl border border-[#E9EBEF] dark:border-[#30333A] bg-white dark:bg-[#101114]"
+          />
+
+          {parsedQuickOrder.errors.length > 0 && (
+            <div className="p-3 rounded-xl bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-900/50 text-xs text-amber-800 dark:text-amber-300 space-y-1 max-h-24 overflow-y-auto">
+              {parsedQuickOrder.errors.map((err) => (
+                <div key={err.lineNumber} className="font-mono-num">
+                  Line {err.lineNumber}: {err.reason}
+                </div>
+              ))}
+            </div>
+          )}
+
+          {parsedQuickOrder.matched.length > 0 && (
+            <div className="border border-[#E9EBEF] dark:border-[#30333A] rounded-xl overflow-hidden max-h-48 overflow-y-auto">
+              <table className="w-full text-xs">
+                <thead className="bg-[#F7F8FA] dark:bg-[#22252B] text-[#858B95]">
+                  <tr>
+                    <th className="py-2 px-3 text-left">SKU / Product</th>
+                    <th className="py-2 px-3 text-right">Qty</th>
+                    <th className="py-2 px-3 text-right">Your Rate</th>
+                    <th className="py-2 px-3 text-right">Subtotal</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-[#E9EBEF] dark:divide-[#30333A]">
+                  {parsedQuickOrder.matched.map((line) => {
+                    const prod = productsById[line.productId];
+                    const rate = prod ? getEffectiveWholesalePrice(prod, currentUser).unitPrice : 0;
+                    return (
+                      <tr key={line.productId}>
+                        <td className="py-2 px-3">
+                          <div className="font-medium">{line.productName}</div>
+                          <div className="text-[11px] font-mono-num text-[#858B95]">
+                            {line.sku}
+                            {line.cappedToStock ? ` · Capped from ${line.requestedQty} to available stock` : ''}
+                          </div>
+                        </td>
+                        <td className="py-2 px-3 text-right font-mono-num font-semibold">{line.acceptedQty}</td>
+                        <td className="py-2 px-3 text-right font-mono-num">
+                          {formatCurrency(rate, settings.currencySymbol)}
+                        </td>
+                        <td className="py-2 px-3 text-right font-mono-num font-semibold">
+                          {formatCurrency(rate * line.acceptedQty, settings.currencySymbol)}
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          )}
+
+          <div className="flex items-center justify-between pt-2 border-t border-[#E9EBEF] dark:border-[#30333A]">
+            <div className="text-xs font-mono-num">
+              <span className="text-[#858B95]">Estimated Total: </span>
+              <strong className="text-sm">{formatCurrency(quickOrderEstimate, settings.currencySymbol)}</strong>
+            </div>
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={() => setQuickOrderOpen(false)}
+                className="px-4 py-2 rounded-xl text-xs font-medium border border-[#E9EBEF] dark:border-[#30333A]"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={parsedQuickOrder.matched.length === 0}
+                onClick={handleCommitQuickOrder}
+                className="px-5 py-2 rounded-xl text-xs font-semibold text-white bg-[var(--accent)] disabled:opacity-40"
+              >
+                Add {parsedQuickOrder.totalUnits} Units to Cart
+              </button>
+            </div>
+          </div>
+        </div>
+      </Modal>
+    </div>
+  );
+}
+
+export function ShopCategoriesView({
+  onSelectCategory,
+}: {
+  onSelectCategory: (categoryId: string) => void;
+}) {
+  const { categories, products } = useApp();
+  return (
+    <div className="space-y-6">
+      <SectionHeader title="Wholesale Categories" description="Browse curated bulk lines by department." />
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+        {categories
+          .filter((c) => c.active)
+          .map((cat) => {
+            const count = products.filter((p) => !p.archived && p.enabled && p.categoryId === cat.id).length;
+            return (
+              <button
+                key={cat.id}
+                type="button"
+                onClick={() => onSelectCategory(cat.id)}
+                className="card-shell p-6 text-left hover:border-[var(--accent)] transition-colors flex flex-col justify-between gap-4"
+              >
+                <div className="w-10 h-10 rounded-2xl bg-[var(--accent-soft)] text-[var(--accent)] flex items-center justify-center">
+                  <FolderKanban className="w-5 h-5" />
+                </div>
+                <div>
+                  <h3 className="text-base font-semibold">{cat.name}</h3>
+                  <p className="text-xs text-[#858B95] mt-1">{cat.description || 'Wholesale supply department'}</p>
+                </div>
+                <div className="text-xs font-medium text-[var(--accent)] flex items-center justify-between">
+                  <span className="font-mono-num">{count} active SKUs</span>
+                  <ArrowRight className="w-4 h-4" />
+                </div>
+              </button>
+            );
+          })}
+      </div>
+    </div>
+  );
+}
+
+export function ShopCartView({
+  onOrderPlaced,
+  onRequireSignIn,
+}: {
+  onOrderPlaced: () => void;
+  onRequireSignIn?: () => void;
+}) {
+  const {
+    isSignedIn,
+    cart,
+    products,
+    currentUser,
+    shopLedgers,
+    settings,
+    addToCart,
+    updateCartQty,
+    removeFromCart,
+    placeOrder,
+    saveShoppingList,
+    deleteShoppingList,
+    notifyToast,
+  } = useApp();
+  const [deliveryAddress, setDeliveryAddress] = useState(
+    currentUser?.deliveryAddress || currentUser?.shopAddress || ''
+  );
+  const [notes, setNotes] = useState('');
+  const [submitting, setSubmitting] = useState(false);
+  const [templateName, setTemplateName] = useState('');
+  const [savingTemplate, setSavingTemplate] = useState(false);
+
+  const savedLists = currentUser?.savedLists ?? [];
+
+  const productsById = useMemo(() => {
+    const rec: Record<string, (typeof products)[number]> = {};
+    products.forEach((p) => {
+      rec[p.id] = p;
+    });
+    return rec;
+  }, [products]);
+
+  const validCart = cart.filter((ci) => Boolean(productsById[ci.productId]));
+
+  const summary = useMemo(() => {
+    if (validCart.length === 0) return { items: [], subtotal: 0, discountTotal: 0, grandTotal: 0, costOfGoods: 0 };
+    return buildOrderLineItems(validCart, productsById, currentUser);
+  }, [validCart, productsById, currentUser]);
+
+  const currentOutstanding = useMemo(() => {
+    if (!currentUser) return 0;
+    return Math.max(0, buildChronologicalLedger(shopLedgers, currentUser.uid).closingBalance);
+  }, [shopLedgers, currentUser]);
+
+  const creditLimit = currentUser?.creditLimit ?? 0;
+  const projectedBalance = currentOutstanding + summary.grandTotal;
+  const projectedPct = creditLimit > 0 ? Math.min(100, Math.round((projectedBalance / creditLimit) * 100)) : 0;
+
+  const handleCheckout = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!isSignedIn) {
+      notifyToast('info', 'Please sign in or register your shop account to place an order.');
+      onRequireSignIn?.();
+      return;
+    }
+    if (validCart.length === 0) return;
+    setSubmitting(true);
+    try {
+      await placeOrder({
+        deliveryAddress: deliveryAddress.trim() || currentUser?.deliveryAddress || 'Shop Delivery Address',
+        deliveryLat: currentUser?.deliveryLat,
+        deliveryLng: currentUser?.deliveryLng,
+        notes: notes.trim(),
+      });
+      onOrderPlaced();
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const handleSaveTemplate = async () => {
+    if (!templateName.trim() || validCart.length === 0) return;
+    setSavingTemplate(true);
+    try {
+      await saveShoppingList(templateName, validCart);
+      setTemplateName('');
+    } finally {
+      setSavingTemplate(false);
+    }
+  };
+
+  const handleLoadTemplate = (list: SavedShoppingList) => {
+    let added = 0;
+    list.items.forEach((it) => {
+      const prod = productsById[it.productId];
+      if (prod && !prod.archived && prod.enabled && prod.availableStock > 0) {
+        addToCart(prod.id, Math.min(it.quantity, prod.availableStock));
+        added++;
+      }
+    });
+    if (added > 0) notifyToast('success', `Loaded "${list.name}" into your cart.`);
+    else notifyToast('info', `Items in "${list.name}" are currently out of stock.`);
+  };
+
+  if (validCart.length === 0) {
+    return (
+      <div className="space-y-6">
+        <SectionHeader
+          title="Shopping Cart"
+          description={
+            isSignedIn
+              ? 'Review bulk quantities, load saved reorder templates, and place wholesale orders.'
+              : 'Review bulk quantities and sign in when you are ready to place a wholesale order.'
+          }
+        />
+        <EmptyState
+          title="Your wholesale cart is empty"
+          description={
+            isSignedIn
+              ? 'Add products from the catalog or load one of your saved reorder templates below.'
+              : 'Add products from the catalog to build your order. Sign in is required before placing an order.'
+          }
+          action={
+            !isSignedIn && onRequireSignIn ? (
+              <button
+                type="button"
+                onClick={onRequireSignIn}
+                className="inline-flex items-center gap-2 px-4 py-2 text-xs font-semibold rounded-xl bg-[var(--accent)] text-white"
+              >
+                <Lock className="w-3.5 h-3.5" />
+                Sign In to Place Orders
+              </button>
+            ) : undefined
+          }
+        />
+        {savedLists.length > 0 && (
+          <div className="card-shell p-5 space-y-3">
+            <div className="flex items-center gap-2">
+              <ClipboardList className="w-4 h-4 text-[var(--accent)]" />
+              <h2 className="text-sm font-semibold">Saved Reorder Templates</h2>
+            </div>
+            <div className="divide-y divide-[#E9EBEF] dark:divide-[#30333A]">
+              {savedLists.map((list) => (
+                <div key={list.id} className="py-3 flex items-center justify-between gap-3">
+                  <div>
+                    <div className="text-sm font-semibold">{list.name}</div>
+                    <div className="text-xs text-[#858B95] font-mono-num">
+                      {list.items.length} SKUs · Saved {new Date(list.createdAt).toLocaleDateString('en-IN')}
+                    </div>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => handleLoadTemplate(list)}
+                      className="px-3.5 py-1.5 rounded-xl text-xs font-semibold bg-[var(--accent)] text-white"
+                    >
+                      Load into Cart
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => void deleteShoppingList(list.id)}
+                      aria-label={`Delete template ${list.name}`}
+                      className="p-1.5 rounded-lg text-[#858B95] hover:text-red-500"
+                    >
+                      <Trash2 className="w-4 h-4" />
+                    </button>
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
+      </div>
+    );
+  }
+
+  return (
+    <div className="space-y-6">
+      <SectionHeader
+        title="Wholesale Shopping Cart"
+        description="Submitting an order atomically reserves stock until approved and dispatched. Save recurring carts as reorder templates."
+      />
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
+        <div className="lg:col-span-7 space-y-4">
+          <div className="card-shell p-5 divide-y divide-[#E9EBEF] dark:divide-[#30333A]">
+            {summary.items.map((item) => {
+              const prod = productsById[item.productId];
+              return (
+                <div key={item.productId} className="py-4 first:pt-0 last:pb-0 flex items-center gap-4">
+                  <ProductImage src={prod?.imageUrl} alt={item.productName} className="w-16 h-16 shrink-0" />
+                  <div className="flex-1 min-w-0">
+                    <div className="font-medium text-sm truncate">{item.productName}</div>
+                    <div className="text-xs text-[#858B95] font-mono-num">
+                      {formatCurrency(item.unitPrice, settings.currencySymbol)} / {item.unitType}
+                      {item.discountPercent > 0 ? ` · ${item.discountPercent}% off` : ''}
+                    </div>
+                  </div>
+                  <div className="flex items-center border border-[#E9EBEF] dark:border-[#30333A] rounded-xl overflow-hidden">
+                    <button
+                      type="button"
+                      onClick={() => updateCartQty(item.productId, item.quantity - 1)}
+                      className="p-2 hover:bg-[#F7F8FA] dark:hover:bg-[#22252B]"
+                    >
+                      <Minus className="w-3.5 h-3.5" />
+                    </button>
+                    <span className="px-3 text-xs font-mono-num font-semibold">{item.quantity}</span>
+                    <button
+                      type="button"
+                      disabled={prod && item.quantity >= prod.availableStock}
+                      onClick={() => updateCartQty(item.productId, item.quantity + 1)}
+                      className="p-2 hover:bg-[#F7F8FA] dark:hover:bg-[#22252B] disabled:opacity-40"
+                    >
+                      <Plus className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+                  <div className="w-24 text-right font-mono-num text-sm font-semibold">
+                    {formatCurrency(item.lineTotal, settings.currencySymbol)}
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => removeFromCart(item.productId)}
+                    aria-label={`Remove ${item.productName}`}
+                    className="p-1.5 rounded-lg text-[#858B95] hover:text-red-500"
+                  >
+                    <Trash2 className="w-4 h-4" />
+                  </button>
+                </div>
+              );
+            })}
+          </div>
+
+          {/* Save Current Cart as Recurring Template (signed-in shops only) */}
+          {isSignedIn && (
+            <div className="card-shell p-4 flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5">
+              <div className="flex items-center gap-2 text-xs font-semibold shrink-0">
+                <Bookmark className="w-4 h-4 text-[var(--accent)]" />
+                <span>Save as Template:</span>
+              </div>
+              <input
+                value={templateName}
+                onChange={(e) => setTemplateName(e.target.value)}
+                placeholder="e.g. Weekly Oils & Grains Restock"
+                aria-label="Reorder template name"
+                className="flex-1 px-3 py-2 text-xs rounded-xl border border-[#E9EBEF] dark:border-[#30333A] bg-white dark:bg-[#101114]"
+              />
+              <button
+                type="button"
+                disabled={!templateName.trim() || savingTemplate}
+                onClick={() => void handleSaveTemplate()}
+                className="px-4 py-2 rounded-xl text-xs font-semibold bg-[#17191C] text-white dark:bg-[#F5F5F5] dark:text-[#101114] disabled:opacity-40 whitespace-nowrap"
+              >
+                {savingTemplate ? 'Saving...' : 'Save Template'}
+              </button>
+            </div>
+          )}
+        </div>
+
+        <form onSubmit={handleCheckout} className="lg:col-span-5 card-shell p-5 space-y-4 h-fit">
+          <h2 className="text-base font-semibold">Order Summary</h2>
+          <div className="space-y-2 text-sm">
+            <div className="flex justify-between text-[#858B95]">
+              <span>Subtotal</span>
+              <span className="font-mono-num">{formatCurrency(summary.subtotal, settings.currencySymbol)}</span>
+            </div>
+            <div className="flex justify-between text-emerald-600 dark:text-emerald-400">
+              <span>Wholesale & Tier Discount</span>
+              <span className="font-mono-num">-{formatCurrency(summary.discountTotal, settings.currencySymbol)}</span>
+            </div>
+            <div className="flex justify-between text-[#858B95]">
+              <span>Payment Method</span>
+              <span>Cash on Delivery</span>
+            </div>
+            <div className="pt-3 border-t border-[#E9EBEF] dark:border-[#30333A] flex justify-between text-base font-semibold">
+              <span>Grand Total</span>
+              <span className="font-mono-num">{formatCurrency(summary.grandTotal, settings.currencySymbol)}</span>
+            </div>
+          </div>
+
+          {!isSignedIn ? (
+            <div className="space-y-3 pt-2">
+              <div className="p-4 rounded-xl bg-[#F7F8FA] dark:bg-[#22252B] border border-[#E9EBEF] dark:border-[#30333A] space-y-1.5 text-xs">
+                <div className="flex items-center gap-2 font-semibold text-[#17191C] dark:text-[#F5F5F5]">
+                  <Lock className="w-4 h-4 text-[var(--accent)] shrink-0" />
+                  <span>Sign in required to place an order</span>
+                </div>
+                <p className="text-[#858B95] leading-relaxed">
+                  You can browse our wholesale catalog and build your cart freely, but ordering requires a registered shop account. Your cart items will be preserved after you sign in.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => onRequireSignIn?.()}
+                className="w-full py-3 text-sm font-semibold rounded-xl bg-[var(--accent)] text-white hover:opacity-95 inline-flex items-center justify-center gap-2"
+              >
+                <Lock className="w-4 h-4" />
+                <span>Sign In or Register to Place Order</span>
+              </button>
+            </div>
+          ) : (
+            <>
+              {/* Credit Impact Meter */}
+              <div className="p-3.5 rounded-xl bg-[#F7F8FA] dark:bg-[#22252B] space-y-2 text-xs">
+                <div className="flex items-center justify-between">
+                  <span className="text-[#858B95]">Projected Trade Exposure</span>
+                  <span className="font-mono-num font-semibold">
+                    {formatCurrency(projectedBalance, settings.currencySymbol)}
+                    {creditLimit > 0 ? ` / ${formatCurrency(creditLimit, settings.currencySymbol)}` : ' (COD)'}
+                  </span>
+                </div>
+                {creditLimit > 0 && (
+                  <>
+                    <div className="w-full h-1.5 rounded-full bg-[#E9EBEF] dark:bg-[#30333A] overflow-hidden">
+                      <div
+                        className={`h-full rounded-full ${
+                          projectedBalance > creditLimit
+                            ? 'bg-red-600'
+                            : projectedPct >= 80
+                            ? 'bg-amber-500'
+                            : 'bg-emerald-500'
+                        }`}
+                        style={{ width: `${projectedPct}%` }}
+                      />
+                    </div>
+                    {projectedBalance > creditLimit && (
+                      <p className="text-[11px] text-amber-700 dark:text-amber-400">
+                        Projected balance exceeds assigned credit limit; cash settlement on delivery may be required.
+                      </p>
+                    )}
+                  </>
+                )}
+              </div>
+
+              <div>
+                <label className="block text-xs font-medium text-[#858B95] mb-1">Delivery Address</label>
+                <textarea
+                  rows={2}
+                  required
+                  value={deliveryAddress}
+                  onChange={(e) => setDeliveryAddress(e.target.value)}
+                  className="w-full px-3.5 py-2 text-sm rounded-xl border border-[#E9EBEF] dark:border-[#30333A] bg-white dark:bg-[#101114]"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-medium text-[#858B95] mb-1">Delivery / Gate Instructions (Optional)</label>
+                <input
+                  value={notes}
+                  onChange={(e) => setNotes(e.target.value)}
+                  placeholder="Morning slot preferred, call store manager on arrival..."
+                  className="w-full px-3.5 py-2 text-sm rounded-xl border border-[#E9EBEF] dark:border-[#30333A] bg-white dark:bg-[#101114]"
+                />
+              </div>
+
+              <button
+                type="submit"
+                disabled={submitting}
+                className="w-full py-3 text-sm font-medium rounded-xl bg-[var(--accent)] text-white hover:opacity-95 disabled:opacity-60"
+              >
+                {submitting ? 'Reserving Stock & Placing Order...' : 'Place Wholesale Order (Cash on Delivery)'}
+              </button>
+            </>
+          )}
+        </form>
+      </div>
+    </div>
+  );
+}
+
+export function ShopOrdersView({
+  historyOnly = false,
+  onReorderComplete,
+}: {
+  historyOnly?: boolean;
+  onReorderComplete: () => void;
+}) {
+  const {
+    orders,
+    currentUser,
+    settings,
+    updatePendingOrder,
+    requestOrderAmendment,
+    addToCart,
+    notifyToast,
+  } = useApp();
+  const [selectedOrder, setSelectedOrder] = useState<Order | null>(null);
+  const [editNotesText, setEditNotesText] = useState('');
+  const [amendText, setAmendText] = useState('');
+
+  const list = useMemo(() => {
+    if (!historyOnly) return orders;
+    return orders.filter((o) => ['Delivered', 'Completed', 'Cancelled', 'Rejected', 'Returned'].includes(o.status));
+  }, [orders, historyOnly]);
+
+  const handleReorder = (ord: Order) => {
+    ord.items.forEach((it) => addToCart(it.productId, it.quantity));
+    notifyToast('success', `Loaded items from ${ord.orderNumber} into your cart.`);
+    onReorderComplete();
+  };
+
+  return (
+    <div className="space-y-6">
+      <SectionHeader
+        title={historyOnly ? 'Order History' : 'My Wholesale Orders'}
+        description={
+          historyOnly
+            ? 'Completed, cancelled, and archived orders with instant one-click reorder and PDF invoices.'
+            : 'Track live fulfillment progress, download invoices, edit pending orders, or submit amendment requests.'
+        }
+      />
+
+      {list.length === 0 ? (
+        <EmptyState title="No orders in this list" description="Your wholesale orders will appear here once submitted." />
+      ) : (
+        <div className="space-y-3">
+          {list.map((ord) => {
+            const canEdit = canShopEditOrCancelOrder(ord.status);
+            const canAmend = canShopRequestAmendment(ord.status);
+            const stepIdx = getOrderStepIndex(ord.status);
+            const showStepper = stepIdx >= 0;
+            return (
+              <div key={ord.id} className="card-shell p-5 space-y-4">
+                <div className="flex flex-wrap items-start justify-between gap-3">
+                  <div>
+                    <div className="flex items-center gap-3">
+                      <span className="font-mono-num font-semibold text-base">{ord.orderNumber}</span>
+                      <StatusText status={ord.status} />
+                      <span className="text-xs text-[#858B95]">·</span>
+                      <StatusText status={ord.paymentStatus} />
+                    </div>
+                    <div className="text-xs text-[#858B95] mt-1">
+                      Placed {new Date(ord.createdAt).toLocaleString('en-IN')} · {ord.items.length} products
+                      {ord.driverName ? ` · Driver: ${ord.driverName}` : ''}
+                    </div>
+                  </div>
+                  <div className="text-right font-mono-num">
+                    <div className="text-lg font-semibold">{formatCurrency(ord.grandTotal, settings.currencySymbol)}</div>
+                    <div className="text-xs text-[#858B95]">
+                      Paid {formatCurrency(ord.cashReceived, settings.currencySymbol)} · Due{' '}
+                      {formatCurrency(ord.outstandingBalance, settings.currencySymbol)}
+                    </div>
+                  </div>
+                </div>
+
+                {/* Live Fulfillment Stepper */}
+                {showStepper && (
+                  <div className="grid grid-cols-3 sm:grid-cols-6 gap-2 sm:gap-1.5 pt-1">
+                    {ORDER_PROGRESS_STEPS.map((st, idx) => {
+                      const reached = idx <= stepIdx;
+                      return (
+                        <div key={st.status} className="space-y-1">
+                          <div
+                            className={`h-1.5 rounded-full transition-colors ${
+                              reached ? 'bg-[var(--accent)]' : 'bg-[#E9EBEF] dark:bg-[#30333A]'
+                            }`}
+                          />
+                          <div
+                            className={`text-[10px] truncate ${
+                              reached ? 'text-[#17191C] dark:text-[#F5F5F5] font-semibold' : 'text-[#858B95]'
+                            }`}
+                          >
+                            {st.label}
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+
+                <div className="text-xs text-[#858B95] flex flex-wrap gap-x-4 gap-y-1">
+                  {ord.items.map((it) => (
+                    <span key={it.productId}>
+                      {it.productName} × <strong className="text-[#17191C] dark:text-[#F5F5F5] font-mono-num">{it.quantity}</strong>
+                    </span>
+                  ))}
+                </div>
+
+                <div className="pt-3 border-t border-[#E9EBEF] dark:border-[#30333A] flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setSelectedOrder(ord);
+                        setEditNotesText(ord.notes || '');
+                        setAmendText('');
+                      }}
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-xl border border-[#E9EBEF] dark:border-[#30333A]"
+                    >
+                      <Edit3 className="w-3.5 h-3.5" />
+                      {canEdit ? 'View / Edit' : canAmend ? 'Details / Request Change' : 'Order Timeline'}
+                    </button>
+                    {canEdit && (
+                      <button
+                        type="button"
+                        onClick={() => void updatePendingOrder(ord.id, { cancel: true })}
+                        className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-xl text-red-600 border border-red-200 dark:border-red-900/40"
+                      >
+                        <XCircle className="w-3.5 h-3.5" />
+                        Cancel Order
+                      </button>
+                    )}
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => handleReorder(ord)}
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-xl border border-[#E9EBEF] dark:border-[#30333A]"
+                    >
+                      <RefreshCw className="w-3.5 h-3.5" />
+                      Reorder
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => generateOrderInvoicePdf(ord, settings, currentUser, 'download')}
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-xl bg-[var(--accent)] text-white"
+                    >
+                      <Download className="w-3.5 h-3.5" />
+                      Invoice PDF
+                    </button>
+                  </div>
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      )}
+
+      <Modal
+        open={Boolean(selectedOrder)}
+        onClose={() => setSelectedOrder(null)}
+        title={selectedOrder ? `Order ${selectedOrder.orderNumber}` : 'Order Details'}
+        subtitle={selectedOrder ? `Status: ${selectedOrder.status} · Payment: ${selectedOrder.paymentStatus}` : ''}
+      >
+        {selectedOrder && (
+          <div className="space-y-5">
+            <div className="space-y-2">
+              <h4 className="text-xs font-semibold text-[#858B95]">Status Timeline</h4>
+              <div className="space-y-2">
+                {selectedOrder.statusHistory.map((ev, i) => (
+                  <div key={i} className="flex items-start justify-between gap-2 text-xs">
+                    <div>
+                      <span className="font-semibold">{ev.status}</span>
+                      {ev.note && <span className="text-[#858B95]"> — {ev.note}</span>}
+                    </div>
+                    <span className="text-[#858B95] font-mono-num shrink-0">
+                      {new Date(ev.timestamp).toLocaleString('en-IN')}
+                    </span>
+                  </div>
+                ))}
+              </div>
+            </div>
+
+            {canShopEditOrCancelOrder(selectedOrder.status) && (
+              <div className="space-y-2 pt-3 border-t border-[#E9EBEF] dark:border-[#30333A]">
+                <label className="block text-xs font-semibold">Edit Delivery Notes (Allowed while Pending)</label>
+                <div className="flex gap-2">
+                  <input
+                    value={editNotesText}
+                    onChange={(e) => setEditNotesText(e.target.value)}
+                    className="flex-1 px-3 py-2 text-sm rounded-xl border border-[#E9EBEF] dark:border-[#30333A] bg-white dark:bg-[#101114]"
+                  />
+                  <button
+                    type="button"
+                    onClick={async () => {
+                      await updatePendingOrder(selectedOrder.id, { notes: editNotesText });
+                      setSelectedOrder(null);
+                    }}
+                    className="px-4 py-2 text-xs font-medium rounded-xl bg-[var(--accent)] text-white"
+                  >
+                    Save Notes
+                  </button>
+                </div>
+              </div>
+            )}
+
+            {canShopRequestAmendment(selectedOrder.status) && (
+              <div className="space-y-2 pt-3 border-t border-[#E9EBEF] dark:border-[#30333A]">
+                <label className="block text-xs font-semibold">
+                  Request Order Amendment (Admin approval required after confirmation)
+                </label>
+                <div className="flex gap-2">
+                  <input
+                    value={amendText}
+                    onChange={(e) => setAmendText(e.target.value)}
+                    placeholder="Describe quantity change or delivery slot adjustment..."
+                    className="flex-1 px-3 py-2 text-sm rounded-xl border border-[#E9EBEF] dark:border-[#30333A] bg-white dark:bg-[#101114]"
+                  />
+                  <button
+                    type="button"
+                    disabled={!amendText.trim()}
+                    onClick={async () => {
+                      await requestOrderAmendment(selectedOrder.id, amendText.trim());
+                      setSelectedOrder(null);
+                    }}
+                    className="px-4 py-2 text-xs font-medium rounded-xl bg-[var(--accent)] text-white disabled:opacity-40"
+                  >
+                    Submit Request
+                  </button>
+                </div>
+              </div>
+            )}
+          </div>
+        )}
+      </Modal>
+    </div>
+  );
+}

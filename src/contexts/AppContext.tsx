@@ -1,0 +1,2399 @@
+import React, {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
+import {
+  createUserWithEmailAndPassword,
+  onAuthStateChanged,
+  sendEmailVerification,
+  sendPasswordResetEmail,
+  signInWithEmailAndPassword,
+  signInWithPopup,
+  signOut,
+  updateProfile,
+  type User as FirebaseUser,
+} from 'firebase/auth';
+import {
+  collection,
+  collectionGroup,
+  deleteDoc,
+  doc,
+  getDoc,
+  limit,
+  onSnapshot,
+  query,
+  runTransaction,
+  setDoc,
+  updateDoc,
+  where,
+  writeBatch,
+} from 'firebase/firestore';
+import {
+  auth,
+  db,
+  googleProvider,
+  handleFirestoreError,
+  OperationType,
+  testFirestoreConnection,
+} from '../firebase/config';
+import type {
+  AppNotification,
+  AuditLog,
+  CartItem,
+  Category,
+  ChatMessage,
+  Conversation,
+  DeliveryRoute,
+  Expense,
+  OfflineSale,
+  Order,
+  OrderStatus,
+  PaymentMethod,
+  PaymentRecord,
+  Product,
+  ShopLedgerEntry,
+  SiteSettings,
+  StockMovement,
+  UserProfile,
+  UserRole,
+} from '../types';
+import { ROLE_CONFIGS, SUPER_ADMIN_EMAIL } from '../types';
+import { DEFAULT_SITE_SETTINGS } from '../data/defaults';
+import {
+  ACCENT_CACHE_KEY,
+  applyAccentTokensToDocument,
+  normalizeHexColor,
+} from '../utils/themeColor';
+import {
+  applyOrderPayment,
+  hasDuplicateIdempotencyKey,
+  roundMoney,
+} from '../utils/accounting';
+import {
+  applyReturnToStock,
+  buildOrderLineItems,
+  canShopEditOrCancelOrder,
+  canShopRequestAmendment,
+  deductReservedStock,
+  releaseReservedStock,
+  reserveProductStock,
+} from '../utils/inventory';
+import { ToastBar, type ToastItem } from '../components/ToastBar';
+
+function makeId(prefix: string): string {
+  const rand = Math.random().toString(36).slice(2, 8);
+  return `${prefix}-${Date.now().toString(36)}-${rand}`;
+}
+
+function stripUndefined<T extends Record<string, unknown>>(obj: T): T {
+  const result: Record<string, unknown> = {};
+  for (const [key, val] of Object.entries(obj)) {
+    if (val !== undefined) {
+      result[key] = val;
+    }
+  }
+  return result as T;
+}
+
+function formatAuthError(err: unknown): string {
+  const code =
+    typeof err === 'object' && err !== null && 'code' in err
+      ? String((err as { code?: unknown }).code)
+      : '';
+  switch (code) {
+    case 'auth/operation-not-allowed':
+      return 'Email & Password sign-in is not yet enabled in Firebase Console (Authentication → Sign-in method → Email/Password). Use Google Sign-In or enable Email/Password in Firebase Console.';
+    case 'auth/invalid-credential':
+    case 'auth/wrong-password':
+    case 'auth/user-not-found':
+      return 'Invalid email address or password. Please check your credentials and try again.';
+    case 'auth/invalid-email':
+      return 'Please enter a valid email address.';
+    case 'auth/email-already-in-use':
+      return 'An account with this email already exists. Switch to Sign In instead.';
+    case 'auth/weak-password':
+      return 'Password must be at least 6 characters long.';
+    case 'auth/too-many-requests':
+      return 'Too many attempts. Please wait a moment before trying again.';
+    case 'auth/popup-blocked':
+      return 'Your browser blocked the Google sign-in popup. Allow popups for this site or open the app directly in a new browser tab, then try again.';
+    case 'auth/unauthorized-domain':
+      return `This domain (${typeof window !== 'undefined' ? window.location.hostname : 'current host'}) is not listed in Firebase Authentication → Settings → Authorized domains.`;
+    case 'auth/popup-closed-by-user':
+    case 'auth/cancelled-popup-request':
+      return 'Google sign-in popup was closed before completion.';
+    case 'auth/network-request-failed':
+      return 'Network error while contacting Firebase Authentication. Check your internet connection and try again.';
+    default:
+      return err instanceof Error
+        ? err.message
+        : `Authentication failed${code ? ` (${code})` : ''}. Please try again.`;
+  }
+}
+
+export interface AppContextValue {
+  authReady: boolean;
+  isSignedIn: boolean;
+  pendingVerificationEmail: string | null;
+  currentUser: UserProfile | null;
+  isSuperAdmin: boolean;
+  theme: 'light' | 'dark';
+  toggleTheme: () => void;
+
+  // Data
+  settings: SiteSettings;
+  users: UserProfile[];
+  categories: Category[];
+  products: Product[];
+  orders: Order[];
+  stockMovements: StockMovement[];
+  payments: PaymentRecord[];
+  shopLedgers: ShopLedgerEntry[];
+  offlineSales: OfflineSale[];
+  expenses: Expense[];
+  deliveryRoutes: DeliveryRoute[];
+  conversations: Conversation[];
+  messagesByConversation: Record<string, ChatMessage[]>;
+  notifications: AppNotification[];
+  auditLogs: AuditLog[];
+
+  // Cart (Shop — persisted per-user in /users/{uid}/cart)
+  cart: CartItem[];
+  addToCart: (productId: string, qty?: number) => void;
+  updateCartQty: (productId: string, qty: number) => void;
+  removeFromCart: (productId: string) => void;
+  clearCart: () => void;
+  saveShoppingList: (name: string, items: CartItem[]) => Promise<void>;
+  deleteShoppingList: (listId: string) => Promise<void>;
+
+  // Auth Actions (Google + Email/Password)
+  signInWithGoogle: () => Promise<void>;
+  signInWithEmail: (email: string, password: string) => Promise<void>;
+  signUpWithEmail: (fullName: string, email: string, password: string) => Promise<void>;
+  sendPasswordReset: (email: string) => Promise<void>;
+  resendVerificationEmail: () => Promise<void>;
+  refreshEmailVerification: () => Promise<boolean>;
+  logout: () => Promise<void>;
+  completeShopProfile: (profileData: Partial<UserProfile>) => Promise<void>;
+
+  // Core Business Actions
+  placeOrder: (params: {
+    deliveryAddress: string;
+    deliveryLat?: number;
+    deliveryLng?: number;
+    notes?: string;
+    itemsOverride?: CartItem[];
+  }) => Promise<Order>;
+  updatePendingOrder: (
+    orderId: string,
+    updates: { items?: CartItem[]; notes?: string; cancel?: boolean }
+  ) => Promise<void>;
+  requestOrderAmendment: (orderId: string, note: string) => Promise<void>;
+  adminUpdateOrderStatus: (
+    orderId: string,
+    nextStatus: OrderStatus,
+    note?: string,
+    extra?: { driverName?: string; routeId?: string; recipientName?: string }
+  ) => Promise<void>;
+  recordCashPayment: (params: {
+    shopId: string;
+    orderId?: string;
+    amount: number;
+    method: PaymentMethod;
+    collectedBy?: string;
+    notes?: string;
+    idempotencyKey?: string;
+  }) => Promise<void>;
+  addManualLedgerAdjustment: (params: {
+    shopId: string;
+    entryType: ShopLedgerEntry['entryType'];
+    description: string;
+    debit: number;
+    credit: number;
+  }) => Promise<void>;
+
+  // Catalog & Inventory
+  saveProduct: (product: Partial<Product> & { name: string; sku: string; categoryId: string }) => Promise<void>;
+  deleteOrArchiveProduct: (productId: string, hardDelete?: boolean) => Promise<void>;
+  adjustProductStock: (params: {
+    productId: string;
+    type: 'purchase' | 'damage' | 'expiry' | 'return' | 'adjustment';
+    quantity: number;
+    note: string;
+  }) => Promise<void>;
+  saveCategory: (category: { id?: string; name: string; description?: string; active?: boolean }) => Promise<void>;
+  deleteCategory: (categoryId: string) => Promise<void>;
+
+  // Offline & Expenses
+  createOfflineSale: (params: {
+    customerName: string;
+    customerPhone?: string;
+    items: { productId: string; quantity: number; unitPrice: number }[];
+    discount: number;
+    cashReceived: number;
+    paymentMethod: string;
+    notes?: string;
+  }) => Promise<void>;
+  reverseOfflineSale: (saleId: string, reason: string) => Promise<void>;
+  createExpense: (params: {
+    category: string;
+    amount: number;
+    description: string;
+    paymentMethod: string;
+    source: 'online' | 'offline' | 'shared';
+  }) => Promise<void>;
+  reverseExpense: (expenseId: string, reason: string) => Promise<void>;
+
+  // Shops & Roles
+  adminUpdateShop: (
+    uid: string,
+    updates: Partial<UserProfile> & { roleChangeNote?: string }
+  ) => Promise<void>;
+
+  // Delivery Routes
+  saveDeliveryRoute: (route: DeliveryRoute) => Promise<void>;
+  updateRouteSettlement: (
+    routeId: string,
+    settlement: {
+      actualDistanceKm: number;
+      routeExpenses: number;
+      actualCashCollected: number;
+      settlementNotes: string;
+      status: DeliveryRoute['status'];
+    }
+  ) => Promise<void>;
+
+  // Chat, Notifications, Settings, Backup
+  sendChatMessage: (params: {
+    shopId: string;
+    shopName: string;
+    text: string;
+    orderNumber?: string;
+    attachmentName?: string;
+    attachmentType?: 'image' | 'pdf';
+  }) => Promise<void>;
+  markConversationRead: (shopId: string) => Promise<void>;
+  markNotificationRead: (notifId: string) => Promise<void>;
+  markAllNotificationsRead: () => Promise<void>;
+  deleteNotification: (notifId: string) => Promise<void>;
+  updateSiteSettings: (updates: Partial<SiteSettings>) => Promise<void>;
+  subscribeToConversation: (shopId: string) => void;
+  exportFullBackupJson: () => string;
+  notifyToast: (type: 'success' | 'error' | 'info', message: string) => void;
+}
+
+const AppContext = createContext<AppContextValue | null>(null);
+
+export function AppProvider({ children }: { children: React.ReactNode }) {
+  const [authReady, setAuthReady] = useState(false);
+  const [firebaseUid, setFirebaseUid] = useState<string | null>(null);
+  const [firebaseEmail, setFirebaseEmail] = useState<string | null>(null);
+  const [pendingVerificationEmail, setPendingVerificationEmail] = useState<string | null>(null);
+
+  // Live Cloud Firestore state
+  const [settings, setSettings] = useState<SiteSettings>(() => {
+    if (typeof window !== 'undefined') {
+      const cachedAccent = window.localStorage.getItem(ACCENT_CACHE_KEY);
+      if (cachedAccent) {
+        return { ...DEFAULT_SITE_SETTINGS, accentColor: normalizeHexColor(cachedAccent) };
+      }
+    }
+    return DEFAULT_SITE_SETTINGS;
+  });
+  const [users, setUsers] = useState<UserProfile[]>([]);
+  const [currentUser, setCurrentUser] = useState<UserProfile | null>(null);
+  const [categories, setCategories] = useState<Category[]>([]);
+  const [products, setProducts] = useState<Product[]>([]);
+  const [orders, setOrders] = useState<Order[]>([]);
+  const [stockMovements, setStockMovements] = useState<StockMovement[]>([]);
+  const [payments, setPayments] = useState<PaymentRecord[]>([]);
+  const [shopLedgers, setShopLedgers] = useState<ShopLedgerEntry[]>([]);
+  const [offlineSales, setOfflineSales] = useState<OfflineSale[]>([]);
+  const [expenses, setExpenses] = useState<Expense[]>([]);
+  const [deliveryRoutes, setDeliveryRoutes] = useState<DeliveryRoute[]>([]);
+  const [conversations, setConversations] = useState<Conversation[]>([]);
+  const [messagesByConversation, setMessagesByConversation] = useState<Record<string, ChatMessage[]>>({});
+  const [notifications, setNotifications] = useState<AppNotification[]>([]);
+  const [auditLogs, setAuditLogs] = useState<AuditLog[]>([]);
+  const [activeConvSub, setActiveConvSub] = useState<string | null>(null);
+
+  const [cart, setCart] = useState<CartItem[]>(() => {
+    if (typeof window === 'undefined') return [];
+    try {
+      const raw = window.localStorage.getItem('verve_guest_cart');
+      const parsed = raw ? (JSON.parse(raw) as unknown) : [];
+      if (Array.isArray(parsed)) {
+        return parsed.filter(
+          (i): i is CartItem =>
+            typeof i === 'object' &&
+            i !== null &&
+            typeof (i as CartItem).productId === 'string' &&
+            typeof (i as CartItem).quantity === 'number' &&
+            (i as CartItem).quantity > 0
+        );
+      }
+    } catch {
+      // ignore malformed local storage
+    }
+    return [];
+  });
+  const [toasts, setToasts] = useState<ToastItem[]>([]);
+  const [theme, setTheme] = useState<'light' | 'dark'>(() => {
+    if (typeof window === 'undefined') return 'light';
+    const saved = window.localStorage.getItem('verve_theme');
+    return saved === 'dark' ? 'dark' : 'light';
+  });
+
+  const notifyToast = useCallback((type: 'success' | 'error' | 'info', message: string) => {
+    const id = makeId('toast');
+    setToasts((prev) => [...prev.slice(-3), { id, type, message }]);
+    window.setTimeout(() => {
+      setToasts((prev) => prev.filter((t) => t.id !== id));
+    }, 4500);
+  }, []);
+
+  const dismissToast = useCallback((id: string) => {
+    setToasts((prev) => prev.filter((t) => t.id !== id));
+  }, []);
+
+  const clearSessionState = useCallback(() => {
+    setFirebaseUid(null);
+    setFirebaseEmail(null);
+    setPendingVerificationEmail(null);
+    setCurrentUser(null);
+    setUsers([]);
+    setOrders([]);
+    setStockMovements([]);
+    setPayments([]);
+    setShopLedgers([]);
+    setOfflineSales([]);
+    setExpenses([]);
+    setDeliveryRoutes([]);
+    setConversations([]);
+    setMessagesByConversation({});
+    setNotifications([]);
+    setAuditLogs([]);
+    setActiveConvSub(null);
+  }, []);
+
+  // Theme & Accent Sync
+  useEffect(() => {
+    const root = document.documentElement;
+    if (theme === 'dark') {
+      root.classList.add('dark');
+    } else {
+      root.classList.remove('dark');
+    }
+    window.localStorage.setItem('verve_theme', theme);
+  }, [theme]);
+
+  useEffect(() => {
+    applyAccentTokensToDocument(settings.accentColor);
+  }, [settings.accentColor]);
+
+  const toggleTheme = useCallback(() => {
+    setTheme((prev) => (prev === 'light' ? 'dark' : 'light'));
+  }, []);
+
+  // Startup Firestore connection check & public site settings load
+  useEffect(() => {
+    void testFirestoreConnection();
+    getDoc(doc(db, 'settings', 'site'))
+      .then((snap) => {
+        if (snap.exists()) {
+          setSettings(snap.data() as SiteSettings);
+        }
+      })
+      .catch(() => {
+        // Default settings fallback when uninitialized
+      });
+  }, []);
+
+  const bootstrapVerifiedUser = useCallback(
+    async (fbUser: FirebaseUser) => {
+      const isPrimaryAdminEmail =
+        fbUser.email?.toLowerCase() === SUPER_ADMIN_EMAIL.toLowerCase();
+
+      if (isPrimaryAdminEmail && !fbUser.emailVerified) {
+        setFirebaseUid(null);
+        setFirebaseEmail(fbUser.email);
+        setCurrentUser(null);
+        setPendingVerificationEmail(fbUser.email || 'your email');
+        setAuthReady(true);
+        return;
+      }
+
+      setPendingVerificationEmail(null);
+      setFirebaseUid(fbUser.uid);
+      setFirebaseEmail(fbUser.email);
+
+      try {
+        const userRef = doc(db, 'users', fbUser.uid);
+        const snap = await getDoc(userRef);
+        const now = new Date().toISOString();
+        const isDesignatedAdmin =
+          fbUser.email?.toLowerCase() === SUPER_ADMIN_EMAIL.toLowerCase() &&
+          fbUser.emailVerified;
+
+        if (!snap.exists()) {
+          const newProfile: UserProfile = isDesignatedAdmin
+            ? {
+                uid: fbUser.uid,
+                email: fbUser.email || SUPER_ADMIN_EMAIL,
+                fullName: fbUser.displayName || 'Super Admin',
+                role: 'super_admin',
+                businessTitle: 'Super Administrator',
+                accountStatus: 'active',
+                profileComplete: true,
+                shopName: 'OMANS HQ',
+                creditLimit: 0,
+                createdAt: now,
+                updatedAt: now,
+              }
+            : {
+                uid: fbUser.uid,
+                email: fbUser.email || '',
+                fullName: fbUser.displayName || 'Shop Owner',
+                role: 'shop',
+                businessTitle: 'Registered Shop',
+                accountStatus: 'active',
+                profileComplete: false,
+                creditLimit: 0,
+                notifyOrders: true,
+                notifyPayments: true,
+                notifyChat: true,
+                createdAt: now,
+                updatedAt: now,
+              };
+          await setDoc(userRef, newProfile);
+          setCurrentUser(newProfile);
+
+          if (!isDesignatedAdmin) {
+            const notifId = makeId('notif');
+            await setDoc(doc(db, 'adminNotifications', notifId), {
+              id: notifId,
+              recipientUid: 'super_admin',
+              recipientRole: 'super_admin',
+              title: 'New Shop Registration',
+              body: `${newProfile.fullName} (${newProfile.email}) registered as a wholesale shop.`,
+              category: 'shop',
+              referenceId: fbUser.uid,
+              read: false,
+              createdAt: now,
+            });
+          }
+        } else {
+          setCurrentUser(snap.data() as UserProfile);
+        }
+      } catch (err) {
+        console.error('Auth profile bootstrap error:', err);
+        notifyToast('error', 'Failed to load account profile from Cloud Firestore.');
+      } finally {
+        setAuthReady(true);
+      }
+    },
+    [notifyToast]
+  );
+
+  // Firebase Auth listener
+  useEffect(() => {
+    const unsub = onAuthStateChanged(auth, async (fbUser) => {
+      if (!fbUser) {
+        clearSessionState();
+        setAuthReady(true);
+        return;
+      }
+      await bootstrapVerifiedUser(fbUser);
+    });
+    return unsub;
+  }, [bootstrapVerifiedUser, clearSessionState]);
+
+  const isSuperAdmin = Boolean(
+    firebaseUid &&
+      currentUser?.role === 'super_admin' &&
+      firebaseEmail?.toLowerCase() === SUPER_ADMIN_EMAIL.toLowerCase()
+  );
+
+  const isSignedIn = Boolean(firebaseUid && currentUser && !pendingVerificationEmail);
+
+  // Public Storefront Catalog & Site Settings Listeners (active even before sign-in)
+  useEffect(() => {
+    if (!authReady) return;
+    const unsubs: (() => void)[] = [];
+
+    unsubs.push(
+      onSnapshot(
+        doc(db, 'settings', 'site'),
+        (snap) => {
+          if (snap.exists()) {
+            const raw = snap.data() as SiteSettings;
+            const normalizedBrand =
+              !raw.brandName || raw.brandName.trim().toLowerCase() === 'verve wholesale'
+                ? 'OMANS'
+                : raw.brandName;
+            const normalizedFooter =
+              raw.footerText && /verve wholesale/i.test(raw.footerText)
+                ? raw.footerText.replace(/verve wholesale(\s+distribution)?/gi, 'OMANS Food Products')
+                : raw.footerText || DEFAULT_SITE_SETTINGS.footerText;
+            setSettings({
+              ...DEFAULT_SITE_SETTINGS,
+              ...raw,
+              brandName: normalizedBrand,
+              footerText: normalizedFooter,
+            });
+          }
+        },
+        () => {}
+      )
+    );
+
+    const catQuery = isSuperAdmin
+      ? query(collection(db, 'categories'), limit(100))
+      : query(collection(db, 'categories'), where('active', '==', true), limit(100));
+
+    unsubs.push(
+      onSnapshot(
+        catQuery,
+        (snap) => setCategories(snap.docs.map((d) => d.data() as Category)),
+        (err) => console.warn('Public categories listener warning:', err)
+      )
+    );
+
+    const prodQuery = isSuperAdmin
+      ? query(collection(db, 'products'), limit(200))
+      : query(collection(db, 'products'), where('enabled', '==', true), limit(200));
+
+    unsubs.push(
+      onSnapshot(
+        prodQuery,
+        (snap) => setProducts(snap.docs.map((d) => d.data() as Product)),
+        (err) => console.warn('Public products listener warning:', err)
+      )
+    );
+
+    return () => {
+      unsubs.forEach((u) => u());
+    };
+  }, [authReady, isSuperAdmin]);
+
+  // Merge any guest cart items into Firestore once a shop user signs in
+  useEffect(() => {
+    if (!authReady || !firebaseUid || !currentUser || isSuperAdmin || pendingVerificationEmail) return;
+    if (typeof window === 'undefined') return;
+    try {
+      const raw = window.localStorage.getItem('verve_guest_cart');
+      if (!raw) return;
+      const guestItems = JSON.parse(raw) as CartItem[];
+      window.localStorage.removeItem('verve_guest_cart');
+      if (!Array.isArray(guestItems) || guestItems.length === 0) return;
+      const now = new Date().toISOString();
+      const batch = writeBatch(db);
+      guestItems.forEach((item) => {
+        if (item.productId && item.quantity > 0) {
+          batch.set(doc(db, 'users', firebaseUid, 'cart', item.productId), {
+            productId: item.productId,
+            quantity: Math.max(1, Math.floor(item.quantity)),
+            updatedAt: now,
+          });
+        }
+      });
+      void batch.commit();
+    } catch {
+      // ignore guest cart parse error
+    }
+  }, [authReady, firebaseUid, currentUser?.uid, isSuperAdmin, pendingVerificationEmail]);
+
+  // Live Cloud Firestore Listeners (strictly isolated per-user subcollections)
+  useEffect(() => {
+    if (!authReady || !firebaseUid || !currentUser || pendingVerificationEmail) return;
+
+    const unsubs: (() => void)[] = [];
+
+    // Own user profile listener
+    unsubs.push(
+      onSnapshot(
+        doc(db, 'users', firebaseUid),
+        (snap) => {
+          if (snap.exists()) setCurrentUser(snap.data() as UserProfile);
+        },
+        (err) => handleFirestoreError(err, OperationType.GET, `users/${firebaseUid}`)
+      )
+    );
+
+    if (isSuperAdmin) {
+      // Super Admin: aggregates across all users' isolated subcollections via collectionGroup
+      unsubs.push(
+        onSnapshot(
+          query(collection(db, 'users'), limit(200)),
+          (snap) => setUsers(snap.docs.map((d) => d.data() as UserProfile)),
+          (err) => handleFirestoreError(err, OperationType.LIST, 'users')
+        )
+      );
+
+      // Super Admin: listens directly to /adminOrders AND merges with users/*/orders fallback
+      const adminOrdersMap = new Map<string, Order>();
+      const groupOrdersMap = new Map<string, Order>();
+      const flushAdminOrders = () => {
+        const merged = new Map<string, Order>();
+        groupOrdersMap.forEach((ord, id) => merged.set(id, ord));
+        adminOrdersMap.forEach((ord, id) => {
+          const prev = merged.get(id);
+          if (!prev || (ord.updatedAt || '') >= (prev.updatedAt || '')) {
+            merged.set(id, ord);
+          }
+        });
+        setOrders(
+          Array.from(merged.values()).sort((a, b) => b.createdAt.localeCompare(a.createdAt))
+        );
+      };
+
+      unsubs.push(
+        onSnapshot(
+          query(collection(db, 'adminOrders'), limit(250)),
+          (snap) => {
+            adminOrdersMap.clear();
+            snap.docs.forEach((d) => {
+              const ord = d.data() as Order;
+              adminOrdersMap.set(ord.id, ord);
+            });
+            flushAdminOrders();
+          },
+          (err) => handleFirestoreError(err, OperationType.LIST, 'adminOrders')
+        )
+      );
+
+      unsubs.push(
+        onSnapshot(
+          query(collectionGroup(db, 'orders'), limit(250)),
+          (snap) => {
+            groupOrdersMap.clear();
+            snap.docs.forEach((d) => {
+              const ord = d.data() as Order;
+              groupOrdersMap.set(ord.id, ord);
+            });
+            flushAdminOrders();
+          },
+          (err) => {
+            console.warn('collectionGroup orders fallback listener warning:', err);
+          }
+        )
+      );
+
+      unsubs.push(
+        onSnapshot(
+          query(collectionGroup(db, 'payments'), limit(250)),
+          (snap) =>
+            setPayments(
+              snap.docs
+                .map((d) => d.data() as PaymentRecord)
+                .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
+            ),
+          (err) => handleFirestoreError(err, OperationType.LIST, 'users/*/payments')
+        )
+      );
+
+      unsubs.push(
+        onSnapshot(
+          query(collectionGroup(db, 'ledgers'), limit(300)),
+          (snap) => setShopLedgers(snap.docs.map((d) => d.data() as ShopLedgerEntry)),
+          (err) => handleFirestoreError(err, OperationType.LIST, 'users/*/ledgers')
+        )
+      );
+
+      unsubs.push(
+        onSnapshot(
+          query(collectionGroup(db, 'conversations'), limit(100)),
+          (snap) =>
+            setConversations(
+              snap.docs
+                .map((d) => d.data() as Conversation)
+                .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))
+            ),
+          (err) => handleFirestoreError(err, OperationType.LIST, 'users/*/conversations')
+        )
+      );
+
+      unsubs.push(
+        onSnapshot(
+          query(collection(db, 'adminNotifications'), limit(100)),
+          (snap) =>
+            setNotifications(
+              snap.docs
+                .map((d) => d.data() as AppNotification)
+                .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
+            ),
+          (err) => handleFirestoreError(err, OperationType.LIST, 'adminNotifications')
+        )
+      );
+
+      // Admin-only operational collections
+      unsubs.push(
+        onSnapshot(
+          query(collection(db, 'offlineSales'), limit(200)),
+          (snap) =>
+            setOfflineSales(
+              snap.docs
+                .map((d) => d.data() as OfflineSale)
+                .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
+            ),
+          (err) => handleFirestoreError(err, OperationType.LIST, 'offlineSales')
+        )
+      );
+
+      unsubs.push(
+        onSnapshot(
+          query(collection(db, 'expenses'), limit(200)),
+          (snap) =>
+            setExpenses(
+              snap.docs
+                .map((d) => d.data() as Expense)
+                .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
+            ),
+          (err) => handleFirestoreError(err, OperationType.LIST, 'expenses')
+        )
+      );
+
+      unsubs.push(
+        onSnapshot(
+          query(collection(db, 'deliveryRoutes'), limit(100)),
+          (snap) =>
+            setDeliveryRoutes(
+              snap.docs
+                .map((d) => d.data() as DeliveryRoute)
+                .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
+            ),
+          (err) => handleFirestoreError(err, OperationType.LIST, 'deliveryRoutes')
+        )
+      );
+
+      unsubs.push(
+        onSnapshot(
+          query(collection(db, 'stockMovements'), limit(200)),
+          (snap) =>
+            setStockMovements(
+              snap.docs
+                .map((d) => d.data() as StockMovement)
+                .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
+            ),
+          (err) => handleFirestoreError(err, OperationType.LIST, 'stockMovements')
+        )
+      );
+
+      unsubs.push(
+        onSnapshot(
+          query(collection(db, 'auditLogs'), limit(150)),
+          (snap) =>
+            setAuditLogs(
+              snap.docs
+                .map((d) => d.data() as AuditLog)
+                .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
+            ),
+          (err) => handleFirestoreError(err, OperationType.LIST, 'auditLogs')
+        )
+      );
+    } else {
+      // Shop User: reads ONLY from their own dedicated /users/{uid}/* subcollections
+      setUsers([currentUser]);
+
+      unsubs.push(
+        onSnapshot(
+          query(collection(db, 'users', firebaseUid, 'cart'), limit(100)),
+          (snap) =>
+            setCart(
+              snap.docs.map((d) => {
+                const data = d.data() as { productId: string; quantity: number };
+                return { productId: data.productId, quantity: data.quantity };
+              })
+            ),
+          (err) => handleFirestoreError(err, OperationType.LIST, `users/${firebaseUid}/cart`)
+        )
+      );
+
+      unsubs.push(
+        onSnapshot(
+          query(collection(db, 'users', firebaseUid, 'orders'), limit(150)),
+          (snap) =>
+            setOrders(
+              snap.docs
+                .map((d) => d.data() as Order)
+                .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
+            ),
+          (err) => handleFirestoreError(err, OperationType.LIST, `users/${firebaseUid}/orders`)
+        )
+      );
+
+      unsubs.push(
+        onSnapshot(
+          query(collection(db, 'users', firebaseUid, 'payments'), limit(150)),
+          (snap) =>
+            setPayments(
+              snap.docs
+                .map((d) => d.data() as PaymentRecord)
+                .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
+            ),
+          (err) => handleFirestoreError(err, OperationType.LIST, `users/${firebaseUid}/payments`)
+        )
+      );
+
+      unsubs.push(
+        onSnapshot(
+          query(collection(db, 'users', firebaseUid, 'ledgers'), limit(200)),
+          (snap) => setShopLedgers(snap.docs.map((d) => d.data() as ShopLedgerEntry)),
+          (err) => handleFirestoreError(err, OperationType.LIST, `users/${firebaseUid}/ledgers`)
+        )
+      );
+
+      unsubs.push(
+        onSnapshot(
+          query(collection(db, 'users', firebaseUid, 'conversations'), limit(5)),
+          (snap) =>
+            setConversations(
+              snap.docs
+                .map((d) => d.data() as Conversation)
+                .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))
+            ),
+          (err) =>
+            handleFirestoreError(err, OperationType.LIST, `users/${firebaseUid}/conversations`)
+        )
+      );
+
+      unsubs.push(
+        onSnapshot(
+          query(collection(db, 'users', firebaseUid, 'notifications'), limit(100)),
+          (snap) =>
+            setNotifications(
+              snap.docs
+                .map((d) => d.data() as AppNotification)
+                .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
+            ),
+          (err) =>
+            handleFirestoreError(err, OperationType.LIST, `users/${firebaseUid}/notifications`)
+        )
+      );
+    }
+
+    return () => {
+      unsubs.forEach((u) => u());
+    };
+  }, [authReady, firebaseUid, currentUser?.uid, isSuperAdmin, pendingVerificationEmail]);
+
+  // Active Per-User Chat Messages Subcollection Listener
+  useEffect(() => {
+    if (!firebaseUid || !activeConvSub || pendingVerificationEmail) return;
+    if (!isSuperAdmin && activeConvSub !== firebaseUid) return;
+    const msgRef = query(
+      collection(db, 'users', activeConvSub, 'messages'),
+      limit(150)
+    );
+    const unsub = onSnapshot(
+      msgRef,
+      (snap) => {
+        const msgs = snap.docs
+          .map((d) => d.data() as ChatMessage)
+          .sort((a, b) => a.createdAt.localeCompare(b.createdAt));
+        setMessagesByConversation((prev) => ({ ...prev, [activeConvSub]: msgs }));
+      },
+      (err) =>
+        handleFirestoreError(err, OperationType.LIST, `users/${activeConvSub}/messages`)
+    );
+    return unsub;
+  }, [firebaseUid, isSuperAdmin, activeConvSub, pendingVerificationEmail]);
+
+  const productsByIdRef = useRef<Record<string, Product>>({});
+  useEffect(() => {
+    const rec: Record<string, Product> = {};
+    products.forEach((p) => {
+      rec[p.id] = p;
+    });
+    productsByIdRef.current = rec;
+  }, [products]);
+
+  const cartRef = useRef<CartItem[]>(cart);
+  cartRef.current = cart;
+
+  const appendAudit = useCallback(
+    async (action: string, entityType: string, details: string, entityId?: string) => {
+      if (!currentUser) return;
+      const log: AuditLog = stripUndefined({
+        id: makeId('aud'),
+        actorUid: currentUser.uid,
+        actorName: currentUser.fullName,
+        action,
+        entityType,
+        entityId,
+        details,
+        createdAt: new Date().toISOString(),
+      });
+      try {
+        await setDoc(doc(db, 'auditLogs', log.id), log);
+      } catch (err) {
+        console.error('Audit log write error:', err);
+      }
+    },
+    [currentUser]
+  );
+
+  // --- Auth Actions (Google + Email/Password) ---
+  const signInWithGoogle = useCallback(async () => {
+    try {
+      await signInWithPopup(auth, googleProvider);
+      notifyToast('success', 'Signed in with Google.');
+    } catch (err) {
+      const msg = formatAuthError(err);
+      notifyToast('error', msg);
+      throw new Error(msg);
+    }
+  }, [notifyToast]);
+
+  const signInWithEmail = useCallback(
+    async (email: string, password: string) => {
+      try {
+        const cred = await signInWithEmailAndPassword(auth, email.trim(), password);
+        const isPrimaryAdminEmail =
+          (cred.user.email || email.trim()).toLowerCase() === SUPER_ADMIN_EMAIL.toLowerCase();
+        if (isPrimaryAdminEmail && !cred.user.emailVerified) {
+          setPendingVerificationEmail(cred.user.email || email.trim());
+          notifyToast('info', 'Please verify your administrator email address to unlock the Admin Panel.');
+        } else {
+          notifyToast('success', 'Signed in cleanly.');
+        }
+      } catch (err) {
+        const msg = formatAuthError(err);
+        notifyToast('error', msg);
+        throw new Error(msg);
+      }
+    },
+    [notifyToast]
+  );
+
+  const signUpWithEmail = useCallback(
+    async (fullName: string, email: string, password: string) => {
+      try {
+        const cred = await createUserWithEmailAndPassword(auth, email.trim(), password);
+        if (fullName.trim()) {
+          await updateProfile(cred.user, { displayName: fullName.trim() });
+        }
+        const isPrimaryAdminEmail =
+          (cred.user.email || email.trim()).toLowerCase() === SUPER_ADMIN_EMAIL.toLowerCase();
+        if (isPrimaryAdminEmail) {
+          await sendEmailVerification(cred.user);
+          setPendingVerificationEmail(cred.user.email || email.trim());
+          notifyToast('success', 'Admin account created! Check your inbox for the verification link.');
+        } else {
+          await bootstrapVerifiedUser(cred.user);
+          notifyToast('success', 'Account created! Complete your shop details to start ordering.');
+        }
+      } catch (err) {
+        const msg = formatAuthError(err);
+        notifyToast('error', msg);
+        throw new Error(msg);
+      }
+    },
+    [bootstrapVerifiedUser, notifyToast]
+  );
+
+  const sendPasswordReset = useCallback(
+    async (email: string) => {
+      try {
+        await sendPasswordResetEmail(auth, email.trim());
+        notifyToast('success', 'Password reset email sent. Check your inbox.');
+      } catch (err) {
+        const msg = formatAuthError(err);
+        notifyToast('error', msg);
+        throw new Error(msg);
+      }
+    },
+    [notifyToast]
+  );
+
+  const resendVerificationEmail = useCallback(async () => {
+    const user = auth.currentUser;
+    if (!user) return;
+    try {
+      await sendEmailVerification(user);
+      notifyToast('success', 'Verification link re-sent. Please check your inbox and spam folder.');
+    } catch (err) {
+      notifyToast('error', formatAuthError(err));
+    }
+  }, [notifyToast]);
+
+  const refreshEmailVerification = useCallback(async (): Promise<boolean> => {
+    const user = auth.currentUser;
+    if (!user) return false;
+    try {
+      await user.reload();
+      await user.getIdToken(true);
+      if (user.emailVerified) {
+        await bootstrapVerifiedUser(user);
+        notifyToast('success', 'Email verified! Loading your workspace.');
+        return true;
+      }
+      notifyToast('info', 'Email is not verified yet. Please click the link in your inbox first.');
+      return false;
+    } catch (err) {
+      notifyToast('error', formatAuthError(err));
+      return false;
+    }
+  }, [bootstrapVerifiedUser, notifyToast]);
+
+  const logout = useCallback(async () => {
+    await signOut(auth);
+    clearSessionState();
+    notifyToast('info', 'Signed out cleanly.');
+  }, [clearSessionState, notifyToast]);
+
+  const completeShopProfile = useCallback(
+    async (profileData: Partial<UserProfile>) => {
+      if (!currentUser) return;
+      const now = new Date().toISOString();
+      const updated: UserProfile = {
+        ...currentUser,
+        ...profileData,
+        profileComplete: true,
+        updatedAt: now,
+      };
+      try {
+        await updateDoc(doc(db, 'users', currentUser.uid), {
+          fullName: updated.fullName,
+          shopName: updated.shopName || '',
+          ownerName: updated.ownerName || updated.fullName,
+          phone: updated.phone || '',
+          contactPerson: updated.contactPerson || updated.fullName,
+          shopAddress: updated.shopAddress || '',
+          deliveryAddress: updated.deliveryAddress || '',
+          deliveryLat: updated.deliveryLat ?? 12.9716,
+          deliveryLng: updated.deliveryLng ?? 77.5946,
+          gstNumber: updated.gstNumber || '',
+          profileComplete: true,
+          notifyOrders: updated.notifyOrders ?? true,
+          notifyPayments: updated.notifyPayments ?? true,
+          notifyChat: updated.notifyChat ?? true,
+          updatedAt: now,
+        });
+        notifyToast('success', 'Shop profile and delivery coordinates saved.');
+      } catch (err) {
+        handleFirestoreError(err, OperationType.UPDATE, `users/${currentUser.uid}`);
+      }
+    },
+    [currentUser, notifyToast]
+  );
+
+  // --- Per-User Persisted Cart (/users/{uid}/cart/{productId}) + Guest Local Cart ---
+  const saveGuestCart = (next: CartItem[]) => {
+    setCart(next);
+    if (typeof window !== 'undefined') {
+      window.localStorage.setItem('verve_guest_cart', JSON.stringify(next));
+    }
+  };
+
+  const addToCart = useCallback(
+    (productId: string, qty = 1) => {
+      const prod = productsByIdRef.current[productId];
+      if (!prod || prod.availableStock <= 0) {
+        notifyToast('error', 'This product is currently out of stock.');
+        return;
+      }
+      const existing = cartRef.current.find((i) => i.productId === productId);
+      const nextQty = Math.min(prod.availableStock, Math.max(1, (existing?.quantity ?? 0) + qty));
+      if (!firebaseUid) {
+        const nextCart = existing
+          ? cartRef.current.map((i) => (i.productId === productId ? { ...i, quantity: nextQty } : i))
+          : [...cartRef.current, { productId, quantity: nextQty }];
+        saveGuestCart(nextCart);
+        notifyToast('success', `Added ${prod.name} to cart. Sign in to place your order.`);
+        return;
+      }
+      const now = new Date().toISOString();
+      setDoc(doc(db, 'users', firebaseUid, 'cart', productId), {
+        productId,
+        quantity: nextQty,
+        updatedAt: now,
+      }).catch((err) =>
+        handleFirestoreError(err, OperationType.WRITE, `users/${firebaseUid}/cart/${productId}`)
+      );
+      notifyToast('success', `Added ${prod.name} to cart.`);
+    },
+    [firebaseUid, notifyToast]
+  );
+
+  const updateCartQty = useCallback(
+    (productId: string, qty: number) => {
+      if (!firebaseUid) {
+        if (qty <= 0) {
+          saveGuestCart(cartRef.current.filter((i) => i.productId !== productId));
+          return;
+        }
+        const prod = productsByIdRef.current[productId];
+        const capped = prod ? Math.min(prod.availableStock, qty) : qty;
+        saveGuestCart(
+          cartRef.current.map((i) => (i.productId === productId ? { ...i, quantity: capped } : i))
+        );
+        return;
+      }
+      if (qty <= 0) {
+        deleteDoc(doc(db, 'users', firebaseUid, 'cart', productId)).catch((err) =>
+          handleFirestoreError(err, OperationType.DELETE, `users/${firebaseUid}/cart/${productId}`)
+        );
+        return;
+      }
+      const prod = productsByIdRef.current[productId];
+      const capped = prod ? Math.min(prod.availableStock, qty) : qty;
+      setDoc(doc(db, 'users', firebaseUid, 'cart', productId), {
+        productId,
+        quantity: capped,
+        updatedAt: new Date().toISOString(),
+      }).catch((err) =>
+        handleFirestoreError(err, OperationType.WRITE, `users/${firebaseUid}/cart/${productId}`)
+      );
+    },
+    [firebaseUid]
+  );
+
+  const removeFromCart = useCallback(
+    (productId: string) => {
+      if (!firebaseUid) {
+        saveGuestCart(cartRef.current.filter((i) => i.productId !== productId));
+        return;
+      }
+      deleteDoc(doc(db, 'users', firebaseUid, 'cart', productId)).catch((err) =>
+        handleFirestoreError(err, OperationType.DELETE, `users/${firebaseUid}/cart/${productId}`)
+      );
+    },
+    [firebaseUid]
+  );
+
+  const clearCart = useCallback(() => {
+    if (!firebaseUid) {
+      saveGuestCart([]);
+      return;
+    }
+    if (cartRef.current.length === 0) return;
+    const batch = writeBatch(db);
+    cartRef.current.forEach((item) => {
+      batch.delete(doc(db, 'users', firebaseUid, 'cart', item.productId));
+    });
+    batch.commit().catch((err) =>
+      handleFirestoreError(err, OperationType.DELETE, `users/${firebaseUid}/cart`)
+    );
+  }, [firebaseUid]);
+
+  const saveShoppingList = useCallback(
+    async (name: string, items: CartItem[]) => {
+      if (!currentUser || !firebaseUid) return;
+      const cleanName = name.trim().slice(0, 60);
+      if (!cleanName || items.length === 0) return;
+      const now = new Date().toISOString();
+      const existingLists = currentUser.savedLists ?? [];
+      const newEntry = {
+        id: makeId('list'),
+        name: cleanName,
+        items: items.map((i) => ({ productId: i.productId, quantity: Math.max(1, Math.floor(i.quantity)) })),
+        createdAt: now,
+      };
+      const nextLists = [newEntry, ...existingLists].slice(0, 15);
+      try {
+        await updateDoc(doc(db, 'users', firebaseUid), {
+          savedLists: nextLists,
+          updatedAt: now,
+        });
+        notifyToast('success', `Saved reorder template "${cleanName}".`);
+      } catch (err) {
+        handleFirestoreError(err, OperationType.UPDATE, `users/${firebaseUid}`);
+      }
+    },
+    [currentUser, firebaseUid, notifyToast]
+  );
+
+  const deleteShoppingList = useCallback(
+    async (listId: string) => {
+      if (!currentUser || !firebaseUid) return;
+      const now = new Date().toISOString();
+      const nextLists = (currentUser.savedLists ?? []).filter((l) => l.id !== listId);
+      try {
+        await updateDoc(doc(db, 'users', firebaseUid), {
+          savedLists: nextLists,
+          updatedAt: now,
+        });
+        notifyToast('info', 'Removed saved reorder template.');
+      } catch (err) {
+        handleFirestoreError(err, OperationType.UPDATE, `users/${firebaseUid}`);
+      }
+    },
+    [currentUser, firebaseUid, notifyToast]
+  );
+
+  // --- Order Placement (Transaction-Safe Stock Reservation into /users/{uid}/orders) ---
+  const placeOrder = useCallback(
+    async (params: {
+      deliveryAddress: string;
+      deliveryLat?: number;
+      deliveryLng?: number;
+      notes?: string;
+      itemsOverride?: CartItem[];
+    }): Promise<Order> => {
+      if (!currentUser) throw new Error('Please sign in first.');
+      if (!isSuperAdmin && currentUser.accountStatus !== 'active') {
+        throw new Error('Your shop account is not active. Please contact the administrator.');
+      }
+      const targetItems = params.itemsOverride ?? cart;
+      if (targetItems.length === 0) throw new Error('Your cart is empty.');
+
+      const now = new Date().toISOString();
+      const orderId = makeId('ord');
+      const orderNumber = `ORD-${Math.floor(1050 + Math.random() * 8900)}`;
+
+      try {
+        const createdOrder = await runTransaction(db, async (tx) => {
+          const loadedProducts: Record<string, Product> = {};
+          for (const ci of targetItems) {
+            const pRef = doc(db, 'products', ci.productId);
+            const snap = await tx.get(pRef);
+            if (!snap.exists()) throw new Error('Product no longer exists.');
+            loadedProducts[ci.productId] = snap.data() as Product;
+          }
+
+          const built = buildOrderLineItems(targetItems, loadedProducts, currentUser);
+          for (const ci of targetItems) {
+            const nextProd = reserveProductStock(loadedProducts[ci.productId], ci.quantity).updatedProduct;
+            tx.update(doc(db, 'products', ci.productId), {
+              availableStock: nextProd.availableStock,
+              reservedStock: nextProd.reservedStock,
+              updatedAt: now,
+            });
+          }
+
+          const newOrder: Order = {
+            id: orderId,
+            orderNumber,
+            shopId: currentUser.uid,
+            shopName: currentUser.shopName || currentUser.fullName,
+            shopPhone: currentUser.phone || '',
+            deliveryAddress: params.deliveryAddress,
+            deliveryLat: params.deliveryLat ?? currentUser.deliveryLat ?? 12.9716,
+            deliveryLng: params.deliveryLng ?? currentUser.deliveryLng ?? 77.5946,
+            status: 'Pending',
+            items: built.items,
+            subtotal: built.subtotal,
+            discountTotal: built.discountTotal,
+            deliveryCharge: 0,
+            grandTotal: built.grandTotal,
+            costOfGoods: built.costOfGoods,
+            cashReceived: 0,
+            outstandingBalance: built.grandTotal,
+            paymentStatus: 'Unpaid',
+            notes: params.notes || '',
+            statusHistory: [{ status: 'Pending', timestamp: now, actor: currentUser.fullName }],
+            createdAt: now,
+            updatedAt: now,
+          };
+
+          tx.set(doc(db, 'users', currentUser.uid, 'orders', orderId), newOrder);
+          tx.set(doc(db, 'adminOrders', orderId), newOrder);
+
+          const notifId = makeId('notif');
+          tx.set(doc(db, 'adminNotifications', notifId), {
+            id: notifId,
+            recipientUid: 'super_admin',
+            recipientRole: 'super_admin',
+            title: `New Order ${orderNumber}`,
+            body: `${newOrder.shopName} submitted order ${orderNumber} (${settings.currencySymbol}${newOrder.grandTotal.toLocaleString('en-IN')}).`,
+            category: 'order',
+            referenceId: orderId,
+            read: false,
+            createdAt: now,
+          });
+          return newOrder;
+        });
+
+        if (!params.itemsOverride) {
+          clearCart();
+        }
+        notifyToast('success', `Order ${orderNumber} submitted and inventory reserved.`);
+        return createdOrder;
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : 'Order placement failed.';
+        notifyToast('error', msg);
+        throw err;
+      }
+    },
+    [cart, clearCart, currentUser, settings.currencySymbol, notifyToast]
+  );
+
+  const updatePendingOrder = useCallback(
+    async (orderId: string, updates: { items?: CartItem[]; notes?: string; cancel?: boolean }) => {
+      if (!currentUser) return;
+      const order = orders.find((o) => o.id === orderId);
+      if (!order) return;
+      if (!isSuperAdmin && !canShopEditOrCancelOrder(order.status)) {
+        notifyToast('error', 'Approved orders cannot be directly modified. Submit an amendment request.');
+        return;
+      }
+      const now = new Date().toISOString();
+      const orderRef = doc(db, 'users', order.shopId, 'orders', orderId);
+      const adminOrderRef = doc(db, 'adminOrders', orderId);
+
+      if (updates.cancel) {
+        try {
+          await runTransaction(db, async (tx) => {
+            for (const line of order.items) {
+              const pRef = doc(db, 'products', line.productId);
+              const snap = await tx.get(pRef);
+              if (snap.exists()) {
+                const released = releaseReservedStock(snap.data() as Product, line.quantity);
+                tx.update(pRef, {
+                  availableStock: released.availableStock,
+                  reservedStock: released.reservedStock,
+                  updatedAt: now,
+                });
+              }
+            }
+            const cancelPatch = {
+              status: 'Cancelled' as OrderStatus,
+              outstandingBalance: 0,
+              statusHistory: [
+                ...order.statusHistory,
+                { status: 'Cancelled' as OrderStatus, timestamp: now, actor: currentUser.fullName, note: 'Cancelled before approval' },
+              ],
+              updatedAt: now,
+            };
+            tx.update(orderRef, cancelPatch);
+            tx.update(adminOrderRef, cancelPatch);
+          });
+          notifyToast('info', `Order ${order.orderNumber} cancelled and reserved stock released.`);
+        } catch (err) {
+          handleFirestoreError(err, OperationType.UPDATE, `users/${order.shopId}/orders/${orderId}`);
+        }
+        return;
+      }
+
+      if (updates.notes !== undefined) {
+        try {
+          const batch = writeBatch(db);
+          batch.update(orderRef, { notes: updates.notes, updatedAt: now });
+          batch.update(adminOrderRef, { notes: updates.notes, updatedAt: now });
+          await batch.commit();
+          notifyToast('success', 'Order notes updated.');
+        } catch (err) {
+          handleFirestoreError(err, OperationType.UPDATE, `users/${order.shopId}/orders/${orderId}`);
+        }
+      }
+    },
+    [currentUser, isSuperAdmin, notifyToast, orders]
+  );
+
+  const requestOrderAmendment = useCallback(
+    async (orderId: string, note: string) => {
+      if (!currentUser) return;
+      const order = orders.find((o) => o.id === orderId);
+      if (!order || !canShopRequestAmendment(order.status)) {
+        notifyToast('error', 'Amendment request is not available for this order stage.');
+        return;
+      }
+      const now = new Date().toISOString();
+      const nextHistory = [
+        ...order.statusHistory,
+        { status: 'Amendment Requested' as OrderStatus, timestamp: now, actor: currentUser.fullName, note },
+      ];
+      try {
+        const batch = writeBatch(db);
+        const amendPatch = {
+          status: 'Amendment Requested',
+          amendmentNote: note,
+          statusHistory: nextHistory,
+          updatedAt: now,
+        };
+        batch.update(doc(db, 'users', order.shopId, 'orders', orderId), amendPatch);
+        batch.update(doc(db, 'adminOrders', orderId), amendPatch);
+        const notifId = makeId('notif');
+        batch.set(doc(db, 'adminNotifications', notifId), {
+          id: notifId,
+          recipientUid: 'super_admin',
+          recipientRole: 'super_admin',
+          title: `Amendment Requested: ${order.orderNumber}`,
+          body: `${order.shopName}: ${note}`,
+          category: 'order',
+          referenceId: orderId,
+          read: false,
+          createdAt: now,
+        });
+        await batch.commit();
+        notifyToast('success', `Amendment request submitted for ${order.orderNumber}.`);
+      } catch (err) {
+        handleFirestoreError(err, OperationType.UPDATE, `users/${order.shopId}/orders/${orderId}`);
+      }
+    },
+    [currentUser, notifyToast, orders]
+  );
+
+  const adminUpdateOrderStatus = useCallback(
+    async (
+      orderId: string,
+      nextStatus: OrderStatus,
+      note?: string,
+      extra?: { driverName?: string; routeId?: string; recipientName?: string }
+    ) => {
+      if (!isSuperAdmin || !currentUser) return;
+      const order = orders.find((o) => o.id === orderId);
+      if (!order) return;
+
+      const now = new Date().toISOString();
+      const wasRecognized = ['Approved', 'Processing', 'Packed', 'Dispatched', 'Delivered', 'Completed'].includes(order.status);
+      const isNowApproved = nextStatus === 'Approved' && !wasRecognized;
+      const isNowDispatched = nextStatus === 'Dispatched' && order.status !== 'Dispatched';
+      const isNowRejectedOrCancelled =
+        (nextStatus === 'Rejected' || nextStatus === 'Cancelled') &&
+        !['Rejected', 'Cancelled'].includes(order.status);
+      const isNowReturned = nextStatus === 'Returned' && order.status !== 'Returned';
+
+      const nextHistory = [
+        ...order.statusHistory,
+        stripUndefined({ status: nextStatus, timestamp: now, actor: currentUser.fullName, note }),
+      ];
+
+      const nextOrder: Order = stripUndefined({
+        ...order,
+        status: nextStatus,
+        rejectionReason: nextStatus === 'Rejected' ? note || 'Rejected by administrator' : order.rejectionReason,
+        outstandingBalance: isNowRejectedOrCancelled || isNowReturned ? 0 : order.outstandingBalance,
+        driverName: extra?.driverName ?? order.driverName,
+        routeId: extra?.routeId ?? order.routeId,
+        deliveryProof:
+          nextStatus === 'Delivered' && extra?.recipientName
+            ? stripUndefined({ recipientName: extra.recipientName, deliveredAt: now, remarks: note })
+            : order.deliveryProof,
+        statusHistory: nextHistory,
+        updatedAt: now,
+      });
+
+      const shopNotif: AppNotification = {
+        id: makeId('notif'),
+        recipientUid: order.shopId,
+        recipientRole: 'shop',
+        title: `Order ${order.orderNumber}: ${nextStatus}`,
+        body: note
+          ? `${order.orderNumber} is now ${nextStatus}. ${note}`
+          : `Your order ${order.orderNumber} moved to ${nextStatus}.`,
+        category: 'order',
+        referenceId: orderId,
+        read: false,
+        createdAt: now,
+      };
+
+      const ledgerEntry: ShopLedgerEntry | null = isNowApproved
+        ? {
+            id: makeId('led'),
+            shopId: order.shopId,
+            shopName: order.shopName,
+            entryType: 'order_debit',
+            referenceId: order.orderNumber,
+            description: `Approved Wholesale Order ${order.orderNumber}`,
+            debit: order.grandTotal,
+            credit: 0,
+            createdAt: now,
+          }
+        : isNowReturned
+        ? {
+            id: makeId('led'),
+            shopId: order.shopId,
+            shopName: order.shopName,
+            entryType: 'return_adjustment',
+            referenceId: order.orderNumber,
+            description: `Return Credit for ${order.orderNumber}`,
+            debit: 0,
+            credit: order.grandTotal,
+            createdAt: now,
+          }
+        : null;
+
+      try {
+        await runTransaction(db, async (tx) => {
+          if (isNowRejectedOrCancelled || isNowDispatched || isNowReturned) {
+            for (const line of order.items) {
+              const pRef = doc(db, 'products', line.productId);
+              const snap = await tx.get(pRef);
+              if (!snap.exists()) continue;
+              const prod = snap.data() as Product;
+              let updatedProd = prod;
+              if (isNowRejectedOrCancelled) updatedProd = releaseReservedStock(prod, line.quantity);
+              else if (isNowDispatched) updatedProd = deductReservedStock(prod, line.quantity);
+              else if (isNowReturned) updatedProd = applyReturnToStock(prod, line.quantity, true);
+              tx.update(pRef, {
+                availableStock: updatedProd.availableStock,
+                reservedStock: updatedProd.reservedStock,
+                returnedStock: updatedProd.returnedStock ?? 0,
+                updatedAt: now,
+              });
+            }
+          }
+          tx.set(doc(db, 'users', order.shopId, 'orders', orderId), nextOrder);
+          tx.set(doc(db, 'adminOrders', orderId), nextOrder);
+          if (ledgerEntry) {
+            tx.set(doc(db, 'users', order.shopId, 'ledgers', ledgerEntry.id), ledgerEntry);
+          }
+          tx.set(doc(db, 'users', order.shopId, 'notifications', shopNotif.id), shopNotif);
+        });
+      } catch (err) {
+        handleFirestoreError(err, OperationType.UPDATE, `users/${order.shopId}/orders/${orderId}`);
+      }
+
+      await appendAudit(`ORDER_${nextStatus.toUpperCase()}`, 'Order', `${order.orderNumber} -> ${nextStatus}`, orderId);
+      notifyToast('success', `Order ${order.orderNumber} updated to ${nextStatus}.`);
+    },
+    [appendAudit, currentUser, isSuperAdmin, notifyToast, orders]
+  );
+
+  // --- Idempotent Cash Collection (into /users/{shopId}/payments & ledgers) ---
+  const recordCashPayment = useCallback(
+    async (params: {
+      shopId: string;
+      orderId?: string;
+      amount: number;
+      method: PaymentMethod;
+      collectedBy?: string;
+      notes?: string;
+      idempotencyKey?: string;
+    }) => {
+      if (!isSuperAdmin || !currentUser) return;
+      const idemKey = params.idempotencyKey || makeId('idem');
+      if (hasDuplicateIdempotencyKey(payments, idemKey)) {
+        notifyToast('info', 'Payment already recorded (duplicate prevented).');
+        return;
+      }
+      const shop = users.find((u) => u.uid === params.shopId);
+      const order = params.orderId ? orders.find((o) => o.id === params.orderId) : undefined;
+      const now = new Date().toISOString();
+      const receiptNumber = `RCP-${Math.floor(5100 + Math.random() * 4800)}`;
+
+      let updatedOrderPatch: Pick<Order, 'cashReceived' | 'outstandingBalance' | 'paymentStatus'> | null = null;
+      if (order) {
+        updatedOrderPatch = applyOrderPayment(order, params.amount);
+      }
+
+      const paymentDoc: PaymentRecord = stripUndefined({
+        id: makeId('pay'),
+        receiptNumber,
+        shopId: params.shopId,
+        shopName: shop?.shopName || shop?.fullName || order?.shopName || 'Shop',
+        orderId: order?.id,
+        orderNumber: order?.orderNumber,
+        amount: roundMoney(params.amount),
+        method: params.method,
+        source: 'online' as const,
+        collectedBy: params.collectedBy || currentUser.fullName,
+        notes: params.notes || '',
+        idempotencyKey: idemKey,
+        createdAt: now,
+      });
+
+      const ledgerEntry: ShopLedgerEntry = {
+        id: makeId('led'),
+        shopId: params.shopId,
+        shopName: paymentDoc.shopName,
+        entryType: 'cash_credit',
+        referenceId: receiptNumber,
+        description: order
+          ? `Cash Payment ${receiptNumber} for ${order.orderNumber}`
+          : `Account Cash Settlement ${receiptNumber}`,
+        debit: 0,
+        credit: paymentDoc.amount,
+        createdAt: now,
+      };
+
+      const shopNotif: AppNotification = {
+        id: makeId('notif'),
+        recipientUid: params.shopId,
+        recipientRole: 'shop',
+        title: `Payment Recorded (${receiptNumber})`,
+        body: `Cash receipt of ${settings.currencySymbol}${paymentDoc.amount.toLocaleString('en-IN')} has been credited to your account.`,
+        category: 'payment',
+        referenceId: order?.id || paymentDoc.id,
+        read: false,
+        createdAt: now,
+      };
+
+      try {
+        const batch = writeBatch(db);
+        batch.set(doc(db, 'users', params.shopId, 'payments', paymentDoc.id), paymentDoc);
+        batch.set(doc(db, 'users', params.shopId, 'ledgers', ledgerEntry.id), ledgerEntry);
+        batch.set(doc(db, 'users', params.shopId, 'notifications', shopNotif.id), shopNotif);
+        if (order && updatedOrderPatch) {
+          const nextOrderDoc: Order = stripUndefined({
+            ...order,
+            ...updatedOrderPatch,
+            updatedAt: now,
+          });
+          batch.update(doc(db, 'users', params.shopId, 'orders', order.id), {
+            ...updatedOrderPatch,
+            updatedAt: now,
+          });
+          batch.set(doc(db, 'adminOrders', order.id), nextOrderDoc);
+        }
+        await batch.commit();
+      } catch (err) {
+        handleFirestoreError(err, OperationType.WRITE, `users/${params.shopId}/payments`);
+      }
+
+      await appendAudit(
+        'PAYMENT_RECORDED',
+        'Payment',
+        `Recorded ${settings.currencySymbol}${paymentDoc.amount} (${receiptNumber}) for ${paymentDoc.shopName}`,
+        paymentDoc.id
+      );
+      notifyToast('success', `Cash receipt ${receiptNumber} recorded.`);
+    },
+    [settings.currencySymbol, appendAudit, currentUser, isSuperAdmin, notifyToast, orders, payments, users]
+  );
+
+  const addManualLedgerAdjustment = useCallback(
+    async (params: {
+      shopId: string;
+      entryType: ShopLedgerEntry['entryType'];
+      description: string;
+      debit: number;
+      credit: number;
+    }) => {
+      if (!isSuperAdmin) return;
+      const shop = users.find((u) => u.uid === params.shopId);
+      const entry: ShopLedgerEntry = {
+        id: makeId('led'),
+        shopId: params.shopId,
+        shopName: shop?.shopName || shop?.fullName || 'Shop',
+        entryType: params.entryType,
+        description: params.description,
+        debit: roundMoney(params.debit),
+        credit: roundMoney(params.credit),
+        createdAt: new Date().toISOString(),
+      };
+      try {
+        await setDoc(doc(db, 'users', params.shopId, 'ledgers', entry.id), entry);
+        await appendAudit('LEDGER_ADJUSTMENT', 'ShopLedger', `${entry.shopName}: ${entry.description}`, entry.id);
+        notifyToast('success', 'Ledger adjustment posted.');
+      } catch (err) {
+        handleFirestoreError(err, OperationType.CREATE, `users/${params.shopId}/ledgers/${entry.id}`);
+      }
+    },
+    [appendAudit, isSuperAdmin, notifyToast, users]
+  );
+
+  // --- Shared Catalog: Products & Categories ---
+  const saveProduct = useCallback(
+    async (input: Partial<Product> & { name: string; sku: string; categoryId: string }) => {
+      if (!isSuperAdmin) return;
+      const now = new Date().toISOString();
+      const cat = categories.find((c) => c.id === input.categoryId);
+      const existing = input.id ? products.find((p) => p.id === input.id) : undefined;
+      const prod: Product = {
+        id: existing?.id || makeId('prod'),
+        name: input.name.trim(),
+        sku: input.sku.trim().toUpperCase(),
+        barcode: input.barcode || existing?.barcode || '',
+        description: input.description ?? existing?.description ?? '',
+        categoryId: input.categoryId,
+        categoryName: cat?.name || input.categoryName || 'General',
+        unitType: input.unitType || existing?.unitType || 'Carton',
+        purchaseCost: Number(input.purchaseCost ?? existing?.purchaseCost ?? 0),
+        wholesalePrice: Number(input.wholesalePrice ?? existing?.wholesalePrice ?? 0),
+        discountPercent: Number(input.discountPercent ?? existing?.discountPercent ?? 0),
+        availableStock: Number(input.availableStock ?? existing?.availableStock ?? 0),
+        reservedStock: Number(existing?.reservedStock ?? 0),
+        damagedStock: Number(existing?.damagedStock ?? 0),
+        expiredStock: Number(existing?.expiredStock ?? 0),
+        returnedStock: Number(existing?.returnedStock ?? 0),
+        minStockLevel: Number(input.minStockLevel ?? existing?.minStockLevel ?? 10),
+        expiryDate: input.expiryDate ?? existing?.expiryDate ?? '',
+        enabled: input.enabled ?? existing?.enabled ?? true,
+        featured: input.featured ?? existing?.featured ?? false,
+        archived: input.archived ?? existing?.archived ?? false,
+        promoLabel: input.promoLabel ?? existing?.promoLabel ?? '',
+        imageUrl: input.imageUrl ?? existing?.imageUrl ?? '',
+        shopPrices: input.shopPrices ?? existing?.shopPrices ?? {},
+        createdAt: existing?.createdAt || now,
+        updatedAt: now,
+      };
+
+      try {
+        await setDoc(doc(db, 'products', prod.id), prod);
+        await appendAudit(existing ? 'PRODUCT_UPDATED' : 'PRODUCT_CREATED', 'Product', `${prod.sku} — ${prod.name}`, prod.id);
+        notifyToast('success', existing ? `Updated ${prod.name}.` : `Created ${prod.name}.`);
+      } catch (err) {
+        handleFirestoreError(err, OperationType.WRITE, `products/${prod.id}`);
+      }
+    },
+    [appendAudit, categories, isSuperAdmin, notifyToast, products]
+  );
+
+  const deleteOrArchiveProduct = useCallback(
+    async (productId: string, hardDelete = false) => {
+      if (!isSuperAdmin) return;
+      const target = products.find((p) => p.id === productId);
+      if (!target) return;
+      try {
+        if (hardDelete) {
+          await deleteDoc(doc(db, 'products', productId));
+        } else {
+          await updateDoc(doc(db, 'products', productId), {
+            archived: true,
+            enabled: false,
+            updatedAt: new Date().toISOString(),
+          });
+        }
+        await appendAudit(hardDelete ? 'PRODUCT_DELETED' : 'PRODUCT_ARCHIVED', 'Product', target.name, productId);
+        notifyToast('info', hardDelete ? `Deleted ${target.name}.` : `Archived ${target.name}.`);
+      } catch (err) {
+        handleFirestoreError(err, hardDelete ? OperationType.DELETE : OperationType.UPDATE, `products/${productId}`);
+      }
+    },
+    [appendAudit, isSuperAdmin, notifyToast, products]
+  );
+
+  const adjustProductStock = useCallback(
+    async (params: {
+      productId: string;
+      type: 'purchase' | 'damage' | 'expiry' | 'return' | 'adjustment';
+      quantity: number;
+      note: string;
+    }) => {
+      if (!isSuperAdmin || !currentUser) return;
+      const prod = products.find((p) => p.id === params.productId);
+      if (!prod) return;
+      const now = new Date().toISOString();
+      let nextAvail = prod.availableStock;
+      let nextDamaged = prod.damagedStock ?? 0;
+      let nextExpired = prod.expiredStock ?? 0;
+      let nextReturned = prod.returnedStock ?? 0;
+
+      if (params.type === 'purchase' || params.type === 'adjustment') {
+        nextAvail = Math.max(0, nextAvail + params.quantity);
+      } else if (params.type === 'damage') {
+        const amt = Math.min(nextAvail, Math.abs(params.quantity));
+        nextAvail -= amt;
+        nextDamaged += amt;
+      } else if (params.type === 'expiry') {
+        const amt = Math.min(nextAvail, Math.abs(params.quantity));
+        nextAvail -= amt;
+        nextExpired += amt;
+      } else if (params.type === 'return') {
+        const amt = Math.abs(params.quantity);
+        nextAvail += amt;
+        nextReturned += amt;
+      }
+
+      const movement: StockMovement = {
+        id: makeId('mov'),
+        productId: prod.id,
+        productName: prod.name,
+        type: params.type,
+        quantityDelta: params.quantity,
+        note: params.note,
+        actorUid: currentUser.uid,
+        createdAt: now,
+      };
+
+      try {
+        const batch = writeBatch(db);
+        batch.update(doc(db, 'products', prod.id), {
+          availableStock: nextAvail,
+          damagedStock: nextDamaged,
+          expiredStock: nextExpired,
+          returnedStock: nextReturned,
+          updatedAt: now,
+        });
+        batch.set(doc(db, 'stockMovements', movement.id), movement);
+        await batch.commit();
+        await appendAudit('STOCK_ADJUSTED', 'Inventory', `${prod.sku} (${params.type} ${params.quantity}): ${params.note}`, prod.id);
+        notifyToast('success', `Stock updated for ${prod.name}.`);
+      } catch (err) {
+        handleFirestoreError(err, OperationType.WRITE, `products/${prod.id}`);
+      }
+    },
+    [appendAudit, currentUser, isSuperAdmin, notifyToast, products]
+  );
+
+  const saveCategory = useCallback(
+    async (input: { id?: string; name: string; description?: string; active?: boolean }) => {
+      if (!isSuperAdmin) return;
+      const now = new Date().toISOString();
+      const existing = input.id ? categories.find((c) => c.id === input.id) : undefined;
+      const cat: Category = {
+        id: existing?.id || makeId('cat'),
+        name: input.name.trim(),
+        slug: input.name.trim().toLowerCase().replace(/[^a-z0-9]+/g, '-'),
+        description: input.description || '',
+        active: input.active ?? true,
+        createdAt: existing?.createdAt || now,
+        updatedAt: now,
+      };
+      try {
+        await setDoc(doc(db, 'categories', cat.id), cat);
+        notifyToast('success', `Category "${cat.name}" saved.`);
+      } catch (err) {
+        handleFirestoreError(err, OperationType.WRITE, `categories/${cat.id}`);
+      }
+    },
+    [categories, isSuperAdmin, notifyToast]
+  );
+
+  const deleteCategory = useCallback(
+    async (categoryId: string) => {
+      if (!isSuperAdmin) return;
+      try {
+        await deleteDoc(doc(db, 'categories', categoryId));
+        notifyToast('info', 'Category removed.');
+      } catch (err) {
+        handleFirestoreError(err, OperationType.DELETE, `categories/${categoryId}`);
+      }
+    },
+    [isSuperAdmin, notifyToast]
+  );
+
+  // --- Offline Sales & Expenses ---
+  const createOfflineSale = useCallback(
+    async (params: {
+      customerName: string;
+      customerPhone?: string;
+      items: { productId: string; quantity: number; unitPrice: number }[];
+      discount: number;
+      cashReceived: number;
+      paymentMethod: string;
+      notes?: string;
+    }) => {
+      if (!isSuperAdmin) return;
+      const now = new Date().toISOString();
+      let subtotal = 0;
+      let costOfGoods = 0;
+      const lineItems = params.items.map((item) => {
+        const prod = products.find((p) => p.id === item.productId);
+        if (!prod) throw new Error('Product not found.');
+        if (prod.availableStock < item.quantity) {
+          throw new Error(`Insufficient stock for ${prod.name}.`);
+        }
+        const lineTotal = roundMoney(item.unitPrice * item.quantity);
+        const lineCost = roundMoney(prod.purchaseCost * item.quantity);
+        subtotal += lineTotal;
+        costOfGoods += lineCost;
+        return {
+          productId: prod.id,
+          productName: prod.name,
+          sku: prod.sku,
+          quantity: item.quantity,
+          unitPrice: item.unitPrice,
+          purchaseCost: prod.purchaseCost,
+          lineTotal,
+          lineCost,
+        };
+      });
+
+      const grandTotal = roundMoney(Math.max(0, subtotal - params.discount));
+      const cashReceived = roundMoney(Math.min(grandTotal, params.cashReceived));
+      const outstandingBalance = roundMoney(Math.max(0, grandTotal - cashReceived));
+      const sale: OfflineSale = {
+        id: makeId('off'),
+        transactionId: `OFF-${Math.floor(3100 + Math.random() * 6800)}`,
+        customerName: params.customerName.trim(),
+        customerPhone: params.customerPhone || '',
+        items: lineItems,
+        subtotal: roundMoney(subtotal),
+        discount: roundMoney(params.discount),
+        grandTotal,
+        costOfGoods: roundMoney(costOfGoods),
+        cashReceived,
+        outstandingBalance,
+        paymentMethod: params.paymentMethod,
+        reversed: false,
+        notes: params.notes || '',
+        createdAt: now,
+      };
+
+      try {
+        const batch = writeBatch(db);
+        batch.set(doc(db, 'offlineSales', sale.id), sale);
+        lineItems.forEach((line) => {
+          const prod = products.find((p) => p.id === line.productId);
+          if (prod) {
+            batch.update(doc(db, 'products', prod.id), {
+              availableStock: Math.max(0, prod.availableStock - line.quantity),
+              updatedAt: now,
+            });
+          }
+        });
+        await batch.commit();
+        await appendAudit(
+          'OFFLINE_SALE_CREATED',
+          'OfflineSale',
+          `${sale.transactionId} — ${sale.customerName} (${settings.currencySymbol}${sale.grandTotal})`,
+          sale.id
+        );
+        notifyToast('success', `Offline sale ${sale.transactionId} recorded.`);
+      } catch (err) {
+        handleFirestoreError(err, OperationType.WRITE, `offlineSales/${sale.id}`);
+      }
+    },
+    [settings.currencySymbol, appendAudit, isSuperAdmin, notifyToast, products]
+  );
+
+  const reverseOfflineSale = useCallback(
+    async (saleId: string, reason: string) => {
+      if (!isSuperAdmin) return;
+      const sale = offlineSales.find((s) => s.id === saleId);
+      if (!sale || sale.reversed) return;
+      const now = new Date().toISOString();
+      const updatedNotes = `${sale.notes ? `${sale.notes} | ` : ''}REVERSED: ${reason}`;
+      try {
+        const batch = writeBatch(db);
+        batch.update(doc(db, 'offlineSales', saleId), { reversed: true, notes: updatedNotes, updatedAt: now });
+        sale.items.forEach((line) => {
+          const prod = products.find((p) => p.id === line.productId);
+          if (prod) {
+            batch.update(doc(db, 'products', prod.id), {
+              availableStock: prod.availableStock + line.quantity,
+              updatedAt: now,
+            });
+          }
+        });
+        await batch.commit();
+        await appendAudit('OFFLINE_SALE_REVERSED', 'OfflineSale', `${sale.transactionId} reversed: ${reason}`, saleId);
+        notifyToast('info', `Offline sale ${sale.transactionId} reversed with audit log.`);
+      } catch (err) {
+        handleFirestoreError(err, OperationType.UPDATE, `offlineSales/${saleId}`);
+      }
+    },
+    [appendAudit, isSuperAdmin, notifyToast, offlineSales, products]
+  );
+
+  const createExpense = useCallback(
+    async (params: {
+      category: string;
+      amount: number;
+      description: string;
+      paymentMethod: string;
+      source: 'online' | 'offline' | 'shared';
+    }) => {
+      if (!isSuperAdmin) return;
+      const now = new Date().toISOString();
+      const exp: Expense = {
+        id: makeId('exp'),
+        transactionId: `EXP-${Math.floor(8100 + Math.random() * 1800)}`,
+        category: params.category,
+        amount: roundMoney(params.amount),
+        description: params.description.trim(),
+        paymentMethod: params.paymentMethod,
+        source: params.source,
+        reversed: false,
+        createdAt: now,
+      };
+      try {
+        await setDoc(doc(db, 'expenses', exp.id), exp);
+        await appendAudit(
+          'EXPENSE_CREATED',
+          'Expense',
+          `${exp.transactionId} (${exp.category}): ${settings.currencySymbol}${exp.amount}`,
+          exp.id
+        );
+        notifyToast('success', `Expense ${exp.transactionId} logged.`);
+      } catch (err) {
+        handleFirestoreError(err, OperationType.CREATE, `expenses/${exp.id}`);
+      }
+    },
+    [settings.currencySymbol, appendAudit, isSuperAdmin, notifyToast]
+  );
+
+  const reverseExpense = useCallback(
+    async (expenseId: string, reason: string) => {
+      if (!isSuperAdmin) return;
+      const exp = expenses.find((e) => e.id === expenseId);
+      if (!exp || exp.reversed) return;
+      const now = new Date().toISOString();
+      const nextDesc = `${exp.description} [REVERSED: ${reason}]`;
+      try {
+        await updateDoc(doc(db, 'expenses', expenseId), { reversed: true, description: nextDesc, updatedAt: now });
+        await appendAudit('EXPENSE_REVERSED', 'Expense', `${exp.transactionId} reversed: ${reason}`, expenseId);
+        notifyToast('info', `Expense ${exp.transactionId} reversed cleanly.`);
+      } catch (err) {
+        handleFirestoreError(err, OperationType.UPDATE, `expenses/${expenseId}`);
+      }
+    },
+    [appendAudit, expenses, isSuperAdmin, notifyToast]
+  );
+
+  // --- Shop Management & Title/Role Changes ---
+  const adminUpdateShop = useCallback(
+    async (uid: string, updates: Partial<UserProfile> & { roleChangeNote?: string }) => {
+      if (!isSuperAdmin || !currentUser) return;
+      const target = users.find((u) => u.uid === uid);
+      if (!target) return;
+      if (target.role === 'super_admin') {
+        notifyToast('error', 'The Super Administrator account is protected against demotion.');
+        return;
+      }
+      if (updates.role === 'super_admin') {
+        notifyToast('error', 'Only one Super Administrator is permitted in this system.');
+        return;
+      }
+
+      const now = new Date().toISOString();
+      const nextRole: UserRole = updates.role ?? target.role;
+      const nextTitle = updates.businessTitle ?? ROLE_CONFIGS[nextRole]?.title ?? target.businessTitle;
+      const roleChanged = nextRole !== target.role || nextTitle !== target.businessTitle;
+      const nextHistory = roleChanged
+        ? [
+            ...(target.roleHistory ?? []),
+            stripUndefined({
+              fromRole: target.role,
+              toRole: nextRole,
+              fromTitle: target.businessTitle,
+              toTitle: nextTitle,
+              changedBy: currentUser.fullName,
+              changedAt: now,
+              note: updates.roleChangeNote,
+            }),
+          ]
+        : target.roleHistory ?? [];
+
+      const { roleChangeNote: _ignore, ...cleanUpdates } = updates;
+      const merged: UserProfile = stripUndefined({
+        ...target,
+        ...cleanUpdates,
+        role: nextRole,
+        businessTitle: nextTitle,
+        roleHistory: nextHistory,
+        updatedAt: now,
+      });
+
+      try {
+        await setDoc(doc(db, 'users', uid), merged);
+        await appendAudit(
+          roleChanged ? 'SHOP_TITLE_CHANGED' : 'SHOP_UPDATED',
+          'User',
+          `${merged.shopName || merged.fullName} -> ${merged.businessTitle} (${merged.accountStatus})`,
+          uid
+        );
+        notifyToast('success', `Updated ${merged.shopName || merged.fullName}.`);
+      } catch (err) {
+        handleFirestoreError(err, OperationType.UPDATE, `users/${uid}`);
+      }
+    },
+    [appendAudit, currentUser, isSuperAdmin, notifyToast, users]
+  );
+
+  // --- Delivery Routes ---
+  const saveDeliveryRoute = useCallback(
+    async (route: DeliveryRoute) => {
+      if (!isSuperAdmin) return;
+      try {
+        await setDoc(doc(db, 'deliveryRoutes', route.id), stripUndefined({ ...route }));
+        await appendAudit('ROUTE_SAVED', 'DeliveryRoute', `${route.routeName} (${route.stops.length} stops)`, route.id);
+        notifyToast('success', `Delivery route "${route.routeName}" saved.`);
+      } catch (err) {
+        handleFirestoreError(err, OperationType.WRITE, `deliveryRoutes/${route.id}`);
+      }
+    },
+    [appendAudit, isSuperAdmin, notifyToast]
+  );
+
+  const updateRouteSettlement = useCallback(
+    async (
+      routeId: string,
+      settlement: {
+        actualDistanceKm: number;
+        routeExpenses: number;
+        actualCashCollected: number;
+        settlementNotes: string;
+        status: DeliveryRoute['status'];
+      }
+    ) => {
+      if (!isSuperAdmin) return;
+      const now = new Date().toISOString();
+      try {
+        await updateDoc(doc(db, 'deliveryRoutes', routeId), {
+          ...settlement,
+          settlementDate: now,
+          updatedAt: now,
+        });
+        await appendAudit(
+          'ROUTE_SETTLED',
+          'DeliveryRoute',
+          `Driver cash settled: ${settings.currencySymbol}${settlement.actualCashCollected}`,
+          routeId
+        );
+        notifyToast('success', 'Driver trip settlement recorded.');
+      } catch (err) {
+        handleFirestoreError(err, OperationType.UPDATE, `deliveryRoutes/${routeId}`);
+      }
+    },
+    [settings.currencySymbol, appendAudit, isSuperAdmin, notifyToast]
+  );
+
+  // --- Per-User Direct Chat & Notifications ---
+  const subscribeToConversation = useCallback((shopId: string) => {
+    setActiveConvSub(shopId);
+  }, []);
+
+  const sendChatMessage = useCallback(
+    async (params: {
+      shopId: string;
+      shopName: string;
+      text: string;
+      orderNumber?: string;
+      attachmentName?: string;
+      attachmentType?: 'image' | 'pdf';
+    }) => {
+      if (!currentUser) return;
+      const targetShopId = isSuperAdmin ? params.shopId : currentUser.uid;
+      const now = new Date().toISOString();
+      const msg: ChatMessage = stripUndefined({
+        id: makeId('msg'),
+        senderUid: currentUser.uid,
+        senderRole: (isSuperAdmin ? 'super_admin' : 'shop') as ChatMessage['senderRole'],
+        senderName: isSuperAdmin ? currentUser.fullName : currentUser.shopName || currentUser.fullName,
+        text: params.text.trim(),
+        orderNumber: params.orderNumber || '',
+        attachmentName: params.attachmentName || '',
+        attachmentType: params.attachmentType,
+        read: false,
+        createdAt: now,
+      });
+
+      const existingConv = conversations.find((c) => c.id === targetShopId);
+      const nextConv: Conversation = {
+        id: targetShopId,
+        shopId: targetShopId,
+        shopName: params.shopName || existingConv?.shopName || currentUser.shopName || 'Shop',
+        lastMessage: msg.text.slice(0, 180),
+        unreadByAdmin: isSuperAdmin ? 0 : (existingConv?.unreadByAdmin ?? 0) + 1,
+        unreadByShop: isSuperAdmin ? (existingConv?.unreadByShop ?? 0) + 1 : 0,
+        updatedAt: now,
+      };
+
+      const notif: AppNotification = {
+        id: makeId('notif'),
+        recipientUid: isSuperAdmin ? targetShopId : 'super_admin',
+        recipientRole: isSuperAdmin ? 'shop' : 'super_admin',
+        title: `New Message from ${msg.senderName}`,
+        body: msg.text.slice(0, 140),
+        category: 'chat',
+        referenceId: targetShopId,
+        read: false,
+        createdAt: now,
+      };
+
+      try {
+        const batch = writeBatch(db);
+        batch.set(doc(db, 'users', targetShopId, 'conversations', targetShopId), nextConv);
+        batch.set(doc(db, 'users', targetShopId, 'messages', msg.id), msg);
+        if (isSuperAdmin) {
+          batch.set(doc(db, 'users', targetShopId, 'notifications', notif.id), notif);
+        } else {
+          batch.set(doc(db, 'adminNotifications', notif.id), notif);
+        }
+        await batch.commit();
+      } catch (err) {
+        handleFirestoreError(err, OperationType.WRITE, `users/${targetShopId}/messages/${msg.id}`);
+      }
+    },
+    [conversations, currentUser, isSuperAdmin]
+  );
+
+  const conversationsRef = useRef(conversations);
+  conversationsRef.current = conversations;
+
+  const markConversationRead = useCallback(
+    async (shopId: string) => {
+      const conv = conversationsRef.current.find((c) => c.id === shopId);
+      if (!conv) return;
+      const alreadyRead = isSuperAdmin ? conv.unreadByAdmin === 0 : conv.unreadByShop === 0;
+      if (alreadyRead) return;
+      const updated = isSuperAdmin ? { ...conv, unreadByAdmin: 0 } : { ...conv, unreadByShop: 0 };
+      try {
+        await setDoc(doc(db, 'users', shopId, 'conversations', shopId), updated);
+      } catch (err) {
+        handleFirestoreError(err, OperationType.UPDATE, `users/${shopId}/conversations/${shopId}`);
+      }
+    },
+    [isSuperAdmin]
+  );
+
+  const markNotificationRead = useCallback(
+    async (notifId: string) => {
+      if (!currentUser) return;
+      const pathRef = isSuperAdmin
+        ? doc(db, 'adminNotifications', notifId)
+        : doc(db, 'users', currentUser.uid, 'notifications', notifId);
+      try {
+        await updateDoc(pathRef, { read: true });
+      } catch (err) {
+        handleFirestoreError(err, OperationType.UPDATE, pathRef.path);
+      }
+    },
+    [currentUser, isSuperAdmin]
+  );
+
+  const markAllNotificationsRead = useCallback(async () => {
+    if (!currentUser) return;
+    const unread = notifications.filter((n) => !n.read);
+    if (unread.length === 0) return;
+    try {
+      const batch = writeBatch(db);
+      unread.forEach((n) => {
+        const ref = isSuperAdmin
+          ? doc(db, 'adminNotifications', n.id)
+          : doc(db, 'users', currentUser.uid, 'notifications', n.id);
+        batch.update(ref, { read: true });
+      });
+      await batch.commit();
+    } catch (err) {
+      handleFirestoreError(err, OperationType.UPDATE, isSuperAdmin ? 'adminNotifications' : `users/${currentUser.uid}/notifications`);
+    }
+  }, [currentUser, isSuperAdmin, notifications]);
+
+  const deleteNotification = useCallback(
+    async (notifId: string) => {
+      if (!currentUser) return;
+      const pathRef = isSuperAdmin
+        ? doc(db, 'adminNotifications', notifId)
+        : doc(db, 'users', currentUser.uid, 'notifications', notifId);
+      try {
+        await deleteDoc(pathRef);
+      } catch (err) {
+        handleFirestoreError(err, OperationType.DELETE, pathRef.path);
+      }
+    },
+    [currentUser, isSuperAdmin]
+  );
+
+  const updateSiteSettings = useCallback(
+    async (updates: Partial<SiteSettings>) => {
+      if (!isSuperAdmin) return;
+      const next: SiteSettings = {
+        ...settings,
+        ...updates,
+        accentColor: normalizeHexColor(updates.accentColor ?? settings.accentColor),
+        updatedAt: new Date().toISOString(),
+      };
+      try {
+        await setDoc(doc(db, 'settings', 'site'), next);
+        setSettings(next);
+        await appendAudit('SETTINGS_UPDATED', 'Settings', `Updated website configuration (${next.brandName})`);
+        notifyToast('success', 'Website customization saved and applied.');
+      } catch (err) {
+        handleFirestoreError(err, OperationType.WRITE, 'settings/site');
+      }
+    },
+    [settings, appendAudit, isSuperAdmin, notifyToast]
+  );
+
+  const exportFullBackupJson = useCallback(() => {
+    const payload = {
+      exportedAt: new Date().toISOString(),
+      storageArchitecture: 'per-user-subcollections',
+      settings,
+      users,
+      categories,
+      products,
+      orders,
+      payments,
+      shopLedgers,
+      offlineSales,
+      expenses,
+      deliveryRoutes,
+      auditLogs,
+    };
+    return JSON.stringify(payload, null, 2);
+  }, [
+    settings,
+    auditLogs,
+    categories,
+    deliveryRoutes,
+    expenses,
+    offlineSales,
+    orders,
+    payments,
+    products,
+    shopLedgers,
+    users,
+  ]);
+
+  const value: AppContextValue = {
+    authReady,
+    isSignedIn,
+    pendingVerificationEmail,
+    currentUser,
+    isSuperAdmin,
+    theme,
+    toggleTheme,
+    settings,
+    users,
+    categories,
+    products,
+    orders,
+    stockMovements,
+    payments,
+    shopLedgers,
+    offlineSales,
+    expenses,
+    deliveryRoutes,
+    conversations,
+    messagesByConversation,
+    notifications,
+    auditLogs,
+    cart,
+    addToCart,
+    updateCartQty,
+    removeFromCart,
+    clearCart,
+    saveShoppingList,
+    deleteShoppingList,
+    signInWithGoogle,
+    signInWithEmail,
+    signUpWithEmail,
+    sendPasswordReset,
+    resendVerificationEmail,
+    refreshEmailVerification,
+    logout,
+    completeShopProfile,
+    placeOrder,
+    updatePendingOrder,
+    requestOrderAmendment,
+    adminUpdateOrderStatus,
+    recordCashPayment,
+    addManualLedgerAdjustment,
+    saveProduct,
+    deleteOrArchiveProduct,
+    adjustProductStock,
+    saveCategory,
+    deleteCategory,
+    createOfflineSale,
+    reverseOfflineSale,
+    createExpense,
+    reverseExpense,
+    adminUpdateShop,
+    saveDeliveryRoute,
+    updateRouteSettlement,
+    sendChatMessage,
+    markConversationRead,
+    markNotificationRead,
+    markAllNotificationsRead,
+    deleteNotification,
+    updateSiteSettings,
+    subscribeToConversation,
+    exportFullBackupJson,
+    notifyToast,
+  };
+
+  return (
+    <AppContext.Provider value={value}>
+      {children}
+      <ToastBar toasts={toasts} onDismiss={dismissToast} />
+    </AppContext.Provider>
+  );
+}
+
+export function useApp(): AppContextValue {
+  const ctx = useContext(AppContext);
+  if (!ctx) throw new Error('useApp must be used inside AppProvider.');
+  return ctx;
+}
