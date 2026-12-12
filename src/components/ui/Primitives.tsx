@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
-import { Package, X } from 'lucide-react';
+import { FolderKanban, Package, X } from 'lucide-react';
 import type { DateRangePreset } from '../../types';
 import { getUserInitials } from '../../utils/profileUtils';
 
@@ -238,31 +238,39 @@ export function ProductImage({
   src,
   alt,
   className = 'w-full h-44',
+  compact = false,
 }: {
   src?: string;
   alt: string;
   className?: string;
+  compact?: boolean;
 }) {
   const [failed, setFailed] = useState(false);
 
-  if (!src || failed) {
+  useEffect(() => {
+    setFailed(false);
+  }, [src]);
+
+  const cleanSrc = (src || '').trim();
+
+  if (!cleanSrc || failed) {
     return (
       <div
-        className={`${className} rounded-2xl bg-gradient-to-br from-[#F1F3F7] to-[#E5E8EF] dark:from-[#22252B] dark:to-[#191B20] flex flex-col items-center justify-center gap-1.5 text-[#858B95] p-3 text-center`}
+        className={`${className} ${compact ? 'rounded-xl p-1.5' : 'rounded-2xl p-3 gap-1.5'} bg-gradient-to-br from-[#F1F3F7] to-[#E5E8EF] dark:from-[#22252B] dark:to-[#191B20] flex flex-col items-center justify-center text-[#858B95] text-center overflow-hidden`}
       >
-        <Package className="w-6 h-6 opacity-60" />
-        <span className="text-[11px] font-medium line-clamp-2 max-w-[140px]">{alt}</span>
+        <Package className={compact ? 'w-4 h-4 opacity-65' : 'w-6 h-6 opacity-60'} />
+        {!compact && <span className="text-[11px] font-medium line-clamp-2 max-w-[140px]">{alt}</span>}
       </div>
     );
   }
 
   return (
     <img
-      src={src}
+      src={cleanSrc}
       alt={alt}
       referrerPolicy="no-referrer"
       onError={() => setFailed(true)}
-      className={`${className} rounded-2xl object-cover bg-[#F7F8FA] dark:bg-[#22252B]`}
+      className={`${className} ${compact ? 'rounded-xl' : 'rounded-2xl'} object-cover bg-[#F7F8FA] dark:bg-[#22252B]`}
     />
   );
 }
@@ -329,6 +337,54 @@ export function UserAvatar({
       className={`${sizeClass} ${radiusClass} ${toneClass} border font-semibold inline-flex items-center justify-center shrink-0 select-none ${className}`}
     >
       {initials}
+    </span>
+  );
+}
+
+export function CategoryIcon({
+  src,
+  name,
+  size = 'md',
+  className = '',
+}: {
+  src?: string;
+  name: string;
+  size?: 'xs' | 'sm' | 'md' | 'lg';
+  className?: string;
+}) {
+  const [failed, setFailed] = useState(false);
+
+  useEffect(() => {
+    setFailed(false);
+  }, [src]);
+
+  const cleanSrc = (src || '').trim();
+
+  const sizeMap = {
+    xs: { box: 'w-4 h-4 rounded-md', icon: 'w-3 h-3' },
+    sm: { box: 'w-8 h-8 rounded-xl', icon: 'w-4 h-4' },
+    md: { box: 'w-11 h-11 rounded-2xl', icon: 'w-5 h-5' },
+    lg: { box: 'w-14 h-14 rounded-2xl', icon: 'w-6 h-6' },
+  }[size];
+
+  if (cleanSrc && !failed) {
+    return (
+      <img
+        src={cleanSrc}
+        alt={`${name} icon`}
+        referrerPolicy="no-referrer"
+        onError={() => setFailed(true)}
+        className={`${sizeMap.box} object-cover shrink-0 border border-[#E9EBEF] dark:border-[#343841] bg-[#F7F8FA] dark:bg-[#22252B] ${className}`}
+      />
+    );
+  }
+
+  return (
+    <span
+      aria-hidden="true"
+      className={`${sizeMap.box} bg-[var(--accent-soft)] text-[var(--accent)] inline-flex items-center justify-center shrink-0 ${className}`}
+    >
+      <FolderKanban className={sizeMap.icon} />
     </span>
   );
 }

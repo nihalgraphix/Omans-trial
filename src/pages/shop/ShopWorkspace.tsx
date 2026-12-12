@@ -43,7 +43,7 @@ import {
 } from '../../utils/inventory';
 import { parseQuickOrderCsv } from '../../utils/intelligence';
 import { generateOrderInvoicePdf } from '../../utils/pdf';
-import { EmptyState, Modal, ProductImage, SectionHeader, StatCard, StatusText } from '../../components/ui/Primitives';
+import { CategoryIcon, EmptyState, Modal, ProductImage, SectionHeader, StatCard, StatusText } from '../../components/ui/Primitives';
 import { HeroSlider } from '../../components/shop/HeroSlider';
 
 const ORDER_PROGRESS_STEPS: { status: OrderStatus; label: string }[] = [
@@ -535,13 +535,14 @@ export function ShopCatalogView({
                 key={cat.id}
                 type="button"
                 onClick={() => setCategoryId(cat.id)}
-                className={`px-3.5 py-2 text-xs font-medium rounded-xl ${
+                className={`px-3.5 py-2 text-xs font-medium rounded-xl inline-flex items-center gap-1.5 ${
                   categoryId === cat.id
                     ? 'bg-[#17191C] text-white dark:bg-[#F5F5F5] dark:text-[#101114]'
                     : 'bg-white dark:bg-[#191B20] border border-[#E9EBEF] dark:border-[#30333A] text-[#858B95]'
                 }`}
               >
-                {cat.name}
+                {cat.imageUrl && <CategoryIcon src={cat.imageUrl} name={cat.name} size="xs" />}
+                <span>{cat.name}</span>
               </button>
             ))}
           <button
@@ -781,13 +782,18 @@ export function ShopCategoriesView({
   onSelectCategory: (categoryId: string) => void;
 }) {
   const { categories, products } = useApp();
+  const activeCategories = categories.filter((c) => c.active);
   return (
     <div className="space-y-6">
       <SectionHeader title="Wholesale Categories" description="Browse curated bulk lines by department." />
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
-        {categories
-          .filter((c) => c.active)
-          .map((cat) => {
+      {activeCategories.length === 0 ? (
+        <EmptyState
+          title="No categories published yet"
+          description="Wholesale product categories will appear here once added by the administrator."
+        />
+      ) : (
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+          {activeCategories.map((cat) => {
             const count = products.filter((p) => !p.archived && p.enabled && p.categoryId === cat.id).length;
             return (
               <button
@@ -796,9 +802,7 @@ export function ShopCategoriesView({
                 onClick={() => onSelectCategory(cat.id)}
                 className="card-shell p-6 text-left hover:border-[var(--accent)] transition-colors flex flex-col justify-between gap-4"
               >
-                <div className="w-10 h-10 rounded-2xl bg-[var(--accent-soft)] text-[var(--accent)] flex items-center justify-center">
-                  <FolderKanban className="w-5 h-5" />
-                </div>
+                <CategoryIcon src={cat.imageUrl} name={cat.name} size="lg" />
                 <div>
                   <h3 className="text-base font-semibold">{cat.name}</h3>
                   <p className="text-xs text-[#858B95] mt-1">{cat.description || 'Wholesale supply department'}</p>
@@ -810,7 +814,8 @@ export function ShopCategoriesView({
               </button>
             );
           })}
-      </div>
+        </div>
+      )}
     </div>
   );
 }

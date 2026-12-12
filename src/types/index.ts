@@ -104,6 +104,7 @@ export interface Category {
   name: string;
   slug: string;
   description?: string;
+  imageUrl?: string;
   active: boolean;
   createdAt: string;
   updatedAt: string;

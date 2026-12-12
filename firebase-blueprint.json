@@ -48,6 +48,7 @@
         "name": { "type": "string", "maxLength": 80 },
         "slug": { "type": "string", "maxLength": 80 },
         "description": { "type": "string", "maxLength": 300 },
+        "imageUrl": { "type": "string", "maxLength": 320000, "description": "Category icon image URL or compressed uploaded image data URL." },
         "active": { "type": "boolean" },
         "createdAt": { "type": "string", "maxLength": 64 },
         "updatedAt": { "type": "string", "maxLength": 64 }
@@ -72,6 +73,9 @@
         "enabled": { "type": "boolean" },
         "featured": { "type": "boolean" },
         "archived": { "type": "boolean" },
+        "description": { "type": "string", "maxLength": 1000 },
+        "promoLabel": { "type": "string", "maxLength": 80 },
+        "imageUrl": { "type": "string", "maxLength": 320000, "description": "Product image URL or compressed uploaded image data URL." },
         "createdAt": { "type": "string", "maxLength": 64 },
         "updatedAt": { "type": "string", "maxLength": 64 }
       },

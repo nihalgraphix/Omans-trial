@@ -90,11 +90,12 @@ service cloud.firestore {
 
     function isValidCategory(data) {
       return data.keys().hasAll(['id', 'name', 'slug', 'active', 'createdAt', 'updatedAt'])
-        && data.keys().hasOnly(['id', 'name', 'slug', 'description', 'active', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['id', 'name', 'slug', 'description', 'imageUrl', 'active', 'createdAt', 'updatedAt'])
         && isValidId(data.id)
         && isNonEmptyString(data.name, 80)
         && isNonEmptyString(data.slug, 80)
         && (!('description' in data) || isValidString(data.description, 300))
+        && (!('imageUrl' in data) || isValidString(data.imageUrl, 320000))
         && data.active is bool
         && isNonEmptyString(data.createdAt, 64)
         && isNonEmptyString(data.updatedAt, 64);
@@ -127,8 +128,9 @@ service cloud.firestore {
         && data.featured is bool
         && data.archived is bool
         && (!('description' in data) || isValidString(data.description, 1000))
-        && (!('imageUrl' in data) || isValidString(data.imageUrl, 500))
-        && (!('images' in data) || (data.images is list && data.images.size() <= 6))
+        && (!('promoLabel' in data) || isValidString(data.promoLabel, 80))
+        && (!('imageUrl' in data) || isValidString(data.imageUrl, 320000))
+        && (!('images' in data) || (data.images is list && data.images.size() <= 6 && (data.images.size() == 0 || isValidString(data.images[0], 320000))))
         && isNonEmptyString(data.createdAt, 64)
         && isNonEmptyString(data.updatedAt, 64);
     }

@@ -41,6 +41,7 @@ import {
   OperationType,
   testFirestoreConnection,
 } from '../firebase/config';
+import { validateProductImageUrl } from '../utils/productImage';
 import type {
   AppNotification,
   AuditLog,
@@ -218,7 +219,7 @@ export interface AppContextValue {
   }) => Promise<void>;
 
   // Catalog & Inventory
-  saveProduct: (product: Partial<Product> & { name: string; sku: string; categoryId: string }) => Promise<void>;
+  saveProduct: (product: Partial<Product> & { name: string; sku: string; categoryId: string }) => Promise<boolean>;
   deleteOrArchiveProduct: (productId: string, hardDelete?: boolean) => Promise<void>;
   adjustProductStock: (params: {
     productId: string;
@@ -226,7 +227,7 @@ export interface AppContextValue {
     quantity: number;
     note: string;
   }) => Promise<void>;
-  saveCategory: (category: { id?: string; name: string; description?: string; active?: boolean }) => Promise<void>;
+  saveCategory: (category: { id?: string; name: string; description?: string; imageUrl?: string; active?: boolean }) => Promise<boolean>;
   deleteCategory: (categoryId: string) => Promise<void>;
 
   // Offline & Expenses
@@ -1741,11 +1742,18 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
 
   // --- Shared Catalog: Products & Categories ---
   const saveProduct = useCallback(
-    async (input: Partial<Product> & { name: string; sku: string; categoryId: string }) => {
-      if (!isSuperAdmin) return;
+    async (input: Partial<Product> & { name: string; sku: string; categoryId: string }): Promise<boolean> => {
+      if (!isSuperAdmin) return false;
       const now = new Date().toISOString();
       const cat = categories.find((c) => c.id === input.categoryId);
       const existing = input.id ? products.find((p) => p.id === input.id) : undefined;
+      const rawImageUrl = input.imageUrl !== undefined ? input.imageUrl : (existing?.imageUrl ?? '');
+      const imgCheck = validateProductImageUrl(rawImageUrl);
+      if (!imgCheck.valid) {
+        notifyToast('error', imgCheck.error || 'Invalid product image.');
+        return false;
+      }
+
       const prod: Product = {
         id: existing?.id || makeId('prod'),
         name: input.name.trim(),
@@ -1768,8 +1776,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         enabled: input.enabled ?? existing?.enabled ?? true,
         featured: input.featured ?? existing?.featured ?? false,
         archived: input.archived ?? existing?.archived ?? false,
-        promoLabel: input.promoLabel ?? existing?.promoLabel ?? '',
-        imageUrl: input.imageUrl ?? existing?.imageUrl ?? '',
+        promoLabel: (input.promoLabel ?? existing?.promoLabel ?? '').slice(0, 80),
+        imageUrl: imgCheck.normalized,
         shopPrices: input.shopPrices ?? existing?.shopPrices ?? {},
         createdAt: existing?.createdAt || now,
         updatedAt: now,
@@ -1779,8 +1787,10 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         await setDoc(doc(db, 'products', prod.id), prod);
         await appendAudit(existing ? 'PRODUCT_UPDATED' : 'PRODUCT_CREATED', 'Product', `${prod.sku} — ${prod.name}`, prod.id);
         notifyToast('success', existing ? `Updated ${prod.name}.` : `Created ${prod.name}.`);
+        return true;
       } catch (err) {
         handleFirestoreError(err, OperationType.WRITE, `products/${prod.id}`);
+        return false;
       }
     },
     [appendAudit, categories, isSuperAdmin, notifyToast, products]
@@ -1874,27 +1884,38 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   );
 
   const saveCategory = useCallback(
-    async (input: { id?: string; name: string; description?: string; active?: boolean }) => {
-      if (!isSuperAdmin) return;
+    async (input: { id?: string; name: string; description?: string; imageUrl?: string; active?: boolean }): Promise<boolean> => {
+      if (!isSuperAdmin) return false;
       const now = new Date().toISOString();
       const existing = input.id ? categories.find((c) => c.id === input.id) : undefined;
+      const rawImageUrl = input.imageUrl !== undefined ? input.imageUrl : (existing?.imageUrl ?? '');
+      const imgCheck = validateProductImageUrl(rawImageUrl);
+      if (!imgCheck.valid) {
+        notifyToast('error', imgCheck.error || 'Invalid category icon image.');
+        return false;
+      }
+      const slugBase = input.name.trim().toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'category';
       const cat: Category = {
         id: existing?.id || makeId('cat'),
         name: input.name.trim(),
-        slug: input.name.trim().toLowerCase().replace(/[^a-z0-9]+/g, '-'),
-        description: input.description || '',
-        active: input.active ?? true,
+        slug: slugBase.slice(0, 80),
+        description: (input.description ?? existing?.description ?? '').trim().slice(0, 300),
+        imageUrl: imgCheck.normalized,
+        active: input.active ?? existing?.active ?? true,
         createdAt: existing?.createdAt || now,
         updatedAt: now,
       };
       try {
         await setDoc(doc(db, 'categories', cat.id), cat);
+        await appendAudit(existing ? 'CATEGORY_UPDATED' : 'CATEGORY_CREATED', 'Category', cat.name, cat.id);
         notifyToast('success', `Category "${cat.name}" saved.`);
+        return true;
       } catch (err) {
         handleFirestoreError(err, OperationType.WRITE, `categories/${cat.id}`);
+        return false;
       }
     },
-    [categories, isSuperAdmin, notifyToast]
+    [appendAudit, categories, isSuperAdmin, notifyToast]
   );
 
   const deleteCategory = useCallback(

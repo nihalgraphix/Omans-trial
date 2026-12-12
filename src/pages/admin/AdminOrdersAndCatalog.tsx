@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useMemo, useRef, useState } from 'react';
 import {
   Archive,
   ArrowRight,
@@ -9,9 +9,12 @@ import {
   Eye,
   FileText,
   History,
+  Image as ImageIcon,
   Kanban,
   LayoutGrid,
+  Link2,
   List,
+  Loader2,
   Package,
   Plus,
   Search,
@@ -19,14 +22,21 @@ import {
   Trash2,
   Truck,
   Upload,
+  X,
 } from 'lucide-react';
 import { useApp } from '../../contexts/AppContext';
-import type { Order, OrderStatus, Product, UnitType } from '../../types';
+import type { Category, Order, OrderStatus, Product, UnitType } from '../../types';
 import { exportRowsToCsv, formatCurrency } from '../../utils/accounting';
 import { ALLOWED_ADMIN_TRANSITIONS, computeInventoryValuation } from '../../utils/inventory';
 import { parseBulkProductsCsv } from '../../utils/intelligence';
 import { generateBatchOrdersPdf, generateInventoryReportPdf, generateOrderInvoicePdf } from '../../utils/pdf';
 import {
+  compressProductImageFile,
+  formatProductImageBadge,
+  validateProductImageUrl,
+} from '../../utils/productImage';
+import {
+  CategoryIcon,
   EmptyState,
   Modal,
   ProductImage,
@@ -818,6 +828,13 @@ export function AdminProductsView() {
   const [layoutMode, setLayoutMode] = useState<'grid' | 'table'>('grid');
   const [modalOpen, setModalOpen] = useState(false);
   const [editing, setEditing] = useState<Partial<Product> | null>(null);
+  const [imageMode, setImageMode] = useState<'upload' | 'url'>('upload');
+  const [imageUrlInput, setImageUrlInput] = useState('');
+  const [imageError, setImageError] = useState<string | null>(null);
+  const [uploadingImage, setUploadingImage] = useState(false);
+  const [dragActive, setDragActive] = useState(false);
+  const [savingProduct, setSavingProduct] = useState(false);
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
 
   // Bulk CSV Import Modal
   const [csvModalOpen, setCsvModalOpen] = useState(false);
@@ -853,10 +870,21 @@ export function AdminProductsView() {
     [csvRawText, categories]
   );
 
+  const openEditorForProduct = (prod: Partial<Product>) => {
+    const currentUrl = (prod.imageUrl || '').trim();
+    const isRemoteUrl = Boolean(currentUrl && !currentUrl.startsWith('data:'));
+    setEditing(prod);
+    setImageMode(isRemoteUrl ? 'url' : 'upload');
+    setImageUrlInput(isRemoteUrl ? currentUrl : '');
+    setImageError(null);
+    setDragActive(false);
+    setModalOpen(true);
+  };
+
   const openNew = () => {
-    setEditing({
+    openEditorForProduct({
       name: '',
-      sku: `VW-${Math.floor(1000 + Math.random() * 8999)}`,
+      sku: `OM-${Math.floor(1000 + Math.random() * 8999)}`,
       barcode: '',
       description: '',
       categoryId: categories[0]?.id || '',
@@ -871,20 +899,95 @@ export function AdminProductsView() {
       promoLabel: '',
       imageUrl: '',
     });
-    setModalOpen(true);
+  };
+
+  const processImageFile = async (file: File) => {
+    setImageError(null);
+    setUploadingImage(true);
+    try {
+      const compressedDataUrl = await compressProductImageFile(file);
+      setEditing((prev) => (prev ? { ...prev, imageUrl: compressedDataUrl } : prev));
+      setImageUrlInput('');
+      setImageMode('upload');
+      notifyToast('success', 'Product image uploaded and optimized. Click Save Product to persist.');
+    } catch (err) {
+      const message = err instanceof Error ? err.message : 'Failed to process image file.';
+      setImageError(message);
+      notifyToast('error', message);
+    } finally {
+      setUploadingImage(false);
+    }
+  };
+
+  const handleImageFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    await processImageFile(file);
+  };
+
+  const handleImageDrop = async (e: React.DragEvent<HTMLDivElement>) => {
+    e.preventDefault();
+    setDragActive(false);
+    const file = e.dataTransfer.files?.[0];
+    if (file) {
+      await processImageFile(file);
+    }
+  };
+
+  const handleImageUrlChange = (val: string) => {
+    setImageUrlInput(val);
+    setImageError(null);
+    const trimmed = val.trim();
+    if (!trimmed) {
+      setEditing((prev) => (prev ? { ...prev, imageUrl: '' } : prev));
+      return;
+    }
+    const check = validateProductImageUrl(trimmed);
+    if (check.valid) {
+      setEditing((prev) => (prev ? { ...prev, imageUrl: check.normalized } : prev));
+    } else {
+      setImageError(check.error || 'Please enter a valid https:// image URL.');
+    }
+  };
+
+  const handleClearImage = () => {
+    setEditing((prev) => (prev ? { ...prev, imageUrl: '' } : prev));
+    setImageUrlInput('');
+    setImageError(null);
   };
 
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!editing?.name?.trim() || !editing?.sku?.trim() || !editing?.categoryId) return;
-    await saveProduct({
-      ...editing,
-      name: editing.name,
-      sku: editing.sku,
-      categoryId: editing.categoryId,
-    });
-    setModalOpen(false);
-    setEditing(null);
+
+    const candidateImageUrl =
+      imageMode === 'url' && imageUrlInput.trim() ? imageUrlInput.trim() : editing.imageUrl || '';
+    const imgCheck = validateProductImageUrl(candidateImageUrl);
+    if (!imgCheck.valid) {
+      setImageError(imgCheck.error || 'Please fix the product image before saving.');
+      notifyToast('error', imgCheck.error || 'Invalid product image.');
+      return;
+    }
+
+    setSavingProduct(true);
+    try {
+      const saved = await saveProduct({
+        ...editing,
+        name: editing.name,
+        sku: editing.sku,
+        categoryId: editing.categoryId,
+        imageUrl: imgCheck.normalized,
+      });
+      if (saved) {
+        setModalOpen(false);
+        setEditing(null);
+        setImageUrlInput('');
+        setImageError(null);
+      }
+    } finally {
+      setSavingProduct(false);
+    }
   };
 
   const handleCsvExport = () => {
@@ -1003,11 +1106,12 @@ export function AdminProductsView() {
               key={c.id}
               type="button"
               onClick={() => setCatFilter(c.id)}
-              className={`px-3 py-1.5 text-xs font-medium rounded-lg ${
+              className={`px-3 py-1.5 text-xs font-medium rounded-lg inline-flex items-center gap-1.5 ${
                 catFilter === c.id ? 'bg-[#17191C] text-white dark:bg-white dark:text-[#101114]' : 'text-[#858B95]'
               }`}
             >
-              {c.name}
+              {c.imageUrl && <CategoryIcon src={c.imageUrl} name={c.name} size="xs" />}
+              <span>{c.name}</span>
             </button>
           ))}
         </div>
@@ -1086,9 +1190,14 @@ export function AdminProductsView() {
                   return (
                     <tr key={p.id} className="hover:bg-[#F7F8FA]/60 dark:hover:bg-[#22252B]/30">
                       <td className="py-3 px-4">
-                        <div className="font-medium">{p.name}</div>
-                        <div className="text-xs text-[#858B95] font-mono-num">
-                          {p.sku} · Per {p.unitType}
+                        <div className="flex items-center gap-3 min-w-0">
+                          <ProductImage src={p.imageUrl} alt={p.name} className="w-10 h-10 shrink-0" compact />
+                          <div className="min-w-0">
+                            <div className="font-medium truncate">{p.name}</div>
+                            <div className="text-xs text-[#858B95] font-mono-num">
+                              {p.sku} · Per {p.unitType}
+                            </div>
+                          </div>
                         </div>
                       </td>
                       <td className="py-3 px-4 text-xs text-[#858B95]">{p.categoryName}</td>
@@ -1106,10 +1215,7 @@ export function AdminProductsView() {
                         <div className="inline-flex items-center gap-1.5">
                           <button
                             type="button"
-                            onClick={() => {
-                              setEditing(p);
-                              setModalOpen(true);
-                            }}
+                            onClick={() => openEditorForProduct(p)}
                             aria-label={`Edit ${p.name}`}
                             className="p-1.5 rounded-lg border border-[#E9EBEF] dark:border-[#30333A] hover:border-[var(--accent)]"
                           >
@@ -1168,10 +1274,7 @@ export function AdminProductsView() {
                   <div className="flex items-center gap-1.5">
                     <button
                       type="button"
-                      onClick={() => {
-                        setEditing(p);
-                        setModalOpen(true);
-                      }}
+                      onClick={() => openEditorForProduct(p)}
                       aria-label={`Edit ${p.name}`}
                       className="p-2 rounded-xl border border-[#E9EBEF] dark:border-[#30333A] hover:border-[var(--accent)]"
                     >
@@ -1302,9 +1405,166 @@ export function AdminProductsView() {
         open={modalOpen}
         onClose={() => setModalOpen(false)}
         title={editing?.id ? 'Edit Product' : 'Add New Wholesale Product'}
+        subtitle="Upload a product photo or paste an image URL — saved directly with this catalog item."
+        maxWidth="max-w-2xl"
       >
         {editing && (
           <form onSubmit={handleSave} className="space-y-4">
+            {/* Product Image Studio: Upload or Paste URL */}
+            <div className="p-3.5 sm:p-4 rounded-2xl bg-[#F7F8FA] dark:bg-[#101114] border border-[#E9EBEF] dark:border-[#30333A] space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-2">
+                  <ImageIcon className="w-4 h-4 text-[var(--accent)]" />
+                  <span className="text-xs font-semibold">Product Image</span>
+                  <span className="text-[11px] font-medium text-[#858B95]">
+                    · {formatProductImageBadge(editing.imageUrl)}
+                  </span>
+                </div>
+                <div className="inline-flex p-0.5 rounded-xl bg-white dark:bg-[#191B20] border border-[#E9EBEF] dark:border-[#30333A]">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setImageMode('upload');
+                      setImageError(null);
+                    }}
+                    className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold inline-flex items-center gap-1 transition-colors ${
+                      imageMode === 'upload'
+                        ? 'bg-[#17191C] text-white dark:bg-white dark:text-[#101114]'
+                        : 'text-[#858B95] hover:text-[#17191C] dark:hover:text-white'
+                    }`}
+                  >
+                    <Upload className="w-3 h-3" />
+                    <span>Upload Image</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setImageMode('url');
+                      setImageError(null);
+                      if (editing.imageUrl && !editing.imageUrl.startsWith('data:')) {
+                        setImageUrlInput(editing.imageUrl);
+                      }
+                    }}
+                    className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold inline-flex items-center gap-1 transition-colors ${
+                      imageMode === 'url'
+                        ? 'bg-[#17191C] text-white dark:bg-white dark:text-[#101114]'
+                        : 'text-[#858B95] hover:text-[#17191C] dark:hover:text-white'
+                    }`}
+                  >
+                    <Link2 className="w-3 h-3" />
+                    <span>Paste Image URL</span>
+                  </button>
+                </div>
+              </div>
+
+              <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-3.5">
+                <div className="relative w-full sm:w-32 h-32 shrink-0">
+                  <ProductImage
+                    src={editing.imageUrl}
+                    alt={editing.name || 'Product preview'}
+                    className="w-full h-32 border border-[#E9EBEF] dark:border-[#30333A]"
+                  />
+                  {editing.imageUrl && (
+                    <button
+                      type="button"
+                      onClick={handleClearImage}
+                      aria-label="Remove product image"
+                      title="Remove image"
+                      className="absolute top-2 right-2 w-7 h-7 rounded-lg bg-black/65 text-white hover:bg-red-600 flex items-center justify-center transition-colors"
+                    >
+                      <X className="w-3.5 h-3.5" />
+                    </button>
+                  )}
+                </div>
+
+                <div className="flex-1 min-w-0 space-y-2">
+                  {imageMode === 'upload' ? (
+                    <div
+                      onDragOver={(e) => {
+                        e.preventDefault();
+                        setDragActive(true);
+                      }}
+                      onDragLeave={() => setDragActive(false)}
+                      onDrop={(e) => void handleImageDrop(e)}
+                      onClick={() => fileInputRef.current?.click()}
+                      role="button"
+                      tabIndex={0}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter' || e.key === ' ') {
+                          e.preventDefault();
+                          fileInputRef.current?.click();
+                        }
+                      }}
+                      className={`rounded-xl border border-dashed p-4 text-center cursor-pointer transition-colors ${
+                        dragActive
+                          ? 'border-[var(--accent)] bg-[var(--accent-soft)]'
+                          : 'border-[#D5D9E0] dark:border-[#3A3E47] bg-white dark:bg-[#191B20] hover:border-[var(--accent)]'
+                      }`}
+                    >
+                      <input
+                        ref={fileInputRef}
+                        type="file"
+                        accept="image/jpeg,image/png,image/webp,image/gif"
+                        onChange={(e) => void handleImageFileChange(e)}
+                        aria-label="Upload product image file"
+                        className="hidden"
+                      />
+                      {uploadingImage ? (
+                        <div className="flex flex-col items-center gap-1.5 py-2 text-xs text-[var(--accent)] font-medium">
+                          <Loader2 className="w-5 h-5 animate-spin" />
+                          <span>Optimizing product image...</span>
+                        </div>
+                      ) : (
+                        <div className="flex flex-col items-center gap-1.5 py-1">
+                          <div className="w-9 h-9 rounded-xl bg-[#F7F8FA] dark:bg-[#22252B] text-[#858B95] flex items-center justify-center">
+                            <Upload className="w-4 h-4" />
+                          </div>
+                          <div className="text-xs font-semibold text-[#17191C] dark:text-[#F5F5F5]">
+                            Click to upload or drag &amp; drop product photo
+                          </div>
+                          <div className="text-[11px] text-[#858B95]">
+                            JPG, PNG, WebP, or GIF · Auto-compressed for fast catalog loading
+                          </div>
+                        </div>
+                      )}
+                    </div>
+                  ) : (
+                    <div className="space-y-2">
+                      <label className="block text-[11px] font-medium text-[#858B95]" htmlFor="prod-image-url">
+                        Direct Image URL (https://...)
+                      </label>
+                      <div className="flex items-center gap-2">
+                        <input
+                          id="prod-image-url"
+                          type="url"
+                          value={imageUrlInput}
+                          onChange={(e) => handleImageUrlChange(e.target.value)}
+                          placeholder="https://example.com/images/product-pack.jpg"
+                          className="flex-1 min-w-0 px-3 py-2 text-xs rounded-xl border border-[#E9EBEF] dark:border-[#30333A] bg-white dark:bg-[#191B20]"
+                        />
+                        {imageUrlInput && (
+                          <button
+                            type="button"
+                            onClick={handleClearImage}
+                            className="px-2.5 py-2 text-xs font-medium rounded-xl border border-[#E9EBEF] dark:border-[#30333A] text-[#858B95] hover:text-red-600"
+                          >
+                            Clear
+                          </button>
+                        )}
+                      </div>
+                      <p className="text-[11px] text-[#858B95]">
+                        Paste any public image link. Live preview updates immediately and saves with this product.
+                      </p>
+                    </div>
+                  )}
+
+                  {imageError && (
+                    <p className="text-[11px] font-medium text-red-600 dark:text-red-400">{imageError}</p>
+                  )}
+                </div>
+              </div>
+            </div>
+
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <div className="sm:col-span-2">
                 <label className="block text-xs font-medium mb-1" htmlFor="prod-name">Product Name *</label>
@@ -1371,7 +1631,14 @@ export function AdminProductsView() {
             </div>
             <div className="flex justify-end gap-2 pt-2">
               <button type="button" onClick={() => setModalOpen(false)} className="px-4 py-2 rounded-xl text-xs font-medium border border-[#E9EBEF] dark:border-[#30333A]">Cancel</button>
-              <button type="submit" className="px-5 py-2 rounded-xl text-xs font-semibold text-white bg-[var(--accent)]">Save Product</button>
+              <button
+                type="submit"
+                disabled={uploadingImage || savingProduct}
+                className="px-5 py-2 rounded-xl text-xs font-semibold text-white bg-[var(--accent)] disabled:opacity-50 inline-flex items-center gap-1.5"
+              >
+                {savingProduct && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+                <span>{savingProduct ? 'Saving...' : 'Save Product'}</span>
+              </button>
             </div>
           </form>
         )}
@@ -1381,49 +1648,483 @@ export function AdminProductsView() {
 }
 
 export function AdminCategoriesView() {
-  const { categories, products, saveCategory, deleteCategory } = useApp();
+  const { categories, products, saveCategory, deleteCategory, notifyToast } = useApp();
   const [name, setName] = useState('');
   const [description, setDescription] = useState('');
 
-  const handleAdd = async (e: React.FormEvent) => {
+  // Add / Edit Category & Icon Studio Modal
+  const [modalOpen, setModalOpen] = useState(false);
+  const [editingCat, setEditingCat] = useState<Partial<Category> | null>(null);
+  const [iconMode, setIconMode] = useState<'upload' | 'url'>('upload');
+  const [iconUrlInput, setIconUrlInput] = useState('');
+  const [iconError, setIconError] = useState<string | null>(null);
+  const [uploadingIcon, setUploadingIcon] = useState(false);
+  const [dragActive, setDragActive] = useState(false);
+  const [savingCat, setSavingCat] = useState(false);
+  const iconFileRef = useRef<HTMLInputElement | null>(null);
+
+  const openCategoryModal = (cat?: Category) => {
+    const currentUrl = (cat?.imageUrl || '').trim();
+    const isRemote = Boolean(currentUrl && !currentUrl.startsWith('data:'));
+    setEditingCat(
+      cat
+        ? { ...cat }
+        : {
+            name: '',
+            description: '',
+            imageUrl: '',
+            active: true,
+          }
+    );
+    setIconMode(isRemote ? 'url' : 'upload');
+    setIconUrlInput(isRemote ? currentUrl : '');
+    setIconError(null);
+    setDragActive(false);
+    setModalOpen(true);
+  };
+
+  const processCategoryIconFile = async (file: File) => {
+    setIconError(null);
+    setUploadingIcon(true);
+    try {
+      const compressed = await compressProductImageFile(file, 256, 0.86);
+      setEditingCat((prev) => (prev ? { ...prev, imageUrl: compressed } : prev));
+      setIconUrlInput('');
+      setIconMode('upload');
+      notifyToast('success', 'Category icon uploaded. Click Save Category to apply.');
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Failed to process icon image.';
+      setIconError(msg);
+      notifyToast('error', msg);
+    } finally {
+      setUploadingIcon(false);
+    }
+  };
+
+  const handleIconFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    await processCategoryIconFile(file);
+  };
+
+  const handleIconDrop = async (e: React.DragEvent<HTMLDivElement>) => {
+    e.preventDefault();
+    setDragActive(false);
+    const file = e.dataTransfer.files?.[0];
+    if (file) {
+      await processCategoryIconFile(file);
+    }
+  };
+
+  const handleIconUrlChange = (val: string) => {
+    setIconUrlInput(val);
+    setIconError(null);
+    const trimmed = val.trim();
+    if (!trimmed) {
+      setEditingCat((prev) => (prev ? { ...prev, imageUrl: '' } : prev));
+      return;
+    }
+    const check = validateProductImageUrl(trimmed);
+    if (check.valid) {
+      setEditingCat((prev) => (prev ? { ...prev, imageUrl: check.normalized } : prev));
+    } else {
+      setIconError(check.error || 'Please enter a valid https:// image URL.');
+    }
+  };
+
+  const handleClearIcon = () => {
+    setEditingCat((prev) => (prev ? { ...prev, imageUrl: '' } : prev));
+    setIconUrlInput('');
+    setIconError(null);
+  };
+
+  const handleQuickAdd = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!name.trim()) return;
-    await saveCategory({ name, description });
-    setName('');
-    setDescription('');
+    const saved = await saveCategory({ name, description });
+    if (saved) {
+      setName('');
+      setDescription('');
+    }
+  };
+
+  const handleModalSave = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!editingCat?.name?.trim()) return;
+    const candidateUrl =
+      iconMode === 'url' && iconUrlInput.trim() ? iconUrlInput.trim() : editingCat.imageUrl || '';
+    const check = validateProductImageUrl(candidateUrl);
+    if (!check.valid) {
+      setIconError(check.error || 'Please fix the category icon image before saving.');
+      notifyToast('error', check.error || 'Invalid category icon image.');
+      return;
+    }
+    setSavingCat(true);
+    try {
+      const saved = await saveCategory({
+        id: editingCat.id,
+        name: editingCat.name,
+        description: editingCat.description || '',
+        imageUrl: check.normalized,
+        active: editingCat.active ?? true,
+      });
+      if (saved) {
+        setModalOpen(false);
+        setEditingCat(null);
+        setIconUrlInput('');
+        setIconError(null);
+      }
+    } finally {
+      setSavingCat(false);
+    }
   };
 
   return (
     <div className="space-y-6">
-      <SectionHeader title="Categories" description="Organize wholesale catalog departments for shop browsing and sales reporting." />
-      <form onSubmit={handleAdd} className="card-shell p-5 flex flex-col sm:flex-row gap-3">
-        <input required value={name} onChange={(e) => setName(e.target.value)} placeholder="New category name" aria-label="New category name" className="flex-1 px-3.5 py-2 text-sm rounded-xl border border-[#E9EBEF] dark:border-[#30333A] bg-white dark:bg-[#191B20]" />
-        <input value={description} onChange={(e) => setDescription(e.target.value)} placeholder="Short description (optional)" aria-label="Category description" className="flex-1 px-3.5 py-2 text-sm rounded-xl border border-[#E9EBEF] dark:border-[#30333A] bg-white dark:bg-[#191B20]" />
-        <button type="submit" className="px-5 py-2 rounded-xl text-xs font-semibold text-white bg-[var(--accent)] whitespace-nowrap">Add Category</button>
+      <SectionHeader
+        title="Categories"
+        description="Organize wholesale catalog departments and customize each category's icon image for the storefront."
+        actions={
+          <button
+            type="button"
+            onClick={() => openCategoryModal()}
+            className="px-4 py-2 rounded-xl text-xs font-semibold text-white bg-[var(--accent)] inline-flex items-center gap-1.5 whitespace-nowrap shrink-0"
+          >
+            <Plus className="w-3.5 h-3.5" />
+            <span>Add Category with Icon</span>
+          </button>
+        }
+      />
+
+      <form onSubmit={handleQuickAdd} className="card-shell p-4 sm:p-5 flex flex-col sm:flex-row gap-3">
+        <input
+          required
+          value={name}
+          onChange={(e) => setName(e.target.value)}
+          placeholder="Quick-add category name"
+          aria-label="New category name"
+          className="flex-1 px-3.5 py-2 text-sm rounded-xl border border-[#E9EBEF] dark:border-[#30333A] bg-white dark:bg-[#191B20]"
+        />
+        <input
+          value={description}
+          onChange={(e) => setDescription(e.target.value)}
+          placeholder="Short description (optional)"
+          aria-label="Category description"
+          className="flex-1 px-3.5 py-2 text-sm rounded-xl border border-[#E9EBEF] dark:border-[#30333A] bg-white dark:bg-[#191B20]"
+        />
+        <button
+          type="submit"
+          className="px-5 py-2 rounded-xl text-xs font-semibold text-white bg-[var(--accent)] whitespace-nowrap"
+        >
+          Add Category
+        </button>
       </form>
 
-      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-        {categories.map((cat) => {
-          const count = products.filter((p) => !p.archived && p.categoryId === cat.id).length;
-          return (
-            <div key={cat.id} className="card-shell p-5 flex items-start justify-between gap-3">
-              <div>
-                <h3 className="text-sm font-semibold">{cat.name}</h3>
-                <p className="text-xs text-[#858B95] mt-1">{cat.description || 'Wholesale product group'}</p>
-                <p className="text-xs font-mono-num text-[var(--accent)] mt-2">{count} active SKUs</p>
+      {categories.length === 0 ? (
+        <EmptyState
+          title="No categories yet"
+          description="Create your first wholesale food category and upload a custom icon image to organize the catalog."
+          action={
+            <button
+              type="button"
+              onClick={() => openCategoryModal()}
+              className="px-4 py-2 rounded-xl text-xs font-semibold text-white bg-[var(--accent)] inline-flex items-center gap-1.5"
+            >
+              <Plus className="w-3.5 h-3.5" />
+              <span>Create Category</span>
+            </button>
+          }
+        />
+      ) : (
+        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+          {categories.map((cat) => {
+            const count = products.filter((p) => !p.archived && p.categoryId === cat.id).length;
+            return (
+              <div key={cat.id} className="card-shell p-5 flex items-start justify-between gap-3">
+                <div className="flex items-start gap-3.5 min-w-0">
+                  <button
+                    type="button"
+                    onClick={() => openCategoryModal(cat)}
+                    title={`Change icon image for ${cat.name}`}
+                    aria-label={`Change icon image for ${cat.name}`}
+                    className="group relative shrink-0 rounded-2xl focus:outline-none focus:ring-2 focus:ring-[var(--accent)]"
+                  >
+                    <CategoryIcon src={cat.imageUrl} name={cat.name} size="md" />
+                    <span className="absolute inset-0 rounded-2xl bg-black/50 text-white opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center">
+                      <ImageIcon className="w-4 h-4" />
+                    </span>
+                  </button>
+                  <div className="min-w-0">
+                    <div className="flex items-center gap-2">
+                      <h3 className="text-sm font-semibold truncate">{cat.name}</h3>
+                      {!cat.active && (
+                        <span className="text-[10px] font-semibold uppercase tracking-wide text-amber-600 dark:text-amber-400">
+                          Hidden
+                        </span>
+                      )}
+                    </div>
+                    <p className="text-xs text-[#858B95] mt-1 line-clamp-2">
+                      {cat.description || 'Wholesale product group'}
+                    </p>
+                    <div className="flex items-center gap-2 mt-2 text-xs">
+                      <span className="font-mono-num text-[var(--accent)]">{count} active SKUs</span>
+                      <span className="text-[#858B95]">·</span>
+                      <button
+                        type="button"
+                        onClick={() => openCategoryModal(cat)}
+                        className="text-[#858B95] hover:text-[var(--accent)] font-medium transition-colors"
+                      >
+                        {cat.imageUrl ? 'Change icon' : 'Add icon image'}
+                      </button>
+                    </div>
+                  </div>
+                </div>
+                <div className="flex items-center gap-1 shrink-0">
+                  <button
+                    type="button"
+                    onClick={() => openCategoryModal(cat)}
+                    aria-label={`Edit category ${cat.name}`}
+                    title="Edit Category & Icon"
+                    className="p-2 rounded-xl text-[#858B95] hover:text-[var(--accent)] hover:bg-[#F7F8FA] dark:hover:bg-[#22252B] transition-colors"
+                  >
+                    <Edit3 className="w-4 h-4" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => void deleteCategory(cat.id)}
+                    aria-label={`Delete category ${cat.name}`}
+                    title="Delete Category"
+                    className="p-2 rounded-xl text-[#858B95] hover:text-red-600 hover:bg-red-50 dark:hover:bg-red-500/10 transition-colors"
+                  >
+                    <Trash2 className="w-4 h-4" />
+                  </button>
+                </div>
               </div>
+            );
+          })}
+        </div>
+      )}
+
+      {/* Add / Edit Category & Icon Studio Modal */}
+      <Modal
+        open={modalOpen}
+        onClose={() => setModalOpen(false)}
+        title={editingCat?.id ? 'Edit Category & Icon' : 'Create Category'}
+        subtitle="Upload a custom icon image or paste an image URL — shown to shops across Categories and Catalog filters."
+        maxWidth="max-w-xl"
+      >
+        {editingCat && (
+          <form onSubmit={handleModalSave} className="space-y-4">
+            {/* Category Icon Image Studio */}
+            <div className="p-3.5 sm:p-4 rounded-2xl bg-[#F7F8FA] dark:bg-[#101114] border border-[#E9EBEF] dark:border-[#30333A] space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-2">
+                  <ImageIcon className="w-4 h-4 text-[var(--accent)]" />
+                  <span className="text-xs font-semibold">Category Icon Image</span>
+                  <span className="text-[11px] font-medium text-[#858B95]">
+                    · {editingCat.imageUrl ? formatProductImageBadge(editingCat.imageUrl) : 'Default icon'}
+                  </span>
+                </div>
+                <div className="inline-flex p-0.5 rounded-xl bg-white dark:bg-[#191B20] border border-[#E9EBEF] dark:border-[#30333A]">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setIconMode('upload');
+                      setIconError(null);
+                    }}
+                    className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold inline-flex items-center gap-1 transition-colors ${
+                      iconMode === 'upload'
+                        ? 'bg-[#17191C] text-white dark:bg-white dark:text-[#101114]'
+                        : 'text-[#858B95] hover:text-[#17191C] dark:hover:text-white'
+                    }`}
+                  >
+                    <Upload className="w-3 h-3" />
+                    <span>Upload Image</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setIconMode('url');
+                      setIconError(null);
+                      if (editingCat.imageUrl && !editingCat.imageUrl.startsWith('data:')) {
+                        setIconUrlInput(editingCat.imageUrl);
+                      }
+                    }}
+                    className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold inline-flex items-center gap-1 transition-colors ${
+                      iconMode === 'url'
+                        ? 'bg-[#17191C] text-white dark:bg-white dark:text-[#101114]'
+                        : 'text-[#858B95] hover:text-[#17191C] dark:hover:text-white'
+                    }`}
+                  >
+                    <Link2 className="w-3 h-3" />
+                    <span>Paste Image URL</span>
+                  </button>
+                </div>
+              </div>
+
+              <div className="flex flex-col sm:flex-row items-center gap-4">
+                <div className="relative shrink-0">
+                  <CategoryIcon
+                    src={editingCat.imageUrl}
+                    name={editingCat.name || 'Category'}
+                    size="lg"
+                    className="w-20 h-20"
+                  />
+                  {editingCat.imageUrl && (
+                    <button
+                      type="button"
+                      onClick={handleClearIcon}
+                      aria-label="Reset to default category icon"
+                      title="Reset to default icon"
+                      className="absolute -top-1.5 -right-1.5 w-6 h-6 rounded-full bg-black/75 text-white hover:bg-red-600 flex items-center justify-center transition-colors"
+                    >
+                      <X className="w-3.5 h-3.5" />
+                    </button>
+                  )}
+                </div>
+
+                <div className="flex-1 w-full min-w-0 space-y-2">
+                  {iconMode === 'upload' ? (
+                    <div
+                      onDragOver={(e) => {
+                        e.preventDefault();
+                        setDragActive(true);
+                      }}
+                      onDragLeave={() => setDragActive(false)}
+                      onDrop={(e) => void handleIconDrop(e)}
+                      onClick={() => iconFileRef.current?.click()}
+                      role="button"
+                      tabIndex={0}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter' || e.key === ' ') {
+                          e.preventDefault();
+                          iconFileRef.current?.click();
+                        }
+                      }}
+                      className={`rounded-xl border border-dashed p-3.5 text-center cursor-pointer transition-colors ${
+                        dragActive
+                          ? 'border-[var(--accent)] bg-[var(--accent-soft)]'
+                          : 'border-[#D5D9E0] dark:border-[#3A3E47] bg-white dark:bg-[#191B20] hover:border-[var(--accent)]'
+                      }`}
+                    >
+                      <input
+                        ref={iconFileRef}
+                        type="file"
+                        accept="image/jpeg,image/png,image/webp,image/gif"
+                        onChange={(e) => void handleIconFileChange(e)}
+                        aria-label="Upload category icon image"
+                        className="hidden"
+                      />
+                      {uploadingIcon ? (
+                        <div className="flex flex-col items-center gap-1.5 py-1 text-xs text-[var(--accent)] font-medium">
+                          <Loader2 className="w-4 h-4 animate-spin" />
+                          <span>Optimizing icon image...</span>
+                        </div>
+                      ) : (
+                        <div className="space-y-1">
+                          <div className="text-xs font-semibold text-[#17191C] dark:text-[#F5F5F5]">
+                            Click to upload or drag &amp; drop icon image
+                          </div>
+                          <div className="text-[11px] text-[#858B95]">
+                            JPG, PNG, WebP, or GIF · Auto-sized for crisp category badges
+                          </div>
+                        </div>
+                      )}
+                    </div>
+                  ) : (
+                    <div className="space-y-1.5">
+                      <label className="block text-[11px] font-medium text-[#858B95]" htmlFor="cat-icon-url">
+                        Icon Image URL (https://...)
+                      </label>
+                      <div className="flex items-center gap-2">
+                        <input
+                          id="cat-icon-url"
+                          type="url"
+                          value={iconUrlInput}
+                          onChange={(e) => handleIconUrlChange(e.target.value)}
+                          placeholder="https://example.com/icons/spices.png"
+                          className="flex-1 min-w-0 px-3 py-2 text-xs rounded-xl border border-[#E9EBEF] dark:border-[#30333A] bg-white dark:bg-[#191B20]"
+                        />
+                        {iconUrlInput && (
+                          <button
+                            type="button"
+                            onClick={handleClearIcon}
+                            className="px-2.5 py-2 text-xs font-medium rounded-xl border border-[#E9EBEF] dark:border-[#30333A] text-[#858B95] hover:text-red-600"
+                          >
+                            Reset
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  )}
+
+                  {iconError && (
+                    <p className="text-[11px] font-medium text-red-600 dark:text-red-400">{iconError}</p>
+                  )}
+                </div>
+              </div>
+            </div>
+
+            <div className="space-y-3">
+              <div>
+                <label className="block text-xs font-medium mb-1" htmlFor="cat-name-modal">
+                  Category Name *
+                </label>
+                <input
+                  id="cat-name-modal"
+                  required
+                  maxLength={80}
+                  value={editingCat.name || ''}
+                  onChange={(e) => setEditingCat({ ...editingCat, name: e.target.value })}
+                  placeholder="e.g. Edible Oils & Ghee"
+                  className="w-full px-3.5 py-2 text-sm rounded-xl border border-[#E9EBEF] dark:border-[#30333A] bg-white dark:bg-[#191B20]"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-medium mb-1" htmlFor="cat-desc-modal">
+                  Description
+                </label>
+                <textarea
+                  id="cat-desc-modal"
+                  rows={2}
+                  maxLength={300}
+                  value={editingCat.description || ''}
+                  onChange={(e) => setEditingCat({ ...editingCat, description: e.target.value })}
+                  placeholder="Short description shown on the shop categories directory..."
+                  className="w-full px-3.5 py-2 text-sm rounded-xl border border-[#E9EBEF] dark:border-[#30333A] bg-white dark:bg-[#191B20]"
+                />
+              </div>
+              <label className="inline-flex items-center gap-2 text-xs cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={editingCat.active ?? true}
+                  onChange={(e) => setEditingCat({ ...editingCat, active: e.target.checked })}
+                />
+                <span>Visible on Food Products storefront</span>
+              </label>
+            </div>
+
+            <div className="flex justify-end gap-2 pt-2">
               <button
                 type="button"
-                onClick={() => void deleteCategory(cat.id)}
-                aria-label={`Delete category ${cat.name}`}
-                className="p-2 rounded-xl text-[#858B95] hover:text-red-600"
+                onClick={() => setModalOpen(false)}
+                className="px-4 py-2 rounded-xl text-xs font-medium border border-[#E9EBEF] dark:border-[#30333A]"
               >
-                <Trash2 className="w-4 h-4" />
+                Cancel
+              </button>
+              <button
+                type="submit"
+                disabled={uploadingIcon || savingCat}
+                className="px-5 py-2 rounded-xl text-xs font-semibold text-white bg-[var(--accent)] disabled:opacity-50 inline-flex items-center gap-1.5"
+              >
+                {savingCat && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+                <span>{savingCat ? 'Saving...' : 'Save Category'}</span>
               </button>
             </div>
-          );
-        })}
-      </div>
+          </form>
+        )}
+      </Modal>
     </div>
   );
 }
