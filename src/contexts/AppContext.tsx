@@ -91,6 +91,13 @@ import {
   writeAutoBackupState,
 } from '../utils/backup';
 import {
+  collectLocalStorageKeysToClear,
+  DEFAULT_SYSTEM_RESET_OPTIONS,
+  shouldDeleteUserOnReset,
+  type SystemResetOptions,
+  type SystemResetResult,
+} from '../utils/systemReset';
+import {
   applyOrderPayment,
   buildPaymentRecordItems,
   getOrderPaymentCollectionState,
@@ -397,6 +404,11 @@ export interface AppContextValue {
       onProgress?: (progress: { completed: number; total: number; stage: string }) => void;
     }
   ) => Promise<{ ok: boolean; restoredCount: number; deletedCount: number; error?: string }>;
+  resetAndDeleteAllData: (
+    options?: Partial<SystemResetOptions> & {
+      onProgress?: (progress: { completed: number; total: number; stage: string }) => void;
+    }
+  ) => Promise<SystemResetResult>;
   notifyToast: (type: 'success' | 'error' | 'info', message: string) => void;
 }
 
@@ -3326,6 +3338,222 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     ]
   );
 
+  const resetAndDeleteAllData = useCallback(
+    async (
+      options?: Partial<SystemResetOptions> & {
+        onProgress?: (progress: { completed: number; total: number; stage: string }) => void;
+      }
+    ): Promise<SystemResetResult> => {
+      if (!isSuperAdmin || !currentUser) {
+        return {
+          ok: false,
+          deletedCount: 0,
+          settingsReset: false,
+          error: 'Only the Executive Admin can reset and delete platform data.',
+        };
+      }
+
+      const opts: SystemResetOptions = {
+        ...DEFAULT_SYSTEM_RESET_OPTIONS,
+        ...options,
+      };
+
+      type ResetOp =
+        | { type: 'delete'; ref: ReturnType<typeof doc>; stage: string }
+        | { type: 'set'; ref: ReturnType<typeof doc>; data: Record<string, unknown>; stage: string };
+
+      let backupFilename: string | undefined;
+
+      try {
+        // Optional safety step: export a full JSON backup before deleting anything
+        if (opts.downloadBackupFirst) {
+          options?.onProgress?.({ completed: 0, total: 1, stage: 'Downloading safety JSON backup...' });
+          const backupRes = await downloadFullBackupJson('manual');
+          if (backupRes?.filename) {
+            backupFilename = backupRes.filename;
+          }
+        }
+
+        options?.onProgress?.({ completed: 0, total: 1, stage: 'Scanning live database collections...' });
+
+        const ops: ResetOp[] = [];
+
+        // 1. Scan all users & their isolated subcollections (orders, payments, ledgers, notifications, conversations, messages, cart)
+        const usersSnap = await getDocs(collection(db, 'users'));
+        const userSubcollections: Array<{ name: string; stage: string }> = [
+          { name: 'orders', stage: 'Deleting shop orders' },
+          { name: 'payments', stage: 'Deleting cash payment receipts' },
+          { name: 'ledgers', stage: 'Deleting shop account ledgers' },
+          { name: 'notifications', stage: 'Deleting shop notifications' },
+          { name: 'messages', stage: 'Deleting chat messages' },
+          { name: 'conversations', stage: 'Deleting conversation threads' },
+          { name: 'cart', stage: 'Clearing saved shopping carts' },
+        ];
+
+        for (const userDoc of usersSnap.docs) {
+          const uid = userDoc.id;
+          const subSnaps = await Promise.all(
+            userSubcollections.map((sub) =>
+              getDocs(collection(db, 'users', uid, sub.name)).then((snap) => ({
+                snap,
+                stage: sub.stage,
+              }))
+            )
+          );
+          for (const { snap, stage } of subSnaps) {
+            snap.docs.forEach((d) => {
+              ops.push({ type: 'delete', ref: d.ref, stage });
+            });
+          }
+        }
+
+        // 2. Scan all top-level operational collections
+        const topLevelCollections: Array<{ name: string; stage: string }> = [
+          { name: 'adminOrders', stage: 'Deleting central order queue' },
+          { name: 'adminNotifications', stage: 'Deleting executive notifications' },
+          { name: 'categories', stage: 'Deleting product categories' },
+          { name: 'products', stage: 'Deleting product catalog' },
+          { name: 'stockMovements', stage: 'Deleting inventory stock logs' },
+          { name: 'offlineSales', stage: 'Deleting offline wholesale sales' },
+          { name: 'expenses', stage: 'Deleting expense records' },
+          { name: 'deliveryRoutes', stage: 'Deleting delivery routes' },
+          { name: 'auditLogs', stage: 'Clearing activity & audit logs' },
+        ];
+
+        const topSnaps = await Promise.all(
+          topLevelCollections.map((colDef) =>
+            getDocs(collection(db, colDef.name)).then((snap) => ({
+              snap,
+              stage: colDef.stage,
+            }))
+          )
+        );
+        for (const { snap, stage } of topSnaps) {
+          snap.docs.forEach((d) => {
+            ops.push({ type: 'delete', ref: d.ref, stage });
+          });
+        }
+
+        // 3. Delete registered shop accounts (strictly preserving Executive Admin / super_admin accounts)
+        if (opts.deleteShopAccounts) {
+          for (const userDoc of usersSnap.docs) {
+            const data = userDoc.data() as Partial<UserProfile>;
+            if (
+              shouldDeleteUserOnReset(
+                { uid: userDoc.id, role: data.role, email: data.email },
+                currentUser.uid,
+                SUPER_ADMIN_EMAIL
+              )
+            ) {
+              ops.push({
+                type: 'delete',
+                ref: userDoc.ref,
+                stage: 'Removing registered shop accounts',
+              });
+            }
+          }
+        }
+
+        const deletedCount = ops.filter((o) => o.type === 'delete').length;
+
+        // 4. Optionally reset Website Customization & System Settings back to factory defaults
+        const nowIso = new Date().toISOString();
+        const resetSettingsPayload: SiteSettings = {
+          ...DEFAULT_SITE_SETTINGS,
+          updatedAt: nowIso,
+        };
+        if (opts.resetWebSettings) {
+          ops.push({
+            type: 'set',
+            ref: doc(db, 'settings', 'site'),
+            data: stripUndefined(resetSettingsPayload as unknown as Record<string, unknown>),
+            stage: 'Resetting website settings & branding',
+          });
+        }
+
+        // 5. Commit all writes in safe 300-op batches
+        const totalOps = Math.max(ops.length, 1);
+        const batches = chunkArray(ops, 300);
+        let completed = 0;
+
+        for (const chunk of batches) {
+          const batch = writeBatch(db);
+          for (const op of chunk) {
+            if (op.type === 'delete') {
+              batch.delete(op.ref);
+            } else {
+              batch.set(op.ref, op.data);
+            }
+          }
+          await batch.commit();
+          completed += chunk.length;
+          options?.onProgress?.({
+            completed,
+            total: totalOps,
+            stage: chunk[chunk.length - 1]?.stage || 'Finalizing reset',
+          });
+        }
+
+        // 6. Clean up local client state and cached browser storage
+        setMessagesByConversation({});
+        setCart([]);
+
+        try {
+          const allLocalKeys: string[] = [];
+          for (let i = 0; i < window.localStorage.length; i++) {
+            const key = window.localStorage.key(i);
+            if (key) allLocalKeys.push(key);
+          }
+          const keysToClear = collectLocalStorageKeysToClear(allLocalKeys, {
+            resetWebSettings: opts.resetWebSettings,
+          });
+          keysToClear.forEach((k) => window.localStorage.removeItem(k));
+          if (opts.resetWebSettings) {
+            window.localStorage.removeItem(ACCENT_CACHE_KEY);
+          }
+        } catch {
+          // Ignore storage restrictions
+        }
+
+        if (opts.resetWebSettings) {
+          setSettings(resetSettingsPayload);
+          applyAccentTokensToDocument(resetSettingsPayload.accentColor);
+          writeCachedBrandIdentity({
+            logoUrl: resetSettingsPayload.logoUrl,
+            brandName: resetSettingsPayload.brandName,
+            tagline: resetSettingsPayload.tagline,
+            accentColor: resetSettingsPayload.accentColor,
+          });
+        }
+
+        notifyToast(
+          'success',
+          `System reset complete: ${deletedCount} records deleted${
+            opts.resetWebSettings ? ' and web settings restored to defaults' : ''
+          }.`
+        );
+
+        return {
+          ok: true,
+          deletedCount,
+          settingsReset: opts.resetWebSettings,
+          backupFilename,
+        };
+      } catch (err) {
+        const message = err instanceof Error ? err.message : 'Failed to reset platform data.';
+        notifyToast('error', `Reset failed: ${message}`);
+        return {
+          ok: false,
+          deletedCount: 0,
+          settingsReset: false,
+          backupFilename,
+          error: message,
+        };
+      }
+    },
+    [isSuperAdmin, currentUser, downloadFullBackupJson, notifyToast]
+  );
+
   // --- Comprehensive Edit & Delete Operations Across All Saved Collections ---
   const adminEditOrder = useCallback(
     async (
@@ -4054,6 +4282,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     setAutoBackupEnabled,
     downloadFullBackupJson,
     restoreFullBackupJson,
+    resetAndDeleteAllData,
     notifyToast,
   };
 

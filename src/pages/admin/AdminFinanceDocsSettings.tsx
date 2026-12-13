@@ -73,6 +73,7 @@ import {
 } from '../../utils/pdf';
 import { BrandLogo, DateFilterBar, EmptyState, Modal, SectionHeader, StatCard, StatusText, UserAvatar } from '../../components/ui/Primitives';
 import { ConfirmDeleteModal } from '../../components/ui/ConfirmDeleteModal';
+import { DangerZoneResetPanel } from '../../components/admin/DangerZoneResetPanel';
 import { HeroSlideManager } from '../../components/admin/HeroSlideManager';
 import { UserProfileHub } from '../../components/profile/UserProfileHub';
 import { filterCustomHeroSlides, sanitizeHeroSlides } from '../../utils/heroSlides';
@@ -2532,6 +2533,8 @@ export function WebsiteCustomizationView() {
           </button>
         </div>
       </form>
+
+      <DangerZoneResetPanel />
     </div>
   );
 }
@@ -2588,6 +2591,8 @@ export function SystemSettingsView() {
           </span>
         </div>
       </div>
+
+      <DangerZoneResetPanel />
     </div>
   );
 }

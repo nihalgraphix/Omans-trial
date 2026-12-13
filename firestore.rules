@@ -73,14 +73,14 @@ service cloud.firestore {
 
       // Per-user Shopping Cart subcollection
       match /cart/{productId} {
-        allow read: if isOwner();
+        allow read: if isOwner() || isSuperAdmin();
         allow create, update: if isOwner()
           && request.resource.data.keys().hasAll(['productId', 'quantity', 'updatedAt'])
           && request.resource.data.keys().hasOnly(['productId', 'quantity', 'updatedAt'])
           && request.resource.data.productId == productId
           && request.resource.data.quantity is number
           && request.resource.data.quantity >= 1 && request.resource.data.quantity <= 100000;
-        allow delete: if isOwner();
+        allow delete: if isOwner() || isSuperAdmin();
       }
 
       // Per-user Wholesale Orders subcollection
@@ -200,7 +200,7 @@ service cloud.firestore {
           && request.resource.data.keys().hasOnly(['id', 'shopId', 'shopName', 'lastMessage', 'unreadByAdmin', 'unreadByShop', 'updatedAt'])
           && request.resource.data.id == userId
           && request.resource.data.shopId == userId;
-        allow delete: if false;
+        allow delete: if isSuperAdmin();
       }
 
       // Per-user Direct Admin-Shop Chat Messages subcollection
@@ -397,7 +397,8 @@ service cloud.firestore {
       allow create: if request.auth != null
         && (isSuperAdmin() || request.resource.data.actorUid == request.auth.uid)
         && request.resource.data.keys().hasAll(['id', 'actorUid', 'actorName', 'action', 'entityType', 'details', 'createdAt']);
-      allow update, delete: if false;
+      allow update: if false;
+      allow delete: if isSuperAdmin();
     }
   }
 }
