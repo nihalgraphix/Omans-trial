@@ -382,11 +382,13 @@ export function ShopCatalogView({
   initialCategoryId,
   onOpenCart,
   onOpenCategories,
+  onSelectProduct,
   onRequireSignIn,
 }: {
   initialCategoryId?: string | null;
   onOpenCart: () => void;
   onOpenCategories?: () => void;
+  onSelectProduct?: (productId: string) => void;
   onRequireSignIn?: () => void;
 }) {
   const { isSignedIn, products, categories, currentUser, settings, cart, addToCart, notifyToast } = useApp();
@@ -520,7 +522,7 @@ export function ShopCatalogView({
           <button
             type="button"
             onClick={() => setCategoryId('all')}
-            className={`px-3.5 py-2 text-xs font-medium rounded-xl ${
+            className={`px-3.5 py-2 text-xs font-medium rounded-xl whitespace-nowrap shrink-0 ${
               categoryId === 'all'
                 ? 'bg-[#17191C] text-white dark:bg-[#F5F5F5] dark:text-[#101114]'
                 : 'bg-white dark:bg-[#191B20] border border-[#E9EBEF] dark:border-[#30333A] text-[#858B95]'
@@ -535,7 +537,7 @@ export function ShopCatalogView({
                 key={cat.id}
                 type="button"
                 onClick={() => setCategoryId(cat.id)}
-                className={`px-3.5 py-2 text-xs font-medium rounded-xl inline-flex items-center gap-1.5 ${
+                className={`px-3.5 py-2 text-xs font-medium rounded-xl inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 ${
                   categoryId === cat.id
                     ? 'bg-[#17191C] text-white dark:bg-[#F5F5F5] dark:text-[#101114]'
                     : 'bg-white dark:bg-[#191B20] border border-[#E9EBEF] dark:border-[#30333A] text-[#858B95]'
@@ -548,7 +550,7 @@ export function ShopCatalogView({
           <button
             type="button"
             onClick={() => setOnlyFeatured((v) => !v)}
-            className={`px-3.5 py-2 text-xs font-medium rounded-xl ${
+            className={`px-3.5 py-2 text-xs font-medium rounded-xl whitespace-nowrap shrink-0 ${
               onlyFeatured
                 ? 'bg-[var(--accent)] text-white'
                 : 'bg-white dark:bg-[#191B20] border border-[#E9EBEF] dark:border-[#30333A] text-[#858B95]'
@@ -581,42 +583,60 @@ export function ShopCatalogView({
           }
         />
       ) : (
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-5">
+        <div className="grid grid-cols-3 min-[480px]:grid-cols-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-2 sm:gap-5">
           {visibleProducts.map((prod) => {
             const { unitPrice, discountPercent } = getEffectiveWholesalePrice(prod, currentUser);
             const qty = qtyDraft[prod.id] ?? 1;
             const outOfStock = prod.availableStock <= 0;
+            const inCartQty = cart.find((item) => item.productId === prod.id)?.quantity || 0;
             return (
-              <div key={prod.id} className="card-shell p-4 flex flex-col justify-between gap-4">
-                <div className="space-y-3">
-                  <ProductImage src={prod.imageUrl} alt={prod.name} className="w-full h-44" />
-                  <div className="space-y-1">
-                    <div className="flex items-center justify-between text-[11px] text-[#858B95]">
-                      <span>{prod.categoryName}</span>
-                      <span className="font-mono-num">{prod.sku}</span>
+              <article
+                key={prod.id}
+                className="card-shell p-1.5 sm:p-4 rounded-xl sm:rounded-2xl flex flex-col justify-between gap-2 sm:gap-4 transition-all duration-150 hover:border-[var(--accent)]/60 sm:hover:-translate-y-0.5 group"
+              >
+                <button
+                  type="button"
+                  onClick={() => onSelectProduct?.(prod.id)}
+                  aria-label={`View ${prod.name}`}
+                  className="text-left space-y-1.5 sm:space-y-3 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)] rounded-lg sm:rounded-xl"
+                >
+                  <ProductImage
+                    src={prod.imageUrl}
+                    alt={prod.name}
+                    className="w-full aspect-square sm:aspect-auto sm:h-44 rounded-lg sm:rounded-2xl"
+                  />
+                  <div className="space-y-0.5 sm:space-y-1 px-0.5 sm:px-0">
+                    <div className="hidden sm:flex items-center justify-between text-[11px] text-[#858B95]">
+                      <span className="truncate">{prod.categoryName}</span>
+                      <span className="font-mono-num shrink-0">{prod.sku}</span>
                     </div>
-                    <h3 className="text-sm font-semibold leading-snug">{prod.name}</h3>
+                    <h3 className="text-[11px] sm:text-sm font-semibold leading-tight sm:leading-snug line-clamp-2 group-hover:text-[var(--accent)] transition-colors">
+                      {prod.name}
+                    </h3>
                     {prod.description && (
-                      <p className="text-xs text-[#858B95] line-clamp-2">{prod.description}</p>
+                      <p className="hidden sm:block text-xs text-[#858B95] line-clamp-2">{prod.description}</p>
                     )}
                   </div>
-                </div>
+                </button>
 
-                <div className="space-y-3 pt-2 border-t border-[#E9EBEF] dark:border-[#30333A]">
-                  <div className="flex items-end justify-between">
-                    <div>
-                      <div className="text-lg font-semibold font-mono-num">
+                <div className="space-y-1.5 sm:space-y-3 pt-1.5 sm:pt-2 border-t border-[#E9EBEF] dark:border-[#30333A] px-0.5 sm:px-0">
+                  <div className="flex items-end justify-between gap-1">
+                    <div className="min-w-0">
+                      <div className="text-xs sm:text-lg font-semibold font-mono-num leading-tight truncate">
                         {formatCurrency(unitPrice, settings.currencySymbol)}
-                        <span className="text-xs font-normal text-[#858B95]"> / {prod.unitType}</span>
+                        <span className="hidden sm:inline text-xs font-normal text-[#858B95]"> / {prod.unitType}</span>
+                      </div>
+                      <div className="sm:hidden text-[9px] text-[#858B95] truncate">
+                        per {prod.unitType}
                       </div>
                       {discountPercent > 0 && (
-                        <div className="text-[11px] text-emerald-600 dark:text-emerald-400 font-mono-num">
+                        <div className="hidden sm:block text-[11px] text-emerald-600 dark:text-emerald-400 font-mono-num">
                           List {formatCurrency(prod.wholesalePrice, settings.currencySymbol)} · {discountPercent}% off
                         </div>
                       )}
                     </div>
                     <div
-                      className={`text-xs font-mono-num font-medium ${
+                      className={`hidden sm:block text-xs font-mono-num font-medium shrink-0 ${
                         outOfStock
                           ? 'text-red-500'
                           : prod.availableStock <= prod.minStockLevel
@@ -628,7 +648,21 @@ export function ShopCatalogView({
                     </div>
                   </div>
 
-                  <div className="flex items-center gap-2">
+                  {/* Mobile compact quick-add button */}
+                  <div className="sm:hidden">
+                    <button
+                      type="button"
+                      disabled={outOfStock}
+                      onClick={() => addToCart(prod.id, 1)}
+                      aria-label={`Add ${prod.name} to cart`}
+                      className="w-full py-1.5 px-1.5 text-[10px] font-semibold rounded-lg bg-[var(--accent)] text-white hover:opacity-95 disabled:opacity-40 whitespace-nowrap truncate"
+                    >
+                      {outOfStock ? 'Out' : inCartQty > 0 ? `+ Add (${inCartQty})` : 'Add'}
+                    </button>
+                  </div>
+
+                  {/* Tablet & Desktop full quantity + Add to Cart controls */}
+                  <div className="hidden sm:flex items-center gap-2">
                     <div className="flex items-center border border-[#E9EBEF] dark:border-[#30333A] rounded-xl overflow-hidden">
                       <button
                         type="button"
@@ -656,13 +690,13 @@ export function ShopCatalogView({
                       type="button"
                       disabled={outOfStock}
                       onClick={() => addToCart(prod.id, qty)}
-                      className="flex-1 py-2 text-xs font-medium rounded-xl bg-[var(--accent)] text-white hover:opacity-95 disabled:opacity-40"
+                      className="flex-1 py-2 text-xs font-medium rounded-xl bg-[var(--accent)] text-white hover:opacity-95 disabled:opacity-40 whitespace-nowrap"
                     >
                       Add to Cart
                     </button>
                   </div>
                 </div>
-              </div>
+              </article>
             );
           })}
         </div>

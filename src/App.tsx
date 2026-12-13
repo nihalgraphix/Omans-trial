@@ -87,6 +87,7 @@ import {
   ShopLedgerView,
   ShopProfileView,
 } from './pages/shop/ShopAnalyticsLedgerInvoices';
+import { ProductDetailView } from './pages/shop/ProductDetailView';
 import { MessagesView, NotificationsView } from './pages/shared/ChatAndNotifications';
 import { ShopAccountGate } from './components/shop/ShopAccountGate';
 import { Modal, UserAvatar } from './components/ui/Primitives';
@@ -108,6 +109,7 @@ interface NavGroup {
 const SHOP_ALLOWED_TABS = new Set<string>([
   'shop-dashboard',
   'shop-products',
+  'shop-product-detail',
   'shop-categories',
   'shop-cart',
   'shop-orders',
@@ -183,7 +185,13 @@ function AppShell() {
     logout,
   } = useApp();
 
-  const [activeTab, setActiveTab] = useState<string>('shop-products');
+  const [selectedProductId, setSelectedProductId] = useState<string | null>(() => {
+    const param = new URLSearchParams(window.location.search).get('product');
+    return param ? param.trim() : null;
+  });
+  const [activeTab, setActiveTab] = useState<string>(() =>
+    new URLSearchParams(window.location.search).get('product') ? 'shop-product-detail' : 'shop-products'
+  );
   const [showAuthScreen, setShowAuthScreen] = useState(false);
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
@@ -194,6 +202,22 @@ function AppShell() {
   const [ledgerShopFocus, setLedgerShopFocus] = useState<string | null>(null);
   const [chatShopFocus, setChatShopFocus] = useState<string | null>(null);
   const [catalogCategoryFocus, setCatalogCategoryFocus] = useState<string | null>(null);
+
+  // Sync browser back/forward button with ?product= deep-link
+  useEffect(() => {
+    const onPopState = () => {
+      const pid = new URLSearchParams(window.location.search).get('product');
+      if (pid && !isSuperAdmin) {
+        setSelectedProductId(pid.trim());
+        setActiveTab('shop-product-detail');
+      } else if (!isSuperAdmin) {
+        setSelectedProductId(null);
+        setActiveTab((prev) => (prev === 'shop-product-detail' ? 'shop-products' : prev));
+      }
+    };
+    window.addEventListener('popstate', onPopState);
+    return () => window.removeEventListener('popstate', onPopState);
+  }, [isSuperAdmin]);
 
   // Strict role-based route enforcement & smooth guest-to-signed-in handoff
   useEffect(() => {
@@ -351,12 +375,16 @@ function AppShell() {
   }, [navGroups, sidebarFilter]);
 
   const activeNavLabel = useMemo(() => {
+    if (activeTab === 'shop-product-detail') {
+      const prod = products.find((p) => p.id === selectedProductId);
+      return prod ? prod.name : 'Product Details';
+    }
     for (const g of navGroups) {
       const found = g.items.find((i) => i.id === activeTab);
       if (found) return found.label;
     }
     return isSuperAdmin ? 'Overview' : 'Products';
-  }, [navGroups, activeTab, isSuperAdmin]);
+  }, [navGroups, activeTab, isSuperAdmin, products, selectedProductId]);
 
   const quickActions = useMemo(() => {
     const base = isSuperAdmin
@@ -509,11 +537,39 @@ function AppShell() {
     );
   }
 
+  const syncProductUrlParam = (productId: string | null) => {
+    try {
+      const url = new URL(window.location.href);
+      if (productId) {
+        url.searchParams.set('product', productId);
+        window.history.pushState({ productId }, '', url.toString());
+      } else if (url.searchParams.has('product')) {
+        url.searchParams.delete('product');
+        window.history.pushState({}, '', url.toString());
+      }
+    } catch {
+      // Ignore history API restrictions in sandboxed environments
+    }
+  };
+
+  const handleOpenProduct = (productId: string) => {
+    setSelectedProductId(productId);
+    setActiveTab('shop-product-detail');
+    setMobileNavOpen(false);
+    syncProductUrlParam(productId);
+  };
+
   const handleNavigate = (tab: string) => {
     if (!isSuperAdmin && !SHOP_ALLOWED_TABS.has(tab)) {
       setActiveTab('shop-products');
+      setSelectedProductId(null);
+      syncProductUrlParam(null);
       setMobileNavOpen(false);
       return;
+    }
+    if (tab !== 'shop-product-detail') {
+      setSelectedProductId(null);
+      syncProductUrlParam(null);
     }
     setActiveTab(tab);
     setMobileNavOpen(false);
@@ -528,7 +584,22 @@ function AppShell() {
             initialCategoryId={catalogCategoryFocus}
             onOpenCart={() => handleNavigate('shop-cart')}
             onOpenCategories={() => handleNavigate('shop-categories')}
+            onSelectProduct={handleOpenProduct}
             onRequireSignIn={() => setShowAuthScreen(true)}
+          />
+        );
+      }
+      if (activeTab === 'shop-product-detail') {
+        return (
+          <ProductDetailView
+            productId={selectedProductId}
+            onBackToCatalog={() => handleNavigate('shop-products')}
+            onSelectCategory={(cid) => {
+              setCatalogCategoryFocus(cid);
+              handleNavigate('shop-products');
+            }}
+            onSelectProduct={handleOpenProduct}
+            onOpenCart={() => handleNavigate('shop-cart')}
           />
         );
       }
@@ -643,6 +714,7 @@ function AppShell() {
           <ShopCatalogView
             initialCategoryId={catalogCategoryFocus}
             onOpenCart={() => handleNavigate('shop-cart')}
+            onSelectProduct={handleOpenProduct}
           />
         );
       case 'shop-categories':
@@ -729,7 +801,9 @@ function AppShell() {
             )}
             {group.items.map((item) => {
               const Icon = item.icon;
-              const active = activeTab === item.id;
+              const active =
+                activeTab === item.id ||
+                (activeTab === 'shop-product-detail' && item.id === 'shop-products');
               return (
                 <button
                   key={item.id}
@@ -1093,7 +1167,9 @@ function AppShell() {
                   ]
               ).map((item) => {
                 const Icon = item.icon;
-                const isActive = activeTab === item.id;
+                const isActive =
+                  activeTab === item.id ||
+                  (activeTab === 'shop-product-detail' && item.id === 'shop-products');
                 return (
                   <button
                     key={item.id}
@@ -1282,7 +1358,11 @@ function AppShell() {
                     key={p.id}
                     type="button"
                     onClick={() => {
-                      handleNavigate(isSuperAdmin ? 'products' : 'shop-products');
+                      if (isSuperAdmin) {
+                        handleNavigate('products');
+                      } else {
+                        handleOpenProduct(p.id);
+                      }
                       setSearchOpen(false);
                       setGlobalQuery('');
                     }}
