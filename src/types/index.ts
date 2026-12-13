@@ -368,6 +368,12 @@ export interface ChatMessage {
   attachmentName?: string;
   attachmentType?: 'image' | 'pdf';
   attachmentUrl?: string;
+  replyToId?: string;
+  replyToSender?: string;
+  replyToText?: string;
+  pinned?: boolean;
+  reactions?: Record<string, string[]>;
+  editedAt?: string;
   read: boolean;
   createdAt: string;
 }
@@ -381,6 +387,7 @@ export interface AppNotification {
   category: 'order' | 'shop' | 'payment' | 'inventory' | 'delivery' | 'chat' | 'system';
   referenceId?: string;
   read: boolean;
+  archived?: boolean;
   createdAt: string;
 }
 

@@ -1,5 +1,4 @@
 import type { HeroSlide, HeroSlideCtaAction, SiteSettings } from '../types';
-import { BRAND_HERO_IMAGE, DEFAULT_HERO_SLIDES } from '../data/defaults';
 
 export const MAX_HERO_SLIDES = 8;
 
@@ -11,37 +10,36 @@ const ALLOWED_CTA_ACTIONS: HeroSlideCtaAction[] = [
   'sign-in',
 ];
 
-export function getActiveHeroSlides(settings: SiteSettings): HeroSlide[] {
-  const configured = Array.isArray(settings.heroSlides) ? settings.heroSlides : null;
+export const LEGACY_PRESET_SLIDE_IDS = new Set([
+  'slide-depot-supply',
+  'slide-bulk-volume',
+  'slide-express-dispatch',
+  'fallback-hero-settings',
+]);
 
-  if (configured && configured.length > 0) {
-    const activeSlides = configured.filter((s) => s && s.active !== false && s.title?.trim());
-    if (activeSlides.length > 0) {
-      return activeSlides;
-    }
-    return [
-      {
-        id: 'fallback-hero-settings',
-        eyebrow: settings.headerText || DEFAULT_HERO_SLIDES[0].eyebrow,
-        title: settings.homepageTitle || DEFAULT_HERO_SLIDES[0].title,
-        description: settings.homepageDescription || DEFAULT_HERO_SLIDES[0].description,
-        imageUrl: BRAND_HERO_IMAGE,
-        ctaLabel: 'Browse Categories',
-        ctaAction: 'categories',
-        active: true,
-      },
-    ];
+export function isLegacyPresetSlide(slide: Partial<HeroSlide> | null | undefined): boolean {
+  if (!slide) return true;
+  if (slide.id && LEGACY_PRESET_SLIDE_IDS.has(slide.id)) return true;
+  if (
+    typeof slide.imageUrl === 'string' &&
+    /^\/src\/assets\/images\/hero_(wholesale_depot|bulk_supply_pallets|express_dispatch_fleet)_/.test(
+      slide.imageUrl.trim()
+    )
+  ) {
+    return true;
   }
+  return false;
+}
 
-  return DEFAULT_HERO_SLIDES.map((slide, idx) =>
-    idx === 0
-      ? {
-          ...slide,
-          eyebrow: settings.headerText || slide.eyebrow,
-          title: settings.homepageTitle || slide.title,
-          description: settings.homepageDescription || slide.description,
-        }
-      : slide
+export function filterCustomHeroSlides(slides: HeroSlide[] | undefined | null): HeroSlide[] {
+  if (!Array.isArray(slides)) return [];
+  return slides.filter((s) => Boolean(s) && !isLegacyPresetSlide(s));
+}
+
+export function getActiveHeroSlides(settings: SiteSettings): HeroSlide[] {
+  const customSlides = filterCustomHeroSlides(settings.heroSlides);
+  return customSlides.filter(
+    (s) => s.active !== false && Boolean(s.title?.trim() || s.imageUrl?.trim())
   );
 }
 
@@ -72,7 +70,7 @@ export function reorderHeroSlides(slides: HeroSlide[], fromIndex: number, toInde
 }
 
 export function sanitizeHeroSlides(slides: HeroSlide[]): HeroSlide[] {
-  return slides
+  return filterCustomHeroSlides(slides)
     .slice(0, MAX_HERO_SLIDES)
     .map((slide, idx) => {
       const safeId =
@@ -86,9 +84,9 @@ export function sanitizeHeroSlides(slides: HeroSlide[]): HeroSlide[] {
       return {
         id: safeId,
         eyebrow: (slide.eyebrow || '').trim().slice(0, 140),
-        title: (slide.title || 'Wholesale Highlight').trim().slice(0, 140),
+        title: (slide.title || '').trim().slice(0, 140),
         description: (slide.description || '').trim().slice(0, 320),
-        imageUrl: (slide.imageUrl || BRAND_HERO_IMAGE).trim().slice(0, 90000),
+        imageUrl: (slide.imageUrl || '').trim().slice(0, 90000),
         ctaLabel: (slide.ctaLabel || '').trim().slice(0, 40),
         ctaAction,
         active: slide.active !== false,
@@ -98,12 +96,11 @@ export function sanitizeHeroSlides(slides: HeroSlide[]): HeroSlide[] {
 
 export function createBlankHeroSlide(index: number): HeroSlide {
   return {
-    id: `slide-${Date.now().toString(36)}-${index + 1}`,
-    eyebrow: 'Wholesale announcement · Direct dispatch',
-    title: `Featured Supply Highlight ${index + 1}`,
-    description:
-      'Highlight seasonal inventory arrivals, bulk volume discounts, or metro delivery schedules here.',
-    imageUrl: BRAND_HERO_IMAGE,
+    id: `custom-slide-${Date.now().toString(36)}-${index + 1}`,
+    eyebrow: '',
+    title: '',
+    description: '',
+    imageUrl: '',
     ctaLabel: 'Browse Catalog',
     ctaAction: 'catalog',
     active: true,

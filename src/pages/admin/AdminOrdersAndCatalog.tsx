@@ -25,7 +25,7 @@ import {
   X,
 } from 'lucide-react';
 import { useApp } from '../../contexts/AppContext';
-import type { Category, Order, OrderStatus, Product, UnitType } from '../../types';
+import type { Category, Order, OrderItem, OrderStatus, Product, StockMovement, UnitType } from '../../types';
 import { exportRowsToCsv, formatCurrency } from '../../utils/accounting';
 import { ALLOWED_ADMIN_TRANSITIONS, computeInventoryValuation } from '../../utils/inventory';
 import { parseBulkProductsCsv } from '../../utils/intelligence';
@@ -46,6 +46,7 @@ import {
   StatusText,
   UserAvatar,
 } from '../../components/ui/Primitives';
+import { ConfirmDeleteModal } from '../../components/ui/ConfirmDeleteModal';
 import { OrderProductsPopup } from '../../components/admin/OrderProductsPopup';
 
 const UNIT_TYPES: UnitType[] = [
@@ -77,6 +78,8 @@ export function AdminOrdersView() {
     products,
     users,
     adminUpdateOrderStatus,
+    adminEditOrder,
+    adminDeleteOrder,
     recordCashPayment,
     notifyToast,
   } = useApp();
@@ -89,6 +92,13 @@ export function AdminOrdersView() {
 
   const [selectedOrder, setSelectedOrder] = useState<Order | null>(null);
   const [productsPopupOrder, setProductsPopupOrder] = useState<Order | null>(null);
+  const [editingOrder, setEditingOrder] = useState<Order | null>(null);
+  const [editItems, setEditItems] = useState<OrderItem[]>([]);
+  const [editAddress, setEditAddress] = useState('');
+  const [editPhone, setEditPhone] = useState('');
+  const [editNotes, setEditNotes] = useState('');
+  const [editStatus, setEditStatus] = useState<OrderStatus>('Pending');
+  const [deleteOrderTarget, setDeleteOrderTarget] = useState<Order | null>(null);
   const [actionNote, setActionNote] = useState('');
   const [driverName, setDriverName] = useState('');
   const [recipientName, setRecipientName] = useState('');
@@ -99,6 +109,28 @@ export function AdminOrdersView() {
   const [payNotes, setPayNotes] = useState('');
 
   const sym = settings.currencySymbol;
+
+  const openOrderEditor = (ord: Order) => {
+    setEditingOrder(ord);
+    setEditItems(ord.items.map((it) => ({ ...it })));
+    setEditAddress(ord.deliveryAddress || '');
+    setEditPhone(ord.shopPhone || '');
+    setEditNotes(ord.notes || '');
+    setEditStatus(ord.status);
+  };
+
+  const handleSaveEditedOrder = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!editingOrder) return;
+    await adminEditOrder(editingOrder.id, {
+      items: editItems,
+      deliveryAddress: editAddress,
+      shopPhone: editPhone,
+      notes: editNotes,
+      status: editStatus,
+    });
+    setEditingOrder(null);
+  };
 
   const filteredOrders = useMemo(() => {
     return orders.filter((o) => {
@@ -653,12 +685,30 @@ export function AdminOrdersView() {
                             </button>
                             <button
                               type="button"
+                              onClick={() => openOrderEditor(o)}
+                              aria-label={`Edit order ${o.orderNumber}`}
+                              className="p-1.5 rounded-lg border border-[#E9EBEF] dark:border-[#30333A] hover:border-[var(--accent)]"
+                              title="Edit Order"
+                            >
+                              <Edit3 className="w-4 h-4" />
+                            </button>
+                            <button
+                              type="button"
                               onClick={() => setSelectedOrder(o)}
                               aria-label={`Inspect order ${o.orderNumber}`}
                               className="p-1.5 rounded-lg border border-[#E9EBEF] dark:border-[#30333A] hover:border-[var(--accent)]"
                               title="Manage Order"
                             >
                               <Eye className="w-4 h-4" />
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setDeleteOrderTarget(o)}
+                              aria-label={`Delete order ${o.orderNumber}`}
+                              className="p-1.5 rounded-lg border border-[#E9EBEF] dark:border-[#30333A] hover:border-red-500 text-red-600"
+                              title="Delete Order"
+                            >
+                              <Trash2 className="w-4 h-4" />
                             </button>
                           </div>
                         </td>
@@ -979,6 +1029,134 @@ export function AdminOrdersView() {
         onClose={() => setProductsPopupOrder(null)}
         onManageOrder={(ord) => setSelectedOrder(ord)}
       />
+
+      {/* Edit Order Modal */}
+      <Modal
+        open={Boolean(editingOrder)}
+        onClose={() => setEditingOrder(null)}
+        title={editingOrder ? `Edit Order ${editingOrder.orderNumber}` : 'Edit Order'}
+        subtitle={editingOrder ? editingOrder.shopName : undefined}
+        maxWidth="max-w-2xl"
+      >
+        {editingOrder && (
+          <form onSubmit={handleSaveEditedOrder} className="space-y-4">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div>
+                <label className="block text-xs font-medium mb-1" htmlFor="edit-ord-status">Order Status</label>
+                <select
+                  id="edit-ord-status"
+                  value={editStatus}
+                  onChange={(e) => setEditStatus(e.target.value as OrderStatus)}
+                  className="w-full px-3 py-2 text-xs rounded-xl border border-[#E9EBEF] dark:border-[#30333A] bg-white dark:bg-[#191B20]"
+                >
+                  {['Pending', 'Approved', 'Processing', 'Packed', 'Dispatched', 'Delivered', 'Completed', 'Amendment Requested', 'Cancelled', 'Rejected', 'Returned'].map((st) => (
+                    <option key={st} value={st}>{st}</option>
+                  ))}
+                </select>
+              </div>
+              <div>
+                <label className="block text-xs font-medium mb-1" htmlFor="edit-ord-phone">Shop Phone</label>
+                <input
+                  id="edit-ord-phone"
+                  value={editPhone}
+                  onChange={(e) => setEditPhone(e.target.value)}
+                  className="w-full px-3 py-2 text-xs rounded-xl border border-[#E9EBEF] dark:border-[#30333A] bg-white dark:bg-[#191B20]"
+                />
+              </div>
+            </div>
+            <div>
+              <label className="block text-xs font-medium mb-1" htmlFor="edit-ord-addr">Delivery Address *</label>
+              <input
+                id="edit-ord-addr"
+                required
+                value={editAddress}
+                onChange={(e) => setEditAddress(e.target.value)}
+                className="w-full px-3 py-2 text-xs rounded-xl border border-[#E9EBEF] dark:border-[#30333A] bg-white dark:bg-[#191B20]"
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-medium mb-1" htmlFor="edit-ord-notes">Order Notes</label>
+              <input
+                id="edit-ord-notes"
+                value={editNotes}
+                onChange={(e) => setEditNotes(e.target.value)}
+                placeholder="Delivery or invoice instructions"
+                className="w-full px-3 py-2 text-xs rounded-xl border border-[#E9EBEF] dark:border-[#30333A] bg-white dark:bg-[#191B20]"
+              />
+            </div>
+            <div>
+              <div className="text-xs font-semibold text-[#858B95] mb-2">Ordered Products & Quantities</div>
+              <div className="border border-[#E9EBEF] dark:border-[#30333A] rounded-xl divide-y divide-[#E9EBEF] dark:divide-[#30333A] max-h-60 overflow-y-auto">
+                {editItems.map((it, idx) => (
+                  <div key={`${it.productId}-${idx}`} className="px-3 py-2.5 flex items-center justify-between gap-3 text-xs">
+                    <div className="min-w-0">
+                      <div className="font-medium truncate">{it.productName}</div>
+                      <div className="text-[11px] text-[#858B95] font-mono-num">
+                        {it.sku} · {formatCurrency(it.unitPrice, sym)}/{it.unitType}
+                      </div>
+                    </div>
+                    <div className="flex items-center gap-2 shrink-0">
+                      <input
+                        type="number"
+                        min={1}
+                        aria-label={`Quantity for ${it.productName}`}
+                        value={it.quantity}
+                        onChange={(e) => {
+                          const qty = Math.max(1, Number(e.target.value) || 1);
+                          setEditItems((prev) =>
+                            prev.map((row, rIdx) => (rIdx === idx ? { ...row, quantity: qty } : row))
+                          );
+                        }}
+                        className="w-20 px-2.5 py-1.5 text-xs rounded-lg border border-[#E9EBEF] dark:border-[#30333A] bg-white dark:bg-[#191B20] font-mono-num text-right"
+                      />
+                      {editItems.length > 1 && (
+                        <button
+                          type="button"
+                          onClick={() => setEditItems((prev) => prev.filter((_, rIdx) => rIdx !== idx))}
+                          aria-label={`Remove ${it.productName}`}
+                          className="p-1.5 rounded-lg text-red-600 hover:bg-red-50 dark:hover:bg-red-500/10"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </div>
+            <div className="flex justify-end gap-2 pt-2">
+              <button
+                type="button"
+                onClick={() => setEditingOrder(null)}
+                className="px-4 py-2 rounded-xl text-xs font-medium border border-[#E9EBEF] dark:border-[#30333A]"
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                className="px-5 py-2 rounded-xl text-xs font-semibold text-white bg-[var(--accent)] hover:opacity-95"
+              >
+                Save Order Changes
+              </button>
+            </div>
+          </form>
+        )}
+      </Modal>
+
+      {/* Delete Order Confirmation */}
+      <ConfirmDeleteModal
+        open={Boolean(deleteOrderTarget)}
+        title="Delete Order Permanently"
+        itemName={deleteOrderTarget ? `${deleteOrderTarget.orderNumber} · ${deleteOrderTarget.shopName}` : undefined}
+        description="This permanently removes the order from both Executive Admin and the shop's order records. Reserved stock for pending orders will be released automatically."
+        onCancel={() => setDeleteOrderTarget(null)}
+        onConfirm={async () => {
+          if (deleteOrderTarget) {
+            await adminDeleteOrder(deleteOrderTarget.id);
+            if (selectedOrder?.id === deleteOrderTarget.id) setSelectedOrder(null);
+          }
+        }}
+      />
     </div>
   );
 }
@@ -1003,6 +1181,7 @@ export function AdminProductsView() {
   const [csvModalOpen, setCsvModalOpen] = useState(false);
   const [csvRawText, setCsvRawText] = useState('');
   const [importingCsv, setImportingCsv] = useState(false);
+  const [deleteProductTarget, setDeleteProductTarget] = useState<Product | null>(null);
 
   const sym = settings.currencySymbol;
 
@@ -1380,6 +1559,7 @@ export function AdminProductsView() {
                             type="button"
                             onClick={() => openEditorForProduct(p)}
                             aria-label={`Edit ${p.name}`}
+                            title="Edit Product"
                             className="p-1.5 rounded-lg border border-[#E9EBEF] dark:border-[#30333A] hover:border-[var(--accent)]"
                           >
                             <Edit3 className="w-3.5 h-3.5" />
@@ -1388,9 +1568,19 @@ export function AdminProductsView() {
                             type="button"
                             onClick={() => void deleteOrArchiveProduct(p.id, false)}
                             aria-label={`Archive ${p.name}`}
+                            title="Archive Product"
                             className="p-1.5 rounded-lg border border-[#E9EBEF] dark:border-[#30333A] hover:border-amber-500 text-amber-600"
                           >
                             <Archive className="w-3.5 h-3.5" />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setDeleteProductTarget(p)}
+                            aria-label={`Delete ${p.name}`}
+                            title="Delete Product"
+                            className="p-1.5 rounded-lg border border-[#E9EBEF] dark:border-[#30333A] hover:border-red-500 text-red-600"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
                           </button>
                         </div>
                       </td>
@@ -1439,6 +1629,7 @@ export function AdminProductsView() {
                       type="button"
                       onClick={() => openEditorForProduct(p)}
                       aria-label={`Edit ${p.name}`}
+                      title="Edit Product"
                       className="p-2 rounded-xl border border-[#E9EBEF] dark:border-[#30333A] hover:border-[var(--accent)]"
                     >
                       <Edit3 className="w-3.5 h-3.5" />
@@ -1447,9 +1638,19 @@ export function AdminProductsView() {
                       type="button"
                       onClick={() => void deleteOrArchiveProduct(p.id, false)}
                       aria-label={`Archive ${p.name}`}
+                      title="Archive Product"
                       className="p-2 rounded-xl border border-[#E9EBEF] dark:border-[#30333A] hover:border-amber-500 text-amber-600"
                     >
                       <Archive className="w-3.5 h-3.5" />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setDeleteProductTarget(p)}
+                      aria-label={`Delete ${p.name}`}
+                      title="Delete Product"
+                      className="p-2 rounded-xl border border-[#E9EBEF] dark:border-[#30333A] hover:border-red-500 text-red-600"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
                     </button>
                   </div>
                 </div>
@@ -1806,6 +2007,18 @@ export function AdminProductsView() {
           </form>
         )}
       </Modal>
+      <ConfirmDeleteModal
+        open={Boolean(deleteProductTarget)}
+        title="Delete Product Permanently"
+        itemName={deleteProductTarget ? `${deleteProductTarget.name} (${deleteProductTarget.sku})` : undefined}
+        description="This permanently deletes the product from the catalog and database. Past order records will still preserve their saved line item history."
+        onCancel={() => setDeleteProductTarget(null)}
+        onConfirm={async () => {
+          if (deleteProductTarget) {
+            await deleteOrArchiveProduct(deleteProductTarget.id, true);
+          }
+        }}
+      />
     </div>
   );
 }
@@ -1818,6 +2031,7 @@ export function AdminCategoriesView() {
   // Add / Edit Category & Icon Studio Modal
   const [modalOpen, setModalOpen] = useState(false);
   const [editingCat, setEditingCat] = useState<Partial<Category> | null>(null);
+  const [deleteCatTarget, setDeleteCatTarget] = useState<Category | null>(null);
   const [iconMode, setIconMode] = useState<'upload' | 'url'>('upload');
   const [iconUrlInput, setIconUrlInput] = useState('');
   const [iconError, setIconError] = useState<string | null>(null);
@@ -2055,7 +2269,7 @@ export function AdminCategoriesView() {
                   </button>
                   <button
                     type="button"
-                    onClick={() => void deleteCategory(cat.id)}
+                    onClick={() => setDeleteCatTarget(cat)}
                     aria-label={`Delete category ${cat.name}`}
                     title="Delete Category"
                     className="p-2 rounded-xl text-[#858B95] hover:text-red-600 hover:bg-red-50 dark:hover:bg-red-500/10 transition-colors"
@@ -2288,15 +2502,35 @@ export function AdminCategoriesView() {
           </form>
         )}
       </Modal>
+      <ConfirmDeleteModal
+        open={Boolean(deleteCatTarget)}
+        title="Delete Category"
+        itemName={deleteCatTarget?.name}
+        description="This removes the category from the catalog. Products already assigned to it will remain in your catalog until reassigned."
+        onCancel={() => setDeleteCatTarget(null)}
+        onConfirm={async () => {
+          if (deleteCatTarget) await deleteCategory(deleteCatTarget.id);
+        }}
+      />
     </div>
   );
 }
 
 export function AdminInventoryView() {
-  const { settings, products, stockMovements, adjustProductStock } = useApp();
+  const {
+    settings,
+    products,
+    stockMovements,
+    adjustProductStock,
+    updateStockMovement,
+    deleteStockMovement,
+  } = useApp();
   const [invTab, setInvTab] = useState<'pools' | 'movements'>('pools');
   const [moveFilter, setMoveFilter] = useState<string>('All');
   const [moveSearch, setMoveSearch] = useState('');
+  const [editingMove, setEditingMove] = useState<StockMovement | null>(null);
+  const [editMoveNote, setEditMoveNote] = useState('');
+  const [deleteMoveTarget, setDeleteMoveTarget] = useState<StockMovement | null>(null);
 
   const [adjProd, setAdjProd] = useState<Product | null>(null);
   const [adjType, setAdjType] = useState<'purchase' | 'damage' | 'expiry' | 'return' | 'adjustment'>('purchase');
@@ -2501,6 +2735,7 @@ export function AdminInventoryView() {
                       <th className="py-3 px-4 font-medium">Event</th>
                       <th className="py-3 px-4 font-medium text-right">Qty Delta</th>
                       <th className="py-3 px-4 font-medium">Audit Note</th>
+                      <th className="py-3 px-4 font-medium text-right">Actions</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-[#E9EBEF] dark:divide-[#30333A]">
@@ -2519,6 +2754,31 @@ export function AdminInventoryView() {
                           {m.quantityDelta >= 0 ? `+${m.quantityDelta}` : m.quantityDelta}
                         </td>
                         <td className="py-2.5 px-4 text-[#858B95]">{m.note || m.referenceId || '—'}</td>
+                        <td className="py-2.5 px-4 text-right">
+                          <div className="inline-flex items-center gap-1">
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setEditingMove(m);
+                                setEditMoveNote(m.note || '');
+                              }}
+                              aria-label={`Edit stock movement for ${m.productName}`}
+                              title="Edit Note"
+                              className="p-1.5 rounded-lg border border-[#E9EBEF] dark:border-[#30333A] hover:border-[var(--accent)]"
+                            >
+                              <Edit3 className="w-3.5 h-3.5" />
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setDeleteMoveTarget(m)}
+                              aria-label={`Delete stock movement for ${m.productName}`}
+                              title="Delete Record"
+                              className="p-1.5 rounded-lg border border-[#E9EBEF] dark:border-[#30333A] hover:border-red-500 text-red-600"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                            </button>
+                          </div>
+                        </td>
                       </tr>
                     ))}
                   </tbody>
@@ -2557,6 +2817,50 @@ export function AdminInventoryView() {
           </form>
         )}
       </Modal>
+
+      <Modal
+        open={Boolean(editingMove)}
+        onClose={() => setEditingMove(null)}
+        title="Edit Stock Movement Note"
+        subtitle={editingMove ? `${editingMove.productName} · ${editingMove.type}` : undefined}
+        maxWidth="max-w-md"
+      >
+        {editingMove && (
+          <form
+            onSubmit={async (e) => {
+              e.preventDefault();
+              await updateStockMovement(editingMove.id, { note: editMoveNote });
+              setEditingMove(null);
+            }}
+            className="space-y-4"
+          >
+            <div>
+              <label className="block text-xs font-medium mb-1" htmlFor="edit-move-note">Audit Note</label>
+              <input
+                id="edit-move-note"
+                value={editMoveNote}
+                onChange={(e) => setEditMoveNote(e.target.value)}
+                className="w-full px-3.5 py-2 text-sm rounded-xl border border-[#E9EBEF] dark:border-[#30333A] bg-white dark:bg-[#191B20]"
+              />
+            </div>
+            <div className="flex justify-end gap-2">
+              <button type="button" onClick={() => setEditingMove(null)} className="px-4 py-2 rounded-xl text-xs font-medium border border-[#E9EBEF] dark:border-[#30333A]">Cancel</button>
+              <button type="submit" className="px-5 py-2 rounded-xl text-xs font-semibold text-white bg-[var(--accent)]">Save Note</button>
+            </div>
+          </form>
+        )}
+      </Modal>
+
+      <ConfirmDeleteModal
+        open={Boolean(deleteMoveTarget)}
+        title="Delete Stock Movement Record"
+        itemName={deleteMoveTarget ? `${deleteMoveTarget.productName} (${deleteMoveTarget.type})` : undefined}
+        description="This removes this saved movement entry from the inventory log without altering current warehouse stock levels."
+        onCancel={() => setDeleteMoveTarget(null)}
+        onConfirm={async () => {
+          if (deleteMoveTarget) await deleteStockMovement(deleteMoveTarget.id);
+        }}
+      />
     </div>
   );
 }

@@ -42,6 +42,8 @@ import {
   testFirestoreConnection,
 } from '../firebase/config';
 import { validateProductImageUrl } from '../utils/productImage';
+import { filterCustomHeroSlides } from '../utils/heroSlides';
+import { toggleReactionMap } from '../utils/chatUtils';
 import type {
   AppNotification,
   AuditLog,
@@ -86,6 +88,11 @@ import {
   releaseReservedStock,
   reserveProductStock,
 } from '../utils/inventory';
+import {
+  recalculateOfflineSaleValues,
+  recalculateOrderAfterPaymentsChange,
+  recalculateOrderItemsTotals,
+} from '../utils/recordEdits';
 import { ToastBar, type ToastItem } from '../components/ToastBar';
 
 function makeId(prefix: string): string {
@@ -172,6 +179,7 @@ export interface AppContextValue {
   removeFromCart: (productId: string) => void;
   clearCart: () => void;
   saveShoppingList: (name: string, items: CartItem[]) => Promise<void>;
+  updateShoppingList: (listId: string, name: string, items?: CartItem[]) => Promise<void>;
   deleteShoppingList: (listId: string) => Promise<void>;
 
   // Auth Actions (Google + Email/Password)
@@ -203,6 +211,17 @@ export interface AppContextValue {
     note?: string,
     extra?: { driverName?: string; routeId?: string; recipientName?: string }
   ) => Promise<void>;
+  adminEditOrder: (
+    orderId: string,
+    updates: {
+      items?: Order['items'];
+      deliveryAddress?: string;
+      shopPhone?: string;
+      notes?: string;
+      status?: OrderStatus;
+    }
+  ) => Promise<void>;
+  adminDeleteOrder: (orderId: string) => Promise<void>;
   recordCashPayment: (params: {
     shopId: string;
     orderId?: string;
@@ -212,6 +231,17 @@ export interface AppContextValue {
     notes?: string;
     idempotencyKey?: string;
   }) => Promise<boolean>;
+  updatePaymentRecord: (
+    paymentId: string,
+    shopId: string,
+    updates: {
+      amount: number;
+      method: PaymentMethod;
+      collectedBy?: string;
+      notes?: string;
+    }
+  ) => Promise<void>;
+  deletePaymentRecord: (paymentId: string, shopId: string) => Promise<void>;
   addManualLedgerAdjustment: (params: {
     shopId: string;
     entryType: ShopLedgerEntry['entryType'];
@@ -219,6 +249,17 @@ export interface AppContextValue {
     debit: number;
     credit: number;
   }) => Promise<void>;
+  updateLedgerEntry: (
+    entryId: string,
+    shopId: string,
+    updates: {
+      entryType: ShopLedgerEntry['entryType'];
+      description: string;
+      debit: number;
+      credit: number;
+    }
+  ) => Promise<void>;
+  deleteLedgerEntry: (entryId: string, shopId: string) => Promise<void>;
 
   // Catalog & Inventory
   saveProduct: (product: Partial<Product> & { name: string; sku: string; categoryId: string }) => Promise<boolean>;
@@ -229,6 +270,11 @@ export interface AppContextValue {
     quantity: number;
     note: string;
   }) => Promise<void>;
+  updateStockMovement: (
+    movementId: string,
+    updates: { note?: string; referenceId?: string }
+  ) => Promise<void>;
+  deleteStockMovement: (movementId: string) => Promise<void>;
   saveCategory: (category: { id?: string; name: string; description?: string; imageUrl?: string; active?: boolean }) => Promise<boolean>;
   deleteCategory: (categoryId: string) => Promise<void>;
 
@@ -242,7 +288,19 @@ export interface AppContextValue {
     paymentMethod: string;
     notes?: string;
   }) => Promise<void>;
+  updateOfflineSale: (
+    saleId: string,
+    updates: {
+      customerName: string;
+      customerPhone?: string;
+      discount: number;
+      cashReceived: number;
+      paymentMethod: string;
+      notes?: string;
+    }
+  ) => Promise<void>;
   reverseOfflineSale: (saleId: string, reason: string) => Promise<void>;
+  deleteOfflineSale: (saleId: string) => Promise<void>;
   createExpense: (params: {
     category: string;
     amount: number;
@@ -250,16 +308,30 @@ export interface AppContextValue {
     paymentMethod: string;
     source: 'online' | 'offline' | 'shared';
   }) => Promise<void>;
+  updateExpense: (
+    expenseId: string,
+    updates: {
+      category: string;
+      amount: number;
+      description: string;
+      paymentMethod: string;
+      source: 'online' | 'offline' | 'shared';
+      reversed?: boolean;
+    }
+  ) => Promise<void>;
   reverseExpense: (expenseId: string, reason: string) => Promise<void>;
+  deleteExpense: (expenseId: string) => Promise<void>;
 
   // Shops & Roles
   adminUpdateShop: (
     uid: string,
     updates: Partial<UserProfile> & { roleChangeNote?: string }
   ) => Promise<void>;
+  adminDeleteShop: (uid: string) => Promise<void>;
 
   // Delivery Routes
   saveDeliveryRoute: (route: DeliveryRoute) => Promise<void>;
+  deleteDeliveryRoute: (routeId: string) => Promise<void>;
   updateRouteSettlement: (
     routeId: string,
     settlement: {
@@ -279,10 +351,20 @@ export interface AppContextValue {
     orderNumber?: string;
     attachmentName?: string;
     attachmentType?: 'image' | 'pdf';
+    attachmentUrl?: string;
+    replyToId?: string;
+    replyToSender?: string;
+    replyToText?: string;
   }) => Promise<void>;
+  editChatMessage: (shopId: string, messageId: string, newText: string) => Promise<void>;
+  deleteChatMessage: (shopId: string, messageId: string) => Promise<void>;
+  togglePinChatMessage: (shopId: string, messageId: string, pinned: boolean) => Promise<void>;
+  toggleReactChatMessage: (shopId: string, messageId: string, emoji: string) => Promise<void>;
+  broadcastChatMessage: (params: { shopIds: string[]; text: string }) => Promise<number>;
   markConversationRead: (shopId: string) => Promise<void>;
   markNotificationRead: (notifId: string) => Promise<void>;
   markAllNotificationsRead: () => Promise<void>;
+  archiveNotification: (notifId: string, archived: boolean) => Promise<void>;
   deleteNotification: (notifId: string) => Promise<void>;
   updateSiteSettings: (updates: Partial<SiteSettings>) => Promise<void>;
   subscribeToConversation: (shopId: string) => void;
@@ -548,6 +630,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
               ...raw,
               brandName: normalizedBrand,
               footerText: normalizedFooter,
+              heroSlides: filterCustomHeroSlides(raw.heroSlides),
             });
           }
         },
@@ -1264,6 +1347,37 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
           updatedAt: now,
         });
         notifyToast('success', `Saved reorder template "${cleanName}".`);
+      } catch (err) {
+        handleFirestoreError(err, OperationType.UPDATE, `users/${firebaseUid}`);
+      }
+    },
+    [currentUser, firebaseUid, notifyToast]
+  );
+
+  const updateShoppingList = useCallback(
+    async (listId: string, name: string, items?: CartItem[]) => {
+      if (!currentUser || !firebaseUid) return;
+      const cleanName = name.trim().slice(0, 60);
+      if (!cleanName) return;
+      const now = new Date().toISOString();
+      const nextLists = (currentUser.savedLists ?? []).map((l) => {
+        if (l.id !== listId) return l;
+        return {
+          ...l,
+          name: cleanName,
+          items: items
+            ? items
+                .filter((i) => i.quantity > 0)
+                .map((i) => ({ productId: i.productId, quantity: Math.max(1, Math.floor(i.quantity)) }))
+            : l.items,
+        };
+      });
+      try {
+        await updateDoc(doc(db, 'users', firebaseUid), {
+          savedLists: nextLists,
+          updatedAt: now,
+        });
+        notifyToast('success', `Updated saved list "${cleanName}".`);
       } catch (err) {
         handleFirestoreError(err, OperationType.UPDATE, `users/${firebaseUid}`);
       }
@@ -2265,6 +2379,10 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       orderNumber?: string;
       attachmentName?: string;
       attachmentType?: 'image' | 'pdf';
+      attachmentUrl?: string;
+      replyToId?: string;
+      replyToSender?: string;
+      replyToText?: string;
     }) => {
       if (!currentUser) return;
       const targetShopId = isSuperAdmin ? params.shopId : currentUser.uid;
@@ -2275,9 +2393,14 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         senderRole: (isSuperAdmin ? 'super_admin' : 'shop') as ChatMessage['senderRole'],
         senderName: isSuperAdmin ? currentUser.fullName : currentUser.shopName || currentUser.fullName,
         text: params.text.trim(),
-        orderNumber: params.orderNumber || '',
-        attachmentName: params.attachmentName || '',
+        orderNumber: params.orderNumber || undefined,
+        attachmentName: params.attachmentName || undefined,
         attachmentType: params.attachmentType,
+        attachmentUrl: params.attachmentUrl || undefined,
+        replyToId: params.replyToId || undefined,
+        replyToSender: params.replyToSender || undefined,
+        replyToText: params.replyToText ? params.replyToText.slice(0, 180) : undefined,
+        pinned: false,
         read: false,
         createdAt: now,
       });
@@ -2358,7 +2481,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
 
   const markAllNotificationsRead = useCallback(async () => {
     if (!currentUser) return;
-    const unread = notifications.filter((n) => !n.read);
+    const unread = notifications.filter((n) => !n.read && !n.archived);
     if (unread.length === 0) return;
     try {
       const batch = writeBatch(db);
@@ -2373,6 +2496,21 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       handleFirestoreError(err, OperationType.UPDATE, isSuperAdmin ? 'adminNotifications' : `users/${currentUser.uid}/notifications`);
     }
   }, [currentUser, isSuperAdmin, notifications]);
+
+  const archiveNotification = useCallback(
+    async (notifId: string, archived: boolean) => {
+      if (!currentUser) return;
+      const pathRef = isSuperAdmin
+        ? doc(db, 'adminNotifications', notifId)
+        : doc(db, 'users', currentUser.uid, 'notifications', notifId);
+      try {
+        await updateDoc(pathRef, archived ? { archived: true, read: true } : { archived: false });
+      } catch (err) {
+        handleFirestoreError(err, OperationType.UPDATE, pathRef.path);
+      }
+    },
+    [currentUser, isSuperAdmin]
+  );
 
   const deleteNotification = useCallback(
     async (notifId: string) => {
@@ -2441,6 +2579,593 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     users,
   ]);
 
+  // --- Comprehensive Edit & Delete Operations Across All Saved Collections ---
+  const adminEditOrder = useCallback(
+    async (
+      orderId: string,
+      updates: {
+        items?: Order['items'];
+        deliveryAddress?: string;
+        shopPhone?: string;
+        notes?: string;
+        status?: OrderStatus;
+      }
+    ) => {
+      if (!isSuperAdmin || !currentUser) return;
+      const order = orders.find((o) => o.id === orderId);
+      if (!order) return;
+      const now = new Date().toISOString();
+      const nextItems = updates.items && updates.items.length > 0 ? updates.items : order.items;
+      const totals = recalculateOrderItemsTotals(nextItems, order.cashReceived);
+      if (totals.items.length === 0) {
+        notifyToast('error', 'An order must contain at least one product with quantity >= 1.');
+        return;
+      }
+
+      const nextStatus = updates.status ?? order.status;
+      const updatedOrder: Order = stripUndefined({
+        ...order,
+        items: totals.items,
+        subtotal: totals.subtotal,
+        grandTotal: totals.grandTotal,
+        costOfGoods: totals.costOfGoods,
+        outstandingBalance: totals.outstandingBalance,
+        paymentStatus: totals.paymentStatus,
+        deliveryAddress: updates.deliveryAddress?.trim() || order.deliveryAddress,
+        shopPhone: updates.shopPhone !== undefined ? updates.shopPhone.trim() : order.shopPhone,
+        notes: updates.notes !== undefined ? updates.notes.trim() : order.notes,
+        status: nextStatus,
+        statusHistory: [
+          ...order.statusHistory,
+          {
+            status: nextStatus,
+            timestamp: now,
+            actor: currentUser.fullName,
+            note: 'Order edited by Executive Admin',
+          },
+        ],
+        updatedAt: now,
+      });
+
+      try {
+        const batch = writeBatch(db);
+        batch.set(doc(db, 'users', order.shopId, 'orders', order.id), updatedOrder);
+        batch.set(doc(db, 'adminOrders', order.id), updatedOrder);
+        await batch.commit();
+        await appendAudit(
+          'ORDER_EDITED',
+          'Order',
+          `${order.orderNumber} updated (${totals.items.length} products, ${settings.currencySymbol}${totals.grandTotal})`,
+          order.id
+        );
+        notifyToast('success', `Order ${order.orderNumber} updated.`);
+      } catch (err) {
+        handleFirestoreError(err, OperationType.UPDATE, `users/${order.shopId}/orders/${order.id}`);
+      }
+    },
+    [appendAudit, currentUser, isSuperAdmin, notifyToast, orders, settings.currencySymbol]
+  );
+
+  const adminDeleteOrder = useCallback(
+    async (orderId: string) => {
+      if (!isSuperAdmin) return;
+      const order = orders.find((o) => o.id === orderId);
+      if (!order) return;
+      const now = new Date().toISOString();
+      try {
+        const batch = writeBatch(db);
+        batch.delete(doc(db, 'users', order.shopId, 'orders', order.id));
+        batch.delete(doc(db, 'adminOrders', order.id));
+        if (order.status === 'Pending') {
+          order.items.forEach((line) => {
+            const prod = products.find((p) => p.id === line.productId);
+            if (prod) {
+              const released = releaseReservedStock(prod, line.quantity);
+              batch.update(doc(db, 'products', prod.id), {
+                availableStock: released.availableStock,
+                reservedStock: released.reservedStock,
+                updatedAt: now,
+              });
+            }
+          });
+        }
+        await batch.commit();
+        await appendAudit('ORDER_DELETED', 'Order', `Deleted ${order.orderNumber} (${order.shopName})`, order.id);
+        notifyToast('info', `Order ${order.orderNumber} deleted permanently.`);
+      } catch (err) {
+        handleFirestoreError(err, OperationType.DELETE, `users/${order.shopId}/orders/${order.id}`);
+      }
+    },
+    [appendAudit, isSuperAdmin, notifyToast, orders, products]
+  );
+
+  const updatePaymentRecord = useCallback(
+    async (
+      paymentId: string,
+      shopId: string,
+      updates: {
+        amount: number;
+        method: PaymentMethod;
+        collectedBy?: string;
+        notes?: string;
+      }
+    ) => {
+      if (!isSuperAdmin) return;
+      const existing = payments.find((p) => p.id === paymentId && p.shopId === shopId);
+      if (!existing) return;
+      const cleanAmount = roundMoney(Number(updates.amount));
+      if (!Number.isFinite(cleanAmount) || cleanAmount <= 0) {
+        notifyToast('error', 'Payment amount must be greater than zero.');
+        return;
+      }
+      const now = new Date().toISOString();
+      const linkedOrder = existing.orderId ? orders.find((o) => o.id === existing.orderId) : undefined;
+
+      try {
+        const batch = writeBatch(db);
+        let updatedPayment: PaymentRecord = stripUndefined({
+          ...existing,
+          amount: cleanAmount,
+          method: updates.method,
+          collectedBy: updates.collectedBy?.trim() || existing.collectedBy,
+          notes: updates.notes !== undefined ? updates.notes.trim() : existing.notes,
+        });
+
+        if (linkedOrder) {
+          const siblingPayments = payments
+            .filter((p) => p.orderId === linkedOrder.id && p.id !== paymentId)
+            .map((p) => ({ amount: p.amount }));
+          const recomputed = recalculateOrderAfterPaymentsChange(linkedOrder.grandTotal, [
+            ...siblingPayments,
+            { amount: cleanAmount },
+          ]);
+          updatedPayment = stripUndefined({
+            ...updatedPayment,
+            cumulativeCashReceived: recomputed.cashReceived,
+            remainingBalance: recomputed.outstandingBalance,
+            collectionStatus: recomputed.collectionStatus,
+          });
+          const nextOrder: Order = {
+            ...linkedOrder,
+            cashReceived: recomputed.cashReceived,
+            outstandingBalance: recomputed.outstandingBalance,
+            paymentStatus: recomputed.paymentStatus,
+            updatedAt: now,
+          };
+          batch.set(doc(db, 'users', linkedOrder.shopId, 'orders', linkedOrder.id), nextOrder);
+          batch.set(doc(db, 'adminOrders', linkedOrder.id), nextOrder);
+        }
+
+        batch.set(doc(db, 'users', shopId, 'payments', paymentId), updatedPayment);
+        await batch.commit();
+        await appendAudit(
+          'PAYMENT_EDITED',
+          'Payment',
+          `${existing.receiptNumber} updated to ${settings.currencySymbol}${cleanAmount}`,
+          paymentId
+        );
+        notifyToast('success', `Payment ${existing.receiptNumber} updated.`);
+      } catch (err) {
+        handleFirestoreError(err, OperationType.UPDATE, `users/${shopId}/payments/${paymentId}`);
+      }
+    },
+    [appendAudit, isSuperAdmin, notifyToast, orders, payments, settings.currencySymbol]
+  );
+
+  const deletePaymentRecord = useCallback(
+    async (paymentId: string, shopId: string) => {
+      if (!isSuperAdmin) return;
+      const existing = payments.find((p) => p.id === paymentId && p.shopId === shopId);
+      if (!existing) return;
+      const now = new Date().toISOString();
+      const linkedOrder = existing.orderId ? orders.find((o) => o.id === existing.orderId) : undefined;
+
+      try {
+        const batch = writeBatch(db);
+        batch.delete(doc(db, 'users', shopId, 'payments', paymentId));
+        if (linkedOrder) {
+          const remaining = payments
+            .filter((p) => p.orderId === linkedOrder.id && p.id !== paymentId)
+            .map((p) => ({ amount: p.amount }));
+          const recomputed = recalculateOrderAfterPaymentsChange(linkedOrder.grandTotal, remaining);
+          const nextOrder: Order = {
+            ...linkedOrder,
+            cashReceived: recomputed.cashReceived,
+            outstandingBalance: recomputed.outstandingBalance,
+            paymentStatus: recomputed.paymentStatus,
+            updatedAt: now,
+          };
+          batch.set(doc(db, 'users', linkedOrder.shopId, 'orders', linkedOrder.id), nextOrder);
+          batch.set(doc(db, 'adminOrders', linkedOrder.id), nextOrder);
+        }
+        await batch.commit();
+        await appendAudit(
+          'PAYMENT_DELETED',
+          'Payment',
+          `Deleted ${existing.receiptNumber} (${settings.currencySymbol}${existing.amount})`,
+          paymentId
+        );
+        notifyToast('info', `Payment ${existing.receiptNumber} deleted.`);
+      } catch (err) {
+        handleFirestoreError(err, OperationType.DELETE, `users/${shopId}/payments/${paymentId}`);
+      }
+    },
+    [appendAudit, isSuperAdmin, notifyToast, orders, payments, settings.currencySymbol]
+  );
+
+  const updateLedgerEntry = useCallback(
+    async (
+      entryId: string,
+      shopId: string,
+      updates: {
+        entryType: ShopLedgerEntry['entryType'];
+        description: string;
+        debit: number;
+        credit: number;
+      }
+    ) => {
+      if (!isSuperAdmin) return;
+      const existing = shopLedgers.find((l) => l.id === entryId && l.shopId === shopId);
+      if (!existing) return;
+      const nextEntry: ShopLedgerEntry = {
+        ...existing,
+        entryType: updates.entryType,
+        description: updates.description.trim() || existing.description,
+        debit: roundMoney(Math.max(0, Number(updates.debit) || 0)),
+        credit: roundMoney(Math.max(0, Number(updates.credit) || 0)),
+      };
+      try {
+        await setDoc(doc(db, 'users', shopId, 'ledgers', entryId), nextEntry);
+        await appendAudit('LEDGER_ENTRY_EDITED', 'ShopLedger', `Edited ledger entry for ${existing.shopName}`, entryId);
+        notifyToast('success', 'Ledger entry updated.');
+      } catch (err) {
+        handleFirestoreError(err, OperationType.UPDATE, `users/${shopId}/ledgers/${entryId}`);
+      }
+    },
+    [appendAudit, isSuperAdmin, notifyToast, shopLedgers]
+  );
+
+  const deleteLedgerEntry = useCallback(
+    async (entryId: string, shopId: string) => {
+      if (!isSuperAdmin) return;
+      try {
+        await deleteDoc(doc(db, 'users', shopId, 'ledgers', entryId));
+        await appendAudit('LEDGER_ENTRY_DELETED', 'ShopLedger', `Deleted ledger entry ${entryId}`, entryId);
+        notifyToast('info', 'Ledger entry deleted.');
+      } catch (err) {
+        handleFirestoreError(err, OperationType.DELETE, `users/${shopId}/ledgers/${entryId}`);
+      }
+    },
+    [appendAudit, isSuperAdmin, notifyToast]
+  );
+
+  const updateStockMovement = useCallback(
+    async (movementId: string, updates: { note?: string; referenceId?: string }) => {
+      if (!isSuperAdmin) return;
+      const existing = stockMovements.find((m) => m.id === movementId);
+      if (!existing) return;
+      try {
+        await updateDoc(
+          doc(db, 'stockMovements', movementId),
+          stripUndefined({
+            note: updates.note !== undefined ? updates.note.trim() : existing.note,
+            referenceId:
+              updates.referenceId !== undefined ? updates.referenceId.trim() : existing.referenceId,
+          })
+        );
+        notifyToast('success', 'Stock movement record updated.');
+      } catch (err) {
+        handleFirestoreError(err, OperationType.UPDATE, `stockMovements/${movementId}`);
+      }
+    },
+    [isSuperAdmin, notifyToast, stockMovements]
+  );
+
+  const deleteStockMovement = useCallback(
+    async (movementId: string) => {
+      if (!isSuperAdmin) return;
+      try {
+        await deleteDoc(doc(db, 'stockMovements', movementId));
+        await appendAudit('STOCK_MOVEMENT_DELETED', 'StockMovement', `Deleted stock movement ${movementId}`, movementId);
+        notifyToast('info', 'Stock movement record deleted.');
+      } catch (err) {
+        handleFirestoreError(err, OperationType.DELETE, `stockMovements/${movementId}`);
+      }
+    },
+    [appendAudit, isSuperAdmin, notifyToast]
+  );
+
+  const updateOfflineSale = useCallback(
+    async (
+      saleId: string,
+      updates: {
+        customerName: string;
+        customerPhone?: string;
+        discount: number;
+        cashReceived: number;
+        paymentMethod: string;
+        notes?: string;
+      }
+    ) => {
+      if (!isSuperAdmin) return;
+      const existing = offlineSales.find((s) => s.id === saleId);
+      if (!existing) return;
+      const recomputed = recalculateOfflineSaleValues(existing, {
+        discount: updates.discount,
+        cashReceived: updates.cashReceived,
+      });
+      const now = new Date().toISOString();
+      try {
+        await updateDoc(
+          doc(db, 'offlineSales', saleId),
+          stripUndefined({
+            customerName: updates.customerName.trim() || existing.customerName,
+            customerPhone: updates.customerPhone !== undefined ? updates.customerPhone.trim() : existing.customerPhone,
+            discount: recomputed.discount,
+            grandTotal: recomputed.grandTotal,
+            cashReceived: recomputed.cashReceived,
+            outstandingBalance: recomputed.outstandingBalance,
+            paymentStatus: recomputed.paymentStatus,
+            paymentMethod: updates.paymentMethod.trim() || existing.paymentMethod,
+            notes: updates.notes !== undefined ? updates.notes.trim() : existing.notes,
+            updatedAt: now,
+          })
+        );
+        await appendAudit('OFFLINE_SALE_EDITED', 'OfflineSale', `Edited ${existing.transactionId}`, saleId);
+        notifyToast('success', `Offline sale ${existing.transactionId} updated.`);
+      } catch (err) {
+        handleFirestoreError(err, OperationType.UPDATE, `offlineSales/${saleId}`);
+      }
+    },
+    [appendAudit, isSuperAdmin, notifyToast, offlineSales]
+  );
+
+  const deleteOfflineSale = useCallback(
+    async (saleId: string) => {
+      if (!isSuperAdmin) return;
+      const existing = offlineSales.find((s) => s.id === saleId);
+      try {
+        await deleteDoc(doc(db, 'offlineSales', saleId));
+        await appendAudit(
+          'OFFLINE_SALE_DELETED',
+          'OfflineSale',
+          `Deleted ${existing?.transactionId || saleId}`,
+          saleId
+        );
+        notifyToast('info', `Offline sale ${existing?.transactionId || ''} deleted.`);
+      } catch (err) {
+        handleFirestoreError(err, OperationType.DELETE, `offlineSales/${saleId}`);
+      }
+    },
+    [appendAudit, isSuperAdmin, notifyToast, offlineSales]
+  );
+
+  const updateExpense = useCallback(
+    async (
+      expenseId: string,
+      updates: {
+        category: string;
+        amount: number;
+        description: string;
+        paymentMethod: string;
+        source: 'online' | 'offline' | 'shared';
+        reversed?: boolean;
+      }
+    ) => {
+      if (!isSuperAdmin) return;
+      const existing = expenses.find((e) => e.id === expenseId);
+      if (!existing) return;
+      const cleanAmount = roundMoney(Number(updates.amount));
+      if (!Number.isFinite(cleanAmount) || cleanAmount <= 0) {
+        notifyToast('error', 'Expense amount must be greater than zero.');
+        return;
+      }
+      const now = new Date().toISOString();
+      try {
+        await updateDoc(doc(db, 'expenses', expenseId), {
+          category: updates.category,
+          amount: cleanAmount,
+          description: updates.description.trim() || existing.description,
+          paymentMethod: updates.paymentMethod.trim() || existing.paymentMethod,
+          source: updates.source,
+          reversed: updates.reversed ?? existing.reversed,
+          updatedAt: now,
+        });
+        await appendAudit('EXPENSE_EDITED', 'Expense', `Edited ${existing.transactionId} (${updates.category})`, expenseId);
+        notifyToast('success', `Expense ${existing.transactionId} updated.`);
+      } catch (err) {
+        handleFirestoreError(err, OperationType.UPDATE, `expenses/${expenseId}`);
+      }
+    },
+    [appendAudit, expenses, isSuperAdmin, notifyToast]
+  );
+
+  const deleteExpense = useCallback(
+    async (expenseId: string) => {
+      if (!isSuperAdmin) return;
+      const existing = expenses.find((e) => e.id === expenseId);
+      try {
+        await deleteDoc(doc(db, 'expenses', expenseId));
+        await appendAudit('EXPENSE_DELETED', 'Expense', `Deleted ${existing?.transactionId || expenseId}`, expenseId);
+        notifyToast('info', `Expense ${existing?.transactionId || ''} deleted.`);
+      } catch (err) {
+        handleFirestoreError(err, OperationType.DELETE, `expenses/${expenseId}`);
+      }
+    },
+    [appendAudit, expenses, isSuperAdmin, notifyToast]
+  );
+
+  const adminDeleteShop = useCallback(
+    async (uid: string) => {
+      if (!isSuperAdmin) return;
+      const target = users.find((u) => u.uid === uid);
+      if (!target) return;
+      if (target.role === 'super_admin') {
+        notifyToast('error', 'The Super Administrator account cannot be deleted.');
+        return;
+      }
+      try {
+        await deleteDoc(doc(db, 'users', uid));
+        await appendAudit('SHOP_DELETED', 'User', `Deleted shop profile ${target.shopName || target.fullName}`, uid);
+        notifyToast('info', `Removed ${target.shopName || target.fullName}.`);
+      } catch (err) {
+        handleFirestoreError(err, OperationType.DELETE, `users/${uid}`);
+      }
+    },
+    [appendAudit, isSuperAdmin, notifyToast, users]
+  );
+
+  const deleteDeliveryRoute = useCallback(
+    async (routeId: string) => {
+      if (!isSuperAdmin) return;
+      const existing = deliveryRoutes.find((r) => r.id === routeId);
+      try {
+        await deleteDoc(doc(db, 'deliveryRoutes', routeId));
+        await appendAudit('ROUTE_DELETED', 'DeliveryRoute', `Deleted route ${existing?.routeName || routeId}`, routeId);
+        notifyToast('info', `Delivery route "${existing?.routeName || ''}" deleted.`);
+      } catch (err) {
+        handleFirestoreError(err, OperationType.DELETE, `deliveryRoutes/${routeId}`);
+      }
+    },
+    [appendAudit, deliveryRoutes, isSuperAdmin, notifyToast]
+  );
+
+  const editChatMessage = useCallback(
+    async (shopId: string, messageId: string, newText: string) => {
+      if (!currentUser) return;
+      const clean = newText.trim().slice(0, 2000);
+      if (!clean) return;
+      const targetShopId = isSuperAdmin ? shopId : currentUser.uid;
+      try {
+        await updateDoc(doc(db, 'users', targetShopId, 'messages', messageId), {
+          text: clean,
+          editedAt: new Date().toISOString(),
+        });
+        notifyToast('success', 'Message updated.');
+      } catch (err) {
+        handleFirestoreError(err, OperationType.UPDATE, `users/${targetShopId}/messages/${messageId}`);
+      }
+    },
+    [currentUser, isSuperAdmin, notifyToast]
+  );
+
+  const deleteChatMessage = useCallback(
+    async (shopId: string, messageId: string) => {
+      if (!currentUser) return;
+      const targetShopId = isSuperAdmin ? shopId : currentUser.uid;
+      try {
+        await deleteDoc(doc(db, 'users', targetShopId, 'messages', messageId));
+        notifyToast('info', 'Message deleted.');
+      } catch (err) {
+        handleFirestoreError(err, OperationType.DELETE, `users/${targetShopId}/messages/${messageId}`);
+      }
+    },
+    [currentUser, isSuperAdmin, notifyToast]
+  );
+
+  const togglePinChatMessage = useCallback(
+    async (shopId: string, messageId: string, pinned: boolean) => {
+      if (!currentUser) return;
+      const targetShopId = isSuperAdmin ? shopId : currentUser.uid;
+      try {
+        await updateDoc(doc(db, 'users', targetShopId, 'messages', messageId), { pinned });
+        notifyToast('info', pinned ? 'Message pinned to thread.' : 'Message unpinned.');
+      } catch (err) {
+        handleFirestoreError(err, OperationType.UPDATE, `users/${targetShopId}/messages/${messageId}`);
+      }
+    },
+    [currentUser, isSuperAdmin, notifyToast]
+  );
+
+  const toggleReactChatMessage = useCallback(
+    async (shopId: string, messageId: string, emoji: string) => {
+      if (!currentUser) return;
+      const targetShopId = isSuperAdmin ? shopId : currentUser.uid;
+      const existingMsg = (messagesByConversation[targetShopId] ?? []).find((m) => m.id === messageId);
+      const nextReactions = toggleReactionMap(existingMsg?.reactions, emoji, currentUser.uid);
+      try {
+        await updateDoc(doc(db, 'users', targetShopId, 'messages', messageId), {
+          reactions: nextReactions,
+        });
+      } catch (err) {
+        handleFirestoreError(err, OperationType.UPDATE, `users/${targetShopId}/messages/${messageId}`);
+      }
+    },
+    [currentUser, isSuperAdmin, messagesByConversation]
+  );
+
+  const broadcastChatMessage = useCallback(
+    async (params: { shopIds: string[]; text: string }): Promise<number> => {
+      if (!currentUser || !isSuperAdmin) return 0;
+      const clean = params.text.trim().slice(0, 2000);
+      if (!clean || params.shopIds.length === 0) return 0;
+
+      const uniqueIds = Array.from(new Set(params.shopIds));
+      const now = new Date().toISOString();
+      let sentCount = 0;
+
+      try {
+        // Chunk in groups of 100 shops (3 writes each = 300 ops, well under Firestore's 500 batch limit)
+        for (let i = 0; i < uniqueIds.length; i += 100) {
+          const chunk = uniqueIds.slice(i, i + 100);
+          const batch = writeBatch(db);
+          for (const sid of chunk) {
+            const shop = users.find((u) => u.uid === sid);
+            const existingConv = conversationsRef.current.find((c) => c.id === sid);
+            const msgId = makeId('msg');
+            const notifId = makeId('notif');
+            const msg: ChatMessage = {
+              id: msgId,
+              senderUid: currentUser.uid,
+              senderRole: 'super_admin',
+              senderName: currentUser.fullName,
+              text: clean,
+              pinned: false,
+              read: false,
+              createdAt: now,
+            };
+            const nextConv: Conversation = {
+              id: sid,
+              shopId: sid,
+              shopName: shop?.shopName || existingConv?.shopName || shop?.fullName || 'Shop',
+              lastMessage: clean.slice(0, 180),
+              unreadByAdmin: 0,
+              unreadByShop: (existingConv?.unreadByShop ?? 0) + 1,
+              updatedAt: now,
+            };
+            const notif: AppNotification = {
+              id: notifId,
+              recipientUid: sid,
+              recipientRole: 'shop',
+              title: `Broadcast from ${currentUser.fullName}`,
+              body: clean.slice(0, 140),
+              category: 'chat',
+              referenceId: sid,
+              read: false,
+              createdAt: now,
+            };
+            batch.set(doc(db, 'users', sid, 'conversations', sid), nextConv);
+            batch.set(doc(db, 'users', sid, 'messages', msgId), msg);
+            batch.set(doc(db, 'users', sid, 'notifications', notifId), notif);
+            sentCount++;
+          }
+          await batch.commit();
+        }
+        await appendAudit(
+          'CHAT_BROADCAST_SENT',
+          'Chat',
+          `Broadcast sent to ${sentCount} shop${sentCount === 1 ? '' : 's'}`
+        );
+        notifyToast('success', `Broadcast sent to ${sentCount} shop${sentCount === 1 ? '' : 's'}.`);
+        return sentCount;
+      } catch (err) {
+        handleFirestoreError(err, OperationType.WRITE, 'users/broadcast/messages');
+        return 0;
+      }
+    },
+    [appendAudit, currentUser, isSuperAdmin, notifyToast, users]
+  );
+
   const value: AppContextValue = {
     authReady,
     isSignedIn,
@@ -2470,6 +3195,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     removeFromCart,
     clearCart,
     saveShoppingList,
+    updateShoppingList,
     deleteShoppingList,
     signInWithGoogle,
     signInWithEmail,
@@ -2483,24 +3209,44 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     updatePendingOrder,
     requestOrderAmendment,
     adminUpdateOrderStatus,
+    adminEditOrder,
+    adminDeleteOrder,
     recordCashPayment,
+    updatePaymentRecord,
+    deletePaymentRecord,
     addManualLedgerAdjustment,
+    updateLedgerEntry,
+    deleteLedgerEntry,
     saveProduct,
     deleteOrArchiveProduct,
     adjustProductStock,
+    updateStockMovement,
+    deleteStockMovement,
     saveCategory,
     deleteCategory,
     createOfflineSale,
+    updateOfflineSale,
     reverseOfflineSale,
+    deleteOfflineSale,
     createExpense,
+    updateExpense,
     reverseExpense,
+    deleteExpense,
     adminUpdateShop,
+    adminDeleteShop,
     saveDeliveryRoute,
+    deleteDeliveryRoute,
     updateRouteSettlement,
     sendChatMessage,
+    editChatMessage,
+    deleteChatMessage,
+    togglePinChatMessage,
+    toggleReactChatMessage,
+    broadcastChatMessage,
     markConversationRead,
     markNotificationRead,
     markAllNotificationsRead,
+    archiveNotification,
     deleteNotification,
     updateSiteSettings,
     subscribeToConversation,

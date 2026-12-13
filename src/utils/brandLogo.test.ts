@@ -1,0 +1,27 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { getBrandMonogram, MAX_LOGO_DATA_URL_CHARS, validateBrandLogoUrl } from './brandLogo';
+
+test('Brand logo utilities', async (t) => {
+  await t.test('generates crisp two-letter monograms from brand names', () => {
+    assert.equal(getBrandMonogram('OMANS'), 'OM');
+    assert.equal(getBrandMonogram('Al Noor Foods'), 'AN');
+    assert.equal(getBrandMonogram('  '), 'OM');
+  });
+
+  await t.test('accepts empty, https, local path, and valid base64 image logo URLs', () => {
+    assert.deepEqual(validateBrandLogoUrl(''), { valid: true, normalized: '' });
+    assert.equal(validateBrandLogoUrl('https://cdn.example.com/logo.png').valid, true);
+    assert.equal(validateBrandLogoUrl('/assets/logo.svg').valid, true);
+    assert.equal(validateBrandLogoUrl('data:image/png;base64,iVBORw0KGgo=').valid, true);
+    assert.equal(validateBrandLogoUrl('data:image/svg+xml;base64,PHN2Zz4=').valid, true);
+  });
+
+  await t.test('rejects unsafe schemes, malformed URLs, and oversized uploads', () => {
+    assert.equal(validateBrandLogoUrl('javascript:alert(1)').valid, false);
+    assert.equal(validateBrandLogoUrl('not-a-valid-url').valid, false);
+    assert.equal(validateBrandLogoUrl('data:text/plain;base64,aGVsbG8=').valid, false);
+    const oversized = 'data:image/png;base64,' + 'A'.repeat(MAX_LOGO_DATA_URL_CHARS + 50);
+    assert.equal(validateBrandLogoUrl(oversized).valid, false);
+  });
+});

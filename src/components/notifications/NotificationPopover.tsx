@@ -1,0 +1,813 @@
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import {
+  Archive,
+  ArchiveRestore,
+  ArrowRight,
+  Bell,
+  BellOff,
+  Check,
+  CreditCard,
+  LogIn,
+  MessageSquare,
+  Package,
+  Paperclip,
+  Settings,
+  Store,
+  Trash2,
+  Truck,
+  X,
+} from 'lucide-react';
+import { useApp } from '../../contexts/AppContext';
+import { AppNotification } from '../../types';
+import { UserAvatar } from '../ui/Primitives';
+import {
+  extractOrderReference,
+  formatRelativeTime,
+  getNotificationCategoryLabel,
+  NotificationTab,
+  partitionNotifications,
+} from '../../utils/notifications';
+
+interface NotificationPopoverProps {
+  onNavigate: (tab: string) => void;
+  onOpenChat?: (shopId: string) => void;
+  onRequireSignIn: () => void;
+}
+
+export function NotificationPopover({
+  onNavigate,
+  onOpenChat,
+  onRequireSignIn,
+}: NotificationPopoverProps) {
+  const {
+    isSignedIn,
+    isSuperAdmin,
+    currentUser,
+    settings,
+    users,
+    orders,
+    notifications,
+    markNotificationRead,
+    markAllNotificationsRead,
+    archiveNotification,
+    deleteNotification,
+    adminUpdateOrderStatus,
+    adminUpdateShop,
+    completeShopProfile,
+    notifyToast,
+  } = useApp();
+
+  const [open, setOpen] = useState(false);
+  const [activeTab, setActiveTab] = useState<NotificationTab>('inbox');
+  const [settingsMode, setSettingsMode] = useState(false);
+  const [busyId, setBusyId] = useState<string | null>(null);
+  const [savingPrefs, setSavingPrefs] = useState(false);
+
+  const containerRef = useRef<HTMLDivElement>(null);
+
+  const partitioned = useMemo(
+    () => partitionNotifications(notifications),
+    [notifications]
+  );
+
+  const usersByUid = useMemo(() => {
+    const map: Record<string, (typeof users)[number]> = {};
+    users.forEach((u) => {
+      map[u.uid] = u;
+    });
+    return map;
+  }, [users]);
+
+  const ordersById = useMemo(() => {
+    const map: Record<string, (typeof orders)[number]> = {};
+    orders.forEach((o) => {
+      map[o.id] = o;
+      map[o.orderNumber] = o;
+    });
+    return map;
+  }, [orders]);
+
+  // Close on outside click & Escape
+  useEffect(() => {
+    if (!open) return;
+    const handlePointerDown = (e: MouseEvent) => {
+      if (containerRef.current && !containerRef.current.contains(e.target as Node)) {
+        setOpen(false);
+        setSettingsMode(false);
+      }
+    };
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setOpen(false);
+        setSettingsMode(false);
+      }
+    };
+    document.addEventListener('mousedown', handlePointerDown);
+    document.addEventListener('keydown', handleKeyDown);
+    return () => {
+      document.removeEventListener('mousedown', handlePointerDown);
+      document.removeEventListener('keydown', handleKeyDown);
+    };
+  }, [open]);
+
+  const visibleList = useMemo(() => {
+    if (activeTab === 'inbox') return partitioned.inbox;
+    if (activeTab === 'general') return partitioned.general;
+    return partitioned.archived;
+  }, [activeTab, partitioned]);
+
+  const handleOpenNotification = (notif: AppNotification) => {
+    if (!notif.read && isSignedIn) {
+      void markNotificationRead(notif.id);
+    }
+    setOpen(false);
+    setSettingsMode(false);
+
+    if (notif.category === 'chat') {
+      if (isSuperAdmin && notif.referenceId && onOpenChat) {
+        onOpenChat(notif.referenceId);
+      } else {
+        onNavigate(isSuperAdmin ? 'chat' : 'shop-chat');
+      }
+      return;
+    }
+
+    if (notif.category === 'order') {
+      onNavigate(isSuperAdmin ? 'orders' : 'shop-orders');
+      return;
+    }
+
+    if (notif.category === 'payment') {
+      onNavigate(isSuperAdmin ? 'payments' : 'shop-payments');
+      return;
+    }
+
+    if (notif.category === 'shop') {
+      onNavigate(isSuperAdmin ? 'shops' : 'shop-profile');
+      return;
+    }
+
+    if (notif.category === 'inventory') {
+      onNavigate(isSuperAdmin ? 'inventory' : 'shop-products');
+      return;
+    }
+
+    if (notif.category === 'delivery') {
+      onNavigate(isSuperAdmin ? 'delivery' : 'shop-orders');
+      return;
+    }
+
+    onNavigate('notifications');
+  };
+
+  const handleOrderDecision = async (
+    notif: AppNotification,
+    orderId: string,
+    status: 'Approved' | 'Rejected'
+  ) => {
+    setBusyId(notif.id);
+    try {
+      await adminUpdateOrderStatus(orderId, status);
+      if (!notif.read) {
+        await markNotificationRead(notif.id);
+      }
+    } finally {
+      setBusyId(null);
+    }
+  };
+
+  const handleShopDecision = async (
+    notif: AppNotification,
+    shopUid: string,
+    accountStatus: 'active' | 'suspended'
+  ) => {
+    setBusyId(notif.id);
+    try {
+      await adminUpdateShop(shopUid, { accountStatus });
+      if (!notif.read) {
+        await markNotificationRead(notif.id);
+      }
+    } finally {
+      setBusyId(null);
+    }
+  };
+
+  const handleToggleShopPref = async (
+    key: 'notifyOrders' | 'notifyPayments' | 'notifyChat'
+  ) => {
+    if (!currentUser || isSuperAdmin) return;
+    setSavingPrefs(true);
+    try {
+      const nextVal = !(currentUser[key] ?? true);
+      await completeShopProfile({ [key]: nextVal });
+      notifyToast('success', 'Notification preference updated.');
+    } finally {
+      setSavingPrefs(false);
+    }
+  };
+
+  const renderCategoryIcon = (category: AppNotification['category']) => {
+    switch (category) {
+      case 'chat':
+        return <MessageSquare className="w-4 h-4" />;
+      case 'payment':
+        return <CreditCard className="w-4 h-4" />;
+      case 'shop':
+        return <Store className="w-4 h-4" />;
+      case 'delivery':
+        return <Truck className="w-4 h-4" />;
+      case 'inventory':
+      case 'order':
+        return <Package className="w-4 h-4" />;
+      default:
+        return <Bell className="w-4 h-4" />;
+    }
+  };
+
+  const getReferenceLinkLabel = (
+    notif: AppNotification,
+    matchedOrder?: (typeof orders)[number]
+  ): string | null => {
+    if (matchedOrder) {
+      return `Order #${matchedOrder.orderNumber} · ₹${matchedOrder.grandTotal.toLocaleString('en-IN')}`;
+    }
+    const extracted = extractOrderReference(notif);
+    if (extracted) {
+      return `Order ${extracted}`;
+    }
+    if (notif.category === 'payment') return 'View payment record';
+    if (notif.category === 'chat') return 'Open direct message';
+    if (notif.category === 'delivery') return 'View delivery route';
+    return null;
+  };
+
+  return (
+    <div ref={containerRef} className="relative">
+      <button
+        type="button"
+        onClick={() => {
+          setOpen((v) => {
+            if (v) setSettingsMode(false);
+            return !v;
+          });
+        }}
+        aria-label="Notifications"
+        aria-expanded={open}
+        aria-haspopup="dialog"
+        className={`relative min-h-[40px] min-w-[40px] flex items-center justify-center rounded-xl border transition-colors ${
+          open
+            ? 'bg-[#EFEFF2] dark:bg-[#262931] border-[#D7DBE3] dark:border-[#3D414C] text-[#17191C] dark:text-white'
+            : 'border-[#E9EBEF] dark:border-[#30333A] bg-white dark:bg-[#191B20] hover:border-[#D3D7DF] dark:hover:border-[#3D414C]'
+        }`}
+      >
+        <Bell className="w-4 h-4" />
+        {partitioned.unreadCount > 0 && (
+          <span className="absolute -top-1 -right-1 min-w-[18px] h-[18px] px-1 rounded-full bg-[var(--accent)] text-[var(--accent-foreground)] text-[10px] font-mono-num font-semibold flex items-center justify-center">
+            {partitioned.unreadCount > 99 ? '99+' : partitioned.unreadCount}
+          </span>
+        )}
+      </button>
+
+      {open && (
+        <div
+          role="dialog"
+          aria-label="Notifications panel"
+          className="fixed left-3 right-3 top-[68px] sm:absolute sm:left-auto sm:right-0 sm:top-full sm:mt-3 sm:w-[416px] sm:max-w-[416px] z-50"
+        >
+          {/* Upward caret pointer anchored under the bell button on tablet/desktop */}
+          <div
+            aria-hidden="true"
+            className="hidden sm:block absolute -top-[6px] right-[14px] w-3 h-3 rotate-45 bg-white dark:bg-[#191B20] border-l border-t border-[#E6E8EE] dark:border-[#30333A] z-10"
+          />
+
+          {/* Floating card container */}
+          <div className="relative rounded-2xl bg-white dark:bg-[#191B20] border border-[#E6E8EE] dark:border-[#30333A] shadow-[0_20px_54px_-12px_rgba(16,17,20,0.18)] dark:shadow-[0_24px_60px_-12px_rgba(0,0,0,0.65)] overflow-hidden">
+            {/* Header */}
+            <div className="px-5 pt-4 pb-3 flex items-center justify-between gap-3">
+              <h2 className="text-[15px] font-semibold tracking-[-0.01em] text-[#17191C] dark:text-[#F5F5F5]">
+                {settingsMode ? 'Notification Preferences' : 'Notifications'}
+              </h2>
+              {settingsMode ? (
+                <button
+                  type="button"
+                  onClick={() => setSettingsMode(false)}
+                  className="text-xs font-medium text-[#6B7280] dark:text-[#A1A5AE] hover:text-[#17191C] dark:hover:text-white inline-flex items-center gap-1 transition-colors"
+                >
+                  <X className="w-3.5 h-3.5" />
+                  <span>Done</span>
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  disabled={!isSignedIn || partitioned.unreadCount === 0}
+                  onClick={() => void markAllNotificationsRead()}
+                  className="text-xs font-medium text-[#858B95] hover:text-[#17191C] dark:hover:text-white disabled:opacity-45 disabled:cursor-not-allowed transition-colors"
+                >
+                  Mark all as read
+                </button>
+              )}
+            </div>
+
+            {/* Tabs + Settings Gear Bar */}
+            {!settingsMode && (
+              <div className="px-5 border-b border-[#ECEDF1] dark:border-[#2C2F37] flex items-center justify-between gap-2">
+                <div className="flex items-center gap-4" role="tablist" aria-label="Notification categories">
+                  <button
+                    type="button"
+                    role="tab"
+                    aria-selected={activeTab === 'inbox'}
+                    onClick={() => setActiveTab('inbox')}
+                    className={`relative pb-3 text-[13px] inline-flex items-center gap-1.5 transition-colors whitespace-nowrap ${
+                      activeTab === 'inbox'
+                        ? 'font-semibold text-[#17191C] dark:text-white'
+                        : 'font-medium text-[#858B95] hover:text-[#17191C] dark:hover:text-white'
+                    }`}
+                  >
+                    <span>Inbox</span>
+                    <span
+                      className={`min-w-[20px] h-[20px] px-1.5 rounded-full text-[11px] font-mono-num font-semibold inline-flex items-center justify-center ${
+                        activeTab === 'inbox' || partitioned.inboxUnreadCount > 0
+                          ? 'bg-[#17191C] text-white dark:bg-[#F5F5F5] dark:text-[#101114]'
+                          : 'bg-[#F0F1F4] dark:bg-[#262931] text-[#6B7280] dark:text-[#A1A5AE]'
+                      }`}
+                    >
+                      {partitioned.inboxUnreadCount > 0
+                        ? partitioned.inboxUnreadCount
+                        : partitioned.inbox.length}
+                    </span>
+                    {activeTab === 'inbox' && (
+                      <span className="absolute left-0 right-0 -bottom-px h-[2px] rounded-full bg-[#17191C] dark:bg-white" />
+                    )}
+                  </button>
+
+                  <button
+                    type="button"
+                    role="tab"
+                    aria-selected={activeTab === 'general'}
+                    onClick={() => setActiveTab('general')}
+                    className={`relative pb-3 text-[13px] inline-flex items-center gap-1.5 transition-colors whitespace-nowrap ${
+                      activeTab === 'general'
+                        ? 'font-semibold text-[#17191C] dark:text-white'
+                        : 'font-medium text-[#858B95] hover:text-[#17191C] dark:hover:text-white'
+                    }`}
+                  >
+                    <span>General</span>
+                    <span className="min-w-[22px] h-[20px] px-1.5 rounded-full bg-[#F0F1F4] dark:bg-[#262931] text-[#6B7280] dark:text-[#A1A5AE] text-[11px] font-mono-num font-medium inline-flex items-center justify-center">
+                      {partitioned.general.length}
+                    </span>
+                    {activeTab === 'general' && (
+                      <span className="absolute left-0 right-0 -bottom-px h-[2px] rounded-full bg-[#17191C] dark:bg-white" />
+                    )}
+                  </button>
+
+                  <span
+                    aria-hidden="true"
+                    className="h-3.5 w-px bg-[#E5E7EB] dark:bg-[#30333A] mb-3"
+                  />
+
+                  <button
+                    type="button"
+                    role="tab"
+                    aria-selected={activeTab === 'archived'}
+                    onClick={() => setActiveTab('archived')}
+                    className={`relative pb-3 text-[13px] inline-flex items-center gap-1.5 transition-colors whitespace-nowrap ${
+                      activeTab === 'archived'
+                        ? 'font-semibold text-[#17191C] dark:text-white'
+                        : 'font-medium text-[#858B95] hover:text-[#17191C] dark:hover:text-white'
+                    }`}
+                  >
+                    <span>Archived</span>
+                    {partitioned.archived.length > 0 && (
+                      <span className="min-w-[20px] h-[20px] px-1.5 rounded-full bg-[#F0F1F4] dark:bg-[#262931] text-[#6B7280] dark:text-[#A1A5AE] text-[11px] font-mono-num font-medium inline-flex items-center justify-center">
+                        {partitioned.archived.length}
+                      </span>
+                    )}
+                    {activeTab === 'archived' && (
+                      <span className="absolute left-0 right-0 -bottom-px h-[2px] rounded-full bg-[#17191C] dark:bg-white" />
+                    )}
+                  </button>
+                </div>
+
+                <button
+                  type="button"
+                  onClick={() => setSettingsMode(true)}
+                  aria-label="Notification preferences"
+                  title="Notification preferences"
+                  className="mb-2.5 p-1.5 rounded-lg text-[#858B95] hover:text-[#17191C] dark:hover:text-white hover:bg-[#F4F5F7] dark:hover:bg-[#24272F] transition-colors shrink-0"
+                >
+                  <Settings className="w-4 h-4" />
+                </button>
+              </div>
+            )}
+
+            {/* Body: Preferences Mode OR Notification Feed */}
+            {settingsMode ? (
+              <div className="p-5 space-y-4">
+                {!isSignedIn ? (
+                  <div className="text-center py-4 space-y-3">
+                    <div className="w-10 h-10 rounded-full bg-[#F4F5F7] dark:bg-[#24272F] mx-auto flex items-center justify-center text-[#858B95]">
+                      <Bell className="w-4 h-4" />
+                    </div>
+                    <div>
+                      <p className="text-sm font-semibold text-[#17191C] dark:text-white">
+                        Sign in to customize alerts
+                      </p>
+                      <p className="text-xs text-[#858B95] mt-1">
+                        Choose which order, payment, and message notifications you receive.
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setOpen(false);
+                        setSettingsMode(false);
+                        onRequireSignIn();
+                      }}
+                      className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-semibold bg-[var(--accent)] text-[var(--accent-foreground)] hover:opacity-95"
+                    >
+                      <LogIn className="w-3.5 h-3.5" />
+                      <span>Sign In</span>
+                    </button>
+                  </div>
+                ) : isSuperAdmin ? (
+                  <div className="space-y-3">
+                    <p className="text-xs text-[#858B95] leading-relaxed">
+                      Executive Admin automatically receives real-time alerts for incoming shop orders, new shop registrations, direct messages, and cash collections.
+                    </p>
+                    <div className="divide-y divide-[#ECEDF1] dark:divide-[#2C2F37] rounded-xl border border-[#ECEDF1] dark:border-[#2C2F37] px-3.5">
+                      {[
+                        { label: 'Incoming Shop Orders', detail: 'Instant approval alerts in Inbox' },
+                        { label: 'New Shop Accounts', detail: 'Approve or suspend from popover' },
+                        { label: 'Direct Shop Messages', detail: 'Live message thread alerts' },
+                      ].map((row) => (
+                        <div key={row.label} className="py-2.5 flex items-center justify-between gap-3">
+                          <div>
+                            <div className="text-xs font-semibold text-[#17191C] dark:text-white">
+                              {row.label}
+                            </div>
+                            <div className="text-[11px] text-[#858B95]">{row.detail}</div>
+                          </div>
+                          <span className="text-[11px] font-medium text-emerald-600 dark:text-emerald-400">
+                            Active
+                          </span>
+                        </div>
+                      ))}
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setOpen(false);
+                        setSettingsMode(false);
+                        onNavigate('admin-profile');
+                      }}
+                      className="w-full py-2.5 px-3.5 rounded-xl border border-[#E6E8EE] dark:border-[#30333A] text-xs font-semibold hover:border-[var(--accent)] transition-colors flex items-center justify-between"
+                    >
+                      <span>Open Executive Profile & Branding</span>
+                      <ArrowRight className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+                ) : (
+                  <div className="space-y-2.5">
+                    <p className="text-xs text-[#858B95]">
+                      Control which live updates appear in your {settings.brandName} notification tray.
+                    </p>
+                    {(
+                      [
+                        {
+                          key: 'notifyOrders',
+                          label: 'Order & Dispatch Updates',
+                          desc: 'Approvals, packing, and delivery status changes',
+                        },
+                        {
+                          key: 'notifyPayments',
+                          label: 'Payment & Ledger Receipts',
+                          desc: 'Confirmed cash collections and balance updates',
+                        },
+                        {
+                          key: 'notifyChat',
+                          label: 'Direct Messages',
+                          desc: 'Replies and broadcasts from the executive team',
+                        },
+                      ] as const
+                    ).map((pref) => {
+                      const enabled = currentUser?.[pref.key] ?? true;
+                      return (
+                        <button
+                          key={pref.key}
+                          type="button"
+                          disabled={savingPrefs}
+                          onClick={() => void handleToggleShopPref(pref.key)}
+                          role="switch"
+                          aria-checked={enabled}
+                          className="w-full p-3 rounded-xl border border-[#ECEDF1] dark:border-[#2C2F37] hover:border-[#D7DBE3] dark:hover:border-[#3B3F4A] flex items-center justify-between gap-3 text-left transition-colors"
+                        >
+                          <div className="min-w-0">
+                            <div className="text-xs font-semibold text-[#17191C] dark:text-white">
+                              {pref.label}
+                            </div>
+                            <div className="text-[11px] text-[#858B95] mt-0.5">{pref.desc}</div>
+                          </div>
+                          <span
+                            className={`w-9 h-5 rounded-full p-0.5 transition-colors shrink-0 flex items-center ${
+                              enabled
+                                ? 'bg-[var(--accent)] justify-end'
+                                : 'bg-[#D8DCE3] dark:bg-[#353942] justify-start'
+                            }`}
+                          >
+                            <span className="w-4 h-4 rounded-full bg-white shadow-sm block" />
+                          </span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+            ) : !isSignedIn ? (
+              <div className="px-6 py-10 text-center space-y-3">
+                <div className="w-11 h-11 rounded-full bg-[#F4F5F7] dark:bg-[#24272F] mx-auto flex items-center justify-center text-[#858B95]">
+                  <Bell className="w-5 h-5" />
+                </div>
+                <div>
+                  <p className="text-sm font-semibold text-[#17191C] dark:text-white">
+                    Live notifications await
+                  </p>
+                  <p className="text-xs text-[#858B95] mt-1 max-w-[260px] mx-auto leading-relaxed">
+                    Sign in to track real-time order approvals, delivery dispatches, payment receipts, and direct messages.
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setOpen(false);
+                    onRequireSignIn();
+                  }}
+                  className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-semibold bg-[var(--accent)] text-[var(--accent-foreground)] hover:opacity-95"
+                >
+                  <LogIn className="w-3.5 h-3.5" />
+                  <span>Sign In</span>
+                </button>
+              </div>
+            ) : visibleList.length === 0 ? (
+              <div className="px-6 py-10 text-center space-y-2.5">
+                <div className="w-11 h-11 rounded-full bg-[#F4F5F7] dark:bg-[#24272F] mx-auto flex items-center justify-center text-[#858B95]">
+                  {activeTab === 'archived' ? (
+                    <Archive className="w-5 h-5" />
+                  ) : (
+                    <BellOff className="w-5 h-5" />
+                  )}
+                </div>
+                <p className="text-sm font-semibold text-[#17191C] dark:text-white">
+                  {activeTab === 'archived'
+                    ? 'No archived notifications'
+                    : activeTab === 'inbox'
+                    ? 'Inbox is all caught up'
+                    : 'No notifications yet'}
+                </p>
+                <p className="text-xs text-[#858B95] max-w-[250px] mx-auto leading-relaxed">
+                  {activeTab === 'archived'
+                    ? 'Notifications you archive will stay tucked away here until you restore or delete them.'
+                    : 'Order updates, cash payment receipts, and messages will appear here in real time.'}
+                </p>
+              </div>
+            ) : (
+              <div className="max-h-[410px] overflow-y-auto divide-y divide-[#ECEDF1] dark:divide-[#2B2E36]">
+                {visibleList.slice(0, 25).map((notif) => {
+                  const matchedOrder = notif.referenceId
+                    ? ordersById[notif.referenceId]
+                    : undefined;
+                  const matchedShop =
+                    isSuperAdmin && notif.referenceId
+                      ? usersByUid[notif.referenceId] ||
+                        (matchedOrder ? usersByUid[matchedOrder.shopId] : undefined)
+                      : undefined;
+
+                  const canApproveOrder =
+                    isSuperAdmin &&
+                    !notif.archived &&
+                    notif.category === 'order' &&
+                    matchedOrder &&
+                    matchedOrder.status === 'Pending';
+
+                  const canApproveShop =
+                    isSuperAdmin &&
+                    !notif.archived &&
+                    notif.category === 'shop' &&
+                    matchedShop &&
+                    matchedShop.accountStatus === 'pending';
+
+                  const refLinkLabel = getReferenceLinkLabel(notif, matchedOrder);
+                  const isBusy = busyId === notif.id;
+
+                  return (
+                    <div
+                      key={notif.id}
+                      className="px-5 py-3.5 hover:bg-[#F7F8FA] dark:hover:bg-[#20232B] transition-colors group"
+                    >
+                      <div className="flex items-start gap-3">
+                        {/* Avatar / Category Icon */}
+                        <div className="relative shrink-0 mt-0.5">
+                          {isSuperAdmin && matchedShop ? (
+                            <UserAvatar
+                              src={matchedShop.avatarUrl}
+                              name={matchedShop.shopName || matchedShop.fullName}
+                              fallbackName={matchedShop.fullName}
+                              size="md"
+                            />
+                          ) : !isSuperAdmin && settings.adminAvatarUrl ? (
+                            <UserAvatar
+                              src={settings.adminAvatarUrl}
+                              name={settings.adminDisplayName || settings.brandName}
+                              size="md"
+                              tone="accent"
+                            />
+                          ) : (
+                            <div className="w-9 h-9 rounded-full bg-[#F2F4F7] dark:bg-[#252831] text-[#4B5563] dark:text-[#D1D5DB] flex items-center justify-center">
+                              {renderCategoryIcon(notif.category)}
+                            </div>
+                          )}
+                          {!notif.read && !notif.archived && (
+                            <span
+                              aria-hidden="true"
+                              className="absolute -bottom-0.5 -right-0.5 w-2.5 h-2.5 rounded-full bg-emerald-500 ring-2 ring-white dark:ring-[#191B20]"
+                            />
+                          )}
+                        </div>
+
+                        {/* Content */}
+                        <div className="flex-1 min-w-0">
+                          <button
+                            type="button"
+                            onClick={() => handleOpenNotification(notif)}
+                            className="text-left block w-full"
+                          >
+                            <p className="text-[13px] leading-[1.38] text-[#17191C] dark:text-[#F5F5F5]">
+                              <span className="font-semibold">{notif.title}</span>
+                              {notif.body && (
+                                <span className="text-[#5C6370] dark:text-[#A5AAB4] font-normal">
+                                  {' '}
+                                  — {notif.body}
+                                </span>
+                              )}
+                            </p>
+                          </button>
+
+                          <div className="mt-1 flex items-center gap-1.5 text-[11.5px] text-[#858B95]">
+                            <span>{formatRelativeTime(notif.createdAt)}</span>
+                            <span aria-hidden="true">·</span>
+                            <span>
+                              {matchedShop?.shopName ||
+                                getNotificationCategoryLabel(notif.category)}
+                            </span>
+                          </div>
+
+                          {/* Contextual Inline Action Buttons (Approve / Reject) */}
+                          {canApproveOrder && matchedOrder && (
+                            <div className="mt-2.5 flex items-center gap-2">
+                              <button
+                                type="button"
+                                disabled={isBusy}
+                                onClick={() =>
+                                  void handleOrderDecision(notif, matchedOrder.id, 'Rejected')
+                                }
+                                className="px-3 py-1.5 rounded-lg text-xs font-medium border border-[#E2E5EC] dark:border-[#343842] bg-white dark:bg-[#191B20] text-[#17191C] dark:text-[#F5F5F5] hover:border-red-400 hover:text-red-600 dark:hover:text-red-400 disabled:opacity-50 transition-colors"
+                              >
+                                Decline
+                              </button>
+                              <button
+                                type="button"
+                                disabled={isBusy}
+                                onClick={() =>
+                                  void handleOrderDecision(notif, matchedOrder.id, 'Approved')
+                                }
+                                className="px-3.5 py-1.5 rounded-lg text-xs font-semibold bg-[var(--accent)] text-[var(--accent-foreground)] hover:opacity-95 disabled:opacity-50 transition-opacity"
+                              >
+                                Approve
+                              </button>
+                            </div>
+                          )}
+
+                          {canApproveShop && matchedShop && (
+                            <div className="mt-2.5 flex items-center gap-2">
+                              <button
+                                type="button"
+                                disabled={isBusy}
+                                onClick={() =>
+                                  void handleShopDecision(notif, matchedShop.uid, 'suspended')
+                                }
+                                className="px-3 py-1.5 rounded-lg text-xs font-medium border border-[#E2E5EC] dark:border-[#343842] bg-white dark:bg-[#191B20] text-[#17191C] dark:text-[#F5F5F5] hover:border-red-400 hover:text-red-600 dark:hover:text-red-400 disabled:opacity-50 transition-colors"
+                              >
+                                Decline
+                              </button>
+                              <button
+                                type="button"
+                                disabled={isBusy}
+                                onClick={() =>
+                                  void handleShopDecision(notif, matchedShop.uid, 'active')
+                                }
+                                className="px-3.5 py-1.5 rounded-lg text-xs font-semibold bg-[var(--accent)] text-[var(--accent-foreground)] hover:opacity-95 disabled:opacity-50 transition-opacity"
+                              >
+                                Accept
+                              </button>
+                            </div>
+                          )}
+
+                          {/* Paperclip / Order Reference Link */}
+                          {!canApproveOrder && !canApproveShop && refLinkLabel && (
+                            <button
+                              type="button"
+                              onClick={() => handleOpenNotification(notif)}
+                              className="mt-2 inline-flex items-center gap-1.5 text-xs font-medium text-[#525866] dark:text-[#B4B9C3] hover:text-[var(--accent)] transition-colors"
+                            >
+                              <Paperclip className="w-3.5 h-3.5 text-[#858B95]" />
+                              <span className="truncate max-w-[240px]">{refLinkLabel}</span>
+                            </button>
+                          )}
+                        </div>
+
+                        {/* Right Column: Unread Dot + Subtle Row Actions */}
+                        <div className="flex flex-col items-end justify-between gap-2 shrink-0 pt-1">
+                          {!notif.read && !notif.archived ? (
+                            <span
+                              aria-label="Unread"
+                              className="w-2 h-2 rounded-full bg-[var(--accent)]"
+                            />
+                          ) : (
+                            <span className="w-2 h-2" aria-hidden="true" />
+                          )}
+
+                          <div className="flex items-center gap-0.5 opacity-0 group-hover:opacity-100 focus-within:opacity-100 transition-opacity">
+                            {!notif.read && !notif.archived && (
+                              <button
+                                type="button"
+                                onClick={() => void markNotificationRead(notif.id)}
+                                title="Mark as read"
+                                aria-label={`Mark "${notif.title}" as read`}
+                                className="p-1 rounded-md text-[#858B95] hover:text-[var(--accent)] hover:bg-white dark:hover:bg-[#2A2D36]"
+                              >
+                                <Check className="w-3.5 h-3.5" />
+                              </button>
+                            )}
+                            <button
+                              type="button"
+                              onClick={() =>
+                                void archiveNotification(notif.id, !notif.archived)
+                              }
+                              title={notif.archived ? 'Restore to Inbox' : 'Archive'}
+                              aria-label={
+                                notif.archived
+                                  ? `Restore "${notif.title}"`
+                                  : `Archive "${notif.title}"`
+                              }
+                              className="p-1 rounded-md text-[#858B95] hover:text-[#17191C] dark:hover:text-white hover:bg-white dark:hover:bg-[#2A2D36]"
+                            >
+                              {notif.archived ? (
+                                <ArchiveRestore className="w-3.5 h-3.5" />
+                              ) : (
+                                <Archive className="w-3.5 h-3.5" />
+                              )}
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => void deleteNotification(notif.id)}
+                              title="Delete"
+                              aria-label={`Delete "${notif.title}"`}
+                              className="p-1 rounded-md text-[#858B95] hover:text-red-600 hover:bg-white dark:hover:bg-[#2A2D36]"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                            </button>
+                          </div>
+                        </div>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+
+            {/* Footer */}
+            {!settingsMode && isSignedIn && (
+              <div className="px-5 py-2.5 border-t border-[#ECEDF1] dark:border-[#2C2F37] bg-[#FAFBFD] dark:bg-[#15171C] flex items-center justify-between">
+                <span className="text-[11.5px] text-[#858B95]">
+                  {partitioned.unreadCount > 0
+                    ? `${partitioned.unreadCount} unread`
+                    : 'All caught up'}
+                </span>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setOpen(false);
+                    onNavigate('notifications');
+                  }}
+                  className="text-xs font-semibold text-[#17191C] dark:text-[#F5F5F5] hover:text-[var(--accent)] inline-flex items-center gap-1 transition-colors"
+                >
+                  <span>View all notifications</span>
+                  <ArrowRight className="w-3.5 h-3.5" />
+                </button>
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}

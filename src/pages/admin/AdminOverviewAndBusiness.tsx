@@ -22,17 +22,19 @@ import {
   Building2,
   CheckCircle2,
   Download,
+  Edit3,
   FileText,
   Package,
   Plus,
   RotateCcw,
   ShoppingBag,
+  Trash2,
   TrendingUp,
   Wallet,
   XCircle,
 } from 'lucide-react';
 import { useApp } from '../../contexts/AppContext';
-import type { DateRangePreset, ExpenseCategory, Order } from '../../types';
+import type { DateRangePreset, Expense, ExpenseCategory, OfflineSale, Order } from '../../types';
 import {
   computeCombinedMetrics,
   computeOfflineMetrics,
@@ -53,6 +55,7 @@ import {
   StatusText,
   UserAvatar,
 } from '../../components/ui/Primitives';
+import { ConfirmDeleteModal } from '../../components/ui/ConfirmDeleteModal';
 import { OrderProductsPopup } from '../../components/admin/OrderProductsPopup';
 
 const CHART_COLORS = ['#2563EB', '#16A34A', '#D97706', '#64748B', '#DC2626', '#7C3AED'];
@@ -883,13 +886,21 @@ export function OfflineBusinessView() {
     offlineSales,
     expenses,
     createOfflineSale,
+    updateOfflineSale,
     reverseOfflineSale,
+    deleteOfflineSale,
     createExpense,
+    updateExpense,
     reverseExpense,
+    deleteExpense,
   } = useApp();
 
   const [saleModalOpen, setSaleModalOpen] = useState(false);
   const [expModalOpen, setExpModalOpen] = useState(false);
+  const [editingSale, setEditingSale] = useState<OfflineSale | null>(null);
+  const [deleteSaleTarget, setDeleteSaleTarget] = useState<OfflineSale | null>(null);
+  const [editingExp, setEditingExp] = useState<Expense | null>(null);
+  const [deleteExpTarget, setDeleteExpTarget] = useState<Expense | null>(null);
   const [customerName, setCustomerName] = useState('');
   const [customerPhone, setCustomerPhone] = useState('');
   const [selectedProdId, setSelectedProdId] = useState(products[0]?.id || '');
@@ -936,14 +947,25 @@ export function OfflineBusinessView() {
   const handleSaveExpense = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!expDesc.trim() || expAmount <= 0) return;
-    await createExpense({
-      category: expCategory,
-      amount: expAmount,
-      description: expDesc,
-      paymentMethod: 'Cash',
-      source: expSource,
-    });
+    if (editingExp) {
+      await updateExpense(editingExp.id, {
+        category: expCategory,
+        amount: expAmount,
+        description: expDesc,
+        paymentMethod: editingExp.paymentMethod || 'Cash',
+        source: expSource,
+      });
+    } else {
+      await createExpense({
+        category: expCategory,
+        amount: expAmount,
+        description: expDesc,
+        paymentMethod: 'Cash',
+        source: expSource,
+      });
+    }
     setExpModalOpen(false);
+    setEditingExp(null);
     setExpAmount(0);
     setExpDesc('');
   };
@@ -1020,19 +1042,45 @@ export function OfflineBusinessView() {
                     <td className="py-3 text-right font-mono-num">{formatCurrency(s.grandTotal, sym)}</td>
                     <td className="py-3 text-right font-mono-num text-emerald-600 dark:text-emerald-400">{formatCurrency(s.cashReceived, sym)}</td>
                     <td className="py-3 text-right font-mono-num text-amber-600 dark:text-amber-400">{formatCurrency(s.outstandingBalance, sym)}</td>
-                    <td className="py-3 text-right">
-                      {!s.reversed ? (
+                    <td className="py-3 text-right whitespace-nowrap">
+                      <div className="inline-flex items-center gap-1">
                         <button
                           type="button"
-                          onClick={() => void reverseOfflineSale(s.id, 'Admin adjustment reversal')}
-                          className="inline-flex items-center gap-1 text-xs text-red-600 hover:underline"
+                          onClick={() => {
+                            setEditingSale(s);
+                            setCustomerName(s.customerName);
+                            setCustomerPhone(s.customerPhone || '');
+                            setSaleDiscount(s.discount);
+                            setSaleCash(s.cashReceived);
+                            setSaleNotes(s.notes || '');
+                          }}
+                          aria-label={`Edit offline sale ${s.transactionId}`}
+                          title="Edit Offline Sale"
+                          className="p-1.5 rounded-lg border border-[#E9EBEF] dark:border-[#30333A] hover:border-[var(--accent)]"
                         >
-                          <RotateCcw className="w-3.5 h-3.5" />
-                          <span>Reverse</span>
+                          <Edit3 className="w-3.5 h-3.5" />
                         </button>
-                      ) : (
-                        <span className="text-xs text-[#858B95]">Reversed</span>
-                      )}
+                        {!s.reversed && (
+                          <button
+                            type="button"
+                            onClick={() => void reverseOfflineSale(s.id, 'Admin adjustment reversal')}
+                            aria-label={`Reverse offline sale ${s.transactionId}`}
+                            title="Reverse Sale"
+                            className="p-1.5 rounded-lg border border-[#E9EBEF] dark:border-[#30333A] text-amber-600 hover:border-amber-500"
+                          >
+                            <RotateCcw className="w-3.5 h-3.5" />
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          onClick={() => setDeleteSaleTarget(s)}
+                          aria-label={`Delete offline sale ${s.transactionId}`}
+                          title="Delete Offline Sale"
+                          className="p-1.5 rounded-lg border border-[#E9EBEF] dark:border-[#30333A] hover:border-red-500 text-red-600"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
                     </td>
                   </tr>
                 ))}
@@ -1067,18 +1115,45 @@ export function OfflineBusinessView() {
                   <td className="py-3 text-right font-mono-num font-semibold text-red-600 dark:text-red-400">
                     {formatCurrency(e.amount, sym)}
                   </td>
-                  <td className="py-3 text-right">
-                    {!e.reversed ? (
+                  <td className="py-3 text-right whitespace-nowrap">
+                    <div className="inline-flex items-center gap-1">
                       <button
                         type="button"
-                        onClick={() => void reverseExpense(e.id, 'Traceable accounting reversal')}
-                        className="text-xs text-red-600 hover:underline"
+                        onClick={() => {
+                          setEditingExp(e);
+                          setExpCategory(e.category);
+                          setExpAmount(e.amount);
+                          setExpDesc(e.description);
+                          setExpSource(e.source);
+                          setExpModalOpen(true);
+                        }}
+                        aria-label={`Edit expense ${e.transactionId}`}
+                        title="Edit Expense"
+                        className="p-1.5 rounded-lg border border-[#E9EBEF] dark:border-[#30333A] hover:border-[var(--accent)]"
                       >
-                        Reverse
+                        <Edit3 className="w-3.5 h-3.5" />
                       </button>
-                    ) : (
-                      <span className="text-xs text-[#858B95]">Reversed</span>
-                    )}
+                      {!e.reversed && (
+                        <button
+                          type="button"
+                          onClick={() => void reverseExpense(e.id, 'Traceable accounting reversal')}
+                          aria-label={`Reverse expense ${e.transactionId}`}
+                          title="Reverse Expense"
+                          className="p-1.5 rounded-lg border border-[#E9EBEF] dark:border-[#30333A] text-amber-600 hover:border-amber-500"
+                        >
+                          <RotateCcw className="w-3.5 h-3.5" />
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        onClick={() => setDeleteExpTarget(e)}
+                        aria-label={`Delete expense ${e.transactionId}`}
+                        title="Delete Expense"
+                        className="p-1.5 rounded-lg border border-[#E9EBEF] dark:border-[#30333A] hover:border-red-500 text-red-600"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
                   </td>
                 </tr>
               ))}
@@ -1159,8 +1234,15 @@ export function OfflineBusinessView() {
         </form>
       </Modal>
 
-      {/* Log Expense Modal */}
-      <Modal open={expModalOpen} onClose={() => setExpModalOpen(false)} title="Log Business Expense">
+      {/* Log / Edit Expense Modal */}
+      <Modal
+        open={expModalOpen}
+        onClose={() => {
+          setExpModalOpen(false);
+          setEditingExp(null);
+        }}
+        title={editingExp ? `Edit Expense ${editingExp.transactionId}` : 'Log Business Expense'}
+      >
         <form onSubmit={handleSaveExpense} className="space-y-4">
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <div>
@@ -1171,12 +1253,12 @@ export function OfflineBusinessView() {
             </div>
             <div>
               <label className="block text-xs font-medium mb-1" htmlFor="exp-amt">Amount ({sym}) *</label>
-              <input id="exp-amt" type="number" required min={1} value={expAmount || ''} onChange={(e) => setExpAmount(Number(e.target.value))} className="w-full px-3.5 py-2 text-sm rounded-xl border border-[#E9EBEF] dark:border-[#30333A] bg-white dark:bg-[#191B20] font-mono-num" />
+              <input id="exp-amt" type="number" required min={0.01} step="0.01" value={expAmount || ''} onChange={(e) => setExpAmount(Number(e.target.value))} className="w-full px-3.5 py-2 text-sm rounded-xl border border-[#E9EBEF] dark:border-[#30333A] bg-white dark:bg-[#191B20] font-mono-num" />
             </div>
           </div>
           <div>
             <label className="block text-xs font-medium mb-1" htmlFor="exp-src">Accounting Bucket</label>
-            <select id="exp-src" value={expSource} onChange={(e) => setExpSource(e.target.value as 'online' | 'offline' | 'shared')} className="w-full px-3 py-2 text-sm rounded-xl border border-[#E9EBEF] dark:border-[#30333A] bg-white dark:bg-[#191B20]">
+            <select id="exp-src" value={expSource} onChange={(e) => setExpSource(e.target.value as 'online' | 'offline' | 'shared')} className="w-full px-3.5 py-2 text-sm rounded-xl border border-[#E9EBEF] dark:border-[#30333A] bg-white dark:bg-[#191B20]">
               <option value="offline">Offline Business</option>
               <option value="online">Online Delivery</option>
               <option value="shared">Shared Overhead</option>
@@ -1187,11 +1269,99 @@ export function OfflineBusinessView() {
             <input id="exp-desc" required value={expDesc} onChange={(e) => setExpDesc(e.target.value)} placeholder="e.g. Diesel refill for morning route" className="w-full px-3.5 py-2 text-sm rounded-xl border border-[#E9EBEF] dark:border-[#30333A] bg-white dark:bg-[#191B20]" />
           </div>
           <div className="flex justify-end gap-2 pt-2">
-            <button type="button" onClick={() => setExpModalOpen(false)} className="px-4 py-2 rounded-xl text-xs font-medium border border-[#E9EBEF] dark:border-[#30333A]">Cancel</button>
-            <button type="submit" className="px-5 py-2 rounded-xl text-xs font-semibold text-white bg-[var(--accent)]">Save Expense</button>
+            <button
+              type="button"
+              onClick={() => {
+                setExpModalOpen(false);
+                setEditingExp(null);
+              }}
+              className="px-4 py-2 rounded-xl text-xs font-medium border border-[#E9EBEF] dark:border-[#30333A]"
+            >
+              Cancel
+            </button>
+            <button type="submit" className="px-5 py-2 rounded-xl text-xs font-semibold text-white bg-[var(--accent)]">
+              {editingExp ? 'Update Expense' : 'Save Expense'}
+            </button>
           </div>
         </form>
       </Modal>
+
+      {/* Edit Offline Sale Modal */}
+      <Modal
+        open={Boolean(editingSale)}
+        onClose={() => setEditingSale(null)}
+        title={editingSale ? `Edit Offline Sale ${editingSale.transactionId}` : 'Edit Offline Sale'}
+        maxWidth="max-w-md"
+      >
+        {editingSale && (
+          <form
+            onSubmit={async (e) => {
+              e.preventDefault();
+              await updateOfflineSale(editingSale.id, {
+                customerName,
+                customerPhone,
+                discount: saleDiscount,
+                cashReceived: saleCash,
+                paymentMethod: editingSale.paymentMethod || 'Cash Counter',
+                notes: saleNotes,
+              });
+              setEditingSale(null);
+            }}
+            className="space-y-4"
+          >
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div>
+                <label className="block text-xs font-medium mb-1">Customer Name *</label>
+                <input required value={customerName} onChange={(e) => setCustomerName(e.target.value)} className="w-full px-3.5 py-2 text-sm rounded-xl border border-[#E9EBEF] dark:border-[#30333A] bg-white dark:bg-[#191B20]" />
+              </div>
+              <div>
+                <label className="block text-xs font-medium mb-1">Phone</label>
+                <input value={customerPhone} onChange={(e) => setCustomerPhone(e.target.value)} className="w-full px-3.5 py-2 text-sm rounded-xl border border-[#E9EBEF] dark:border-[#30333A] bg-white dark:bg-[#191B20]" />
+              </div>
+            </div>
+            <div className="grid grid-cols-2 gap-3">
+              <div>
+                <label className="block text-xs font-medium mb-1">Discount ({sym})</label>
+                <input type="number" min={0} step="0.01" value={saleDiscount} onChange={(e) => setSaleDiscount(Number(e.target.value) || 0)} className="w-full px-3.5 py-2 text-sm rounded-xl border border-[#E9EBEF] dark:border-[#30333A] bg-white dark:bg-[#191B20] font-mono-num" />
+              </div>
+              <div>
+                <label className="block text-xs font-medium mb-1">Cash Received ({sym})</label>
+                <input type="number" min={0} step="0.01" value={saleCash} onChange={(e) => setSaleCash(Number(e.target.value) || 0)} className="w-full px-3.5 py-2 text-sm rounded-xl border border-[#E9EBEF] dark:border-[#30333A] bg-white dark:bg-[#191B20] font-mono-num" />
+              </div>
+            </div>
+            <div>
+              <label className="block text-xs font-medium mb-1">Notes</label>
+              <input value={saleNotes} onChange={(e) => setSaleNotes(e.target.value)} className="w-full px-3.5 py-2 text-sm rounded-xl border border-[#E9EBEF] dark:border-[#30333A] bg-white dark:bg-[#191B20]" />
+            </div>
+            <div className="flex justify-end gap-2 pt-2">
+              <button type="button" onClick={() => setEditingSale(null)} className="px-4 py-2 rounded-xl text-xs font-medium border border-[#E9EBEF] dark:border-[#30333A]">Cancel</button>
+              <button type="submit" className="px-5 py-2 rounded-xl text-xs font-semibold text-white bg-[var(--accent)]">Save Changes</button>
+            </div>
+          </form>
+        )}
+      </Modal>
+
+      <ConfirmDeleteModal
+        open={Boolean(deleteSaleTarget)}
+        title="Delete Offline Sale"
+        itemName={deleteSaleTarget ? `${deleteSaleTarget.transactionId} · ${deleteSaleTarget.customerName}` : undefined}
+        description="This permanently removes this offline sale from your revenue and accounting records."
+        onCancel={() => setDeleteSaleTarget(null)}
+        onConfirm={async () => {
+          if (deleteSaleTarget) await deleteOfflineSale(deleteSaleTarget.id);
+        }}
+      />
+
+      <ConfirmDeleteModal
+        open={Boolean(deleteExpTarget)}
+        title="Delete Business Expense"
+        itemName={deleteExpTarget ? `${deleteExpTarget.transactionId} · ${deleteExpTarget.category}` : undefined}
+        description="This permanently removes this expense record and recalculates your net profit."
+        onCancel={() => setDeleteExpTarget(null)}
+        onConfirm={async () => {
+          if (deleteExpTarget) await deleteExpense(deleteExpTarget.id);
+        }}
+      />
     </div>
   );
 }

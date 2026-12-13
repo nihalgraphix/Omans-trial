@@ -152,7 +152,14 @@ service cloud.firestore {
           && request.resource.data.get('collectionStatus', 'Completed') in ['Not Completed', 'Pending Payment', 'Completed']
           && request.resource.data.method in ['Cash on Delivery', 'Cash Collection', 'Cash Settlement']
           && request.resource.data.source in ['online', 'offline'];
-        allow update, delete: if false;
+        allow update: if isSuperAdmin()
+          && request.resource.data.id == resource.data.id
+          && request.resource.data.shopId == resource.data.shopId
+          && request.resource.data.createdAt == resource.data.createdAt
+          && request.resource.data.amount is number && request.resource.data.amount > 0
+          && request.resource.data.get('collectionStatus', 'Completed') in ['Not Completed', 'Pending Payment', 'Completed']
+          && request.resource.data.method in ['Cash on Delivery', 'Cash Collection', 'Cash Settlement'];
+        allow delete: if isSuperAdmin();
       }
 
       // Per-user Double-Entry Ledger subcollection
@@ -164,7 +171,13 @@ service cloud.firestore {
           && request.resource.data.keys().hasAll(['id', 'shopId', 'shopName', 'entryType', 'description', 'debit', 'credit', 'createdAt'])
           && request.resource.data.debit is number && request.resource.data.debit >= 0
           && request.resource.data.credit is number && request.resource.data.credit >= 0;
-        allow update, delete: if false;
+        allow update: if isSuperAdmin()
+          && request.resource.data.id == resource.data.id
+          && request.resource.data.shopId == resource.data.shopId
+          && request.resource.data.createdAt == resource.data.createdAt
+          && request.resource.data.debit is number && request.resource.data.debit >= 0
+          && request.resource.data.credit is number && request.resource.data.credit >= 0;
+        allow delete: if isSuperAdmin();
       }
 
       // Per-user Private Notifications subcollection
@@ -175,8 +188,9 @@ service cloud.firestore {
           && request.resource.data.recipientRole == 'shop'
           && request.resource.data.read is bool;
         allow update: if (isOwner() || isSuperAdmin())
-          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['read'])
-          && request.resource.data.read is bool;
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['read', 'archived'])
+          && request.resource.data.read is bool
+          && (!('archived' in request.resource.data) || request.resource.data.archived is bool);
         allow delete: if isOwner() || isSuperAdmin();
       }
 
@@ -196,7 +210,12 @@ service cloud.firestore {
       match /messages/{messageId} {
         allow read: if isOwner() || isSuperAdmin();
         allow create: if request.resource.data.keys().hasAll(['id', 'senderUid', 'senderRole', 'senderName', 'text', 'read', 'createdAt'])
-          && request.resource.data.keys().hasOnly(['id', 'senderUid', 'senderRole', 'senderName', 'text', 'orderNumber', 'attachmentName', 'attachmentType', 'attachmentUrl', 'read', 'createdAt'])
+          && request.resource.data.keys().hasOnly([
+            'id', 'senderUid', 'senderRole', 'senderName', 'text', 'orderNumber',
+            'attachmentName', 'attachmentType', 'attachmentUrl',
+            'replyToId', 'replyToSender', 'replyToText',
+            'pinned', 'reactions', 'editedAt', 'read', 'createdAt'
+          ])
           && request.resource.data.id == messageId
           && request.resource.data.senderUid == request.auth.uid
           && request.resource.data.text is string && request.resource.data.text.size() >= 1 && request.resource.data.text.size() <= 2000
@@ -205,10 +224,19 @@ service cloud.firestore {
             (isSuperAdmin() && request.resource.data.senderRole == 'super_admin') ||
             (isOwner() && request.resource.data.senderRole == 'shop')
           );
-        allow update: if (isOwner() || isSuperAdmin())
-          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['read'])
-          && request.resource.data.read is bool;
-        allow delete: if false;
+        allow update: if (
+          (isOwner() || isSuperAdmin())
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['read', 'pinned', 'reactions'])
+        ) || (
+          request.auth != null
+          && request.auth.uid == resource.data.senderUid
+          && (isOwner() || isSuperAdmin())
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['text', 'editedAt'])
+          && request.resource.data.text is string
+          && request.resource.data.text.size() >= 1
+          && request.resource.data.text.size() <= 2000
+        );
+        allow delete: if isSuperAdmin() || (isOwner() && request.auth.uid == resource.data.senderUid);
       }
     }
 
@@ -289,8 +317,9 @@ service cloud.firestore {
         && request.resource.data.recipientRole == 'super_admin'
         && request.resource.data.read is bool;
       allow update: if isSuperAdmin()
-        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['read'])
-        && request.resource.data.read is bool;
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['read', 'archived'])
+        && request.resource.data.read is bool
+        && (!('archived' in request.resource.data) || request.resource.data.archived is bool);
       allow delete: if isSuperAdmin();
     }
 
@@ -337,19 +366,23 @@ service cloud.firestore {
           isSuperAdmin() ||
           (request.auth != null && request.resource.data.actorUid == request.auth.uid && request.resource.data.type in ['reserve', 'release'])
         );
-      allow update, delete: if false;
+      allow update: if isSuperAdmin()
+        && request.resource.data.id == resource.data.id
+        && request.resource.data.productId == resource.data.productId
+        && request.resource.data.createdAt == resource.data.createdAt;
+      allow delete: if isSuperAdmin();
     }
 
     match /offlineSales/{saleId} {
       allow read: if isSuperAdmin();
       allow create, update: if isSuperAdmin() && request.resource.data.reversed is bool;
-      allow delete: if false;
+      allow delete: if isSuperAdmin();
     }
 
     match /expenses/{expenseId} {
       allow read: if isSuperAdmin();
       allow create, update: if isSuperAdmin() && request.resource.data.amount is number && request.resource.data.amount > 0;
-      allow delete: if false;
+      allow delete: if isSuperAdmin();
     }
 
     match /deliveryRoutes/{routeId} {

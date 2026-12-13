@@ -22,6 +22,7 @@ import {
   Clock,
   Database,
   Download,
+  Edit3,
   Eye,
   FileSpreadsheet,
   FileText,
@@ -32,14 +33,17 @@ import {
   RotateCcw,
   Search,
   Sliders,
+  Trash2,
   Upload,
 } from 'lucide-react';
 import { useApp } from '../../contexts/AppContext';
 import type {
   DateRangePreset,
+  Expense,
   ExpenseCategory,
   PaymentCollectionStatus,
   PaymentMethod,
+  PaymentRecord,
   PaymentRecordItem,
   ShopLedgerEntry,
 } from '../../types';
@@ -61,11 +65,12 @@ import {
   generateOrderInvoicePdf,
   generateShopLedgerPdf,
 } from '../../utils/pdf';
-import { DateFilterBar, EmptyState, Modal, SectionHeader, StatCard, StatusText, UserAvatar } from '../../components/ui/Primitives';
+import { BrandLogo, DateFilterBar, EmptyState, Modal, SectionHeader, StatCard, StatusText, UserAvatar } from '../../components/ui/Primitives';
+import { ConfirmDeleteModal } from '../../components/ui/ConfirmDeleteModal';
 import { HeroSlideManager } from '../../components/admin/HeroSlideManager';
 import { UserProfileHub } from '../../components/profile/UserProfileHub';
-import { DEFAULT_HERO_SLIDES } from '../../data/defaults';
-import { sanitizeHeroSlides } from '../../utils/heroSlides';
+import { filterCustomHeroSlides, sanitizeHeroSlides } from '../../utils/heroSlides';
+import { compressLogoFile, validateBrandLogoUrl } from '../../utils/brandLogo';
 import {
   ACCENT_THEME_PRESETS,
   applyAccentTokensToDocument,
@@ -105,7 +110,15 @@ function PaymentCollectionBadge({ status }: { status: PaymentCollectionStatus })
 }
 
 export function AdminPaymentsView() {
-  const { payments, users, orders, settings, recordCashPayment } = useApp();
+  const {
+    payments,
+    users,
+    orders,
+    settings,
+    recordCashPayment,
+    updatePaymentRecord,
+    deletePaymentRecord,
+  } = useApp();
   const sym = settings.currencySymbol;
 
   // Inline Order Dropdown Confirmation Desk state
@@ -123,6 +136,14 @@ export function AdminPaymentsView() {
   const [recordSearch, setRecordSearch] = useState('');
   const [expandedRecordIds, setExpandedRecordIds] = useState<Record<string, boolean>>({});
   const [expandedOrderIds, setExpandedOrderIds] = useState<Record<string, boolean>>({});
+
+  // Edit / Delete saved payment record state
+  const [editingPayment, setEditingPayment] = useState<PaymentRecord | null>(null);
+  const [editPayAmount, setEditPayAmount] = useState('');
+  const [editPayMethod, setEditPayMethod] = useState<PaymentMethod>('Cash Collection');
+  const [editPayCollectedBy, setEditPayCollectedBy] = useState('');
+  const [editPayNotes, setEditPayNotes] = useState('');
+  const [deletePayTarget, setDeletePayTarget] = useState<PaymentRecord | null>(null);
 
   // General Account / Quick Modal state
   const [modalOpen, setModalOpen] = useState(false);
@@ -888,7 +909,8 @@ export function AdminPaymentsView() {
                     <th className="pb-3 pr-3 font-medium">Ordered Products &amp; Qty</th>
                     <th className="pb-3 pr-3 font-medium">Status</th>
                     <th className="pb-3 pr-3 font-medium text-right">Order Amt</th>
-                    <th className="pb-3 font-medium text-right">Confirmed Paid</th>
+                    <th className="pb-3 pr-3 font-medium text-right">Confirmed Paid</th>
+                    <th className="pb-3 font-medium text-right">Actions</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-[#E9EBEF] dark:divide-[#30333A]">
@@ -981,13 +1003,41 @@ export function AdminPaymentsView() {
                               Total Paid: {formatCurrency(row.cumulativeReceived, sym)}
                             </div>
                           </td>
-                          <td className="py-3.5 align-top text-right font-mono-num font-semibold text-emerald-600 dark:text-emerald-400 whitespace-nowrap">
+                          <td className="py-3.5 pr-3 align-top text-right font-mono-num font-semibold text-emerald-600 dark:text-emerald-400 whitespace-nowrap">
                             +{formatCurrency(p.amount, sym)}
+                          </td>
+                          <td className="py-3.5 align-top text-right whitespace-nowrap">
+                            <div className="inline-flex items-center gap-1">
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setEditingPayment(p);
+                                  setEditPayAmount(String(p.amount));
+                                  setEditPayMethod(p.method);
+                                  setEditPayCollectedBy(p.collectedBy || '');
+                                  setEditPayNotes(p.notes || '');
+                                }}
+                                aria-label={`Edit payment ${p.receiptNumber}`}
+                                title="Edit Payment"
+                                className="p-1.5 rounded-lg border border-[#E9EBEF] dark:border-[#30333A] hover:border-[var(--accent)]"
+                              >
+                                <Edit3 className="w-3.5 h-3.5" />
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => setDeletePayTarget(p)}
+                                aria-label={`Delete payment ${p.receiptNumber}`}
+                                title="Delete Payment"
+                                className="p-1.5 rounded-lg border border-[#E9EBEF] dark:border-[#30333A] hover:border-red-500 text-red-600"
+                              >
+                                <Trash2 className="w-3.5 h-3.5" />
+                              </button>
+                            </div>
                           </td>
                         </tr>
                         {isExpanded && row.items.length > 0 && (
                           <tr className="bg-[#F7F8FA]/80 dark:bg-[#101114]/70">
-                            <td colSpan={7} className="p-3.5">
+                            <td colSpan={8} className="p-3.5">
                               <div className="rounded-xl border border-[#E9EBEF] dark:border-[#30333A] bg-white dark:bg-[#191B20] overflow-hidden">
                                 <table className="w-full text-xs">
                                   <thead>
@@ -1298,12 +1348,107 @@ export function AdminPaymentsView() {
           </div>
         </form>
       </Modal>
+      {/* Edit Saved Payment Modal */}
+      <Modal
+        open={Boolean(editingPayment)}
+        onClose={() => setEditingPayment(null)}
+        title={editingPayment ? `Edit Payment ${editingPayment.receiptNumber}` : 'Edit Payment'}
+        subtitle={editingPayment ? `${editingPayment.shopName}${editingPayment.orderNumber ? ` · ${editingPayment.orderNumber}` : ''}` : undefined}
+        maxWidth="max-w-md"
+      >
+        {editingPayment && (
+          <form
+            onSubmit={async (e) => {
+              e.preventDefault();
+              await updatePaymentRecord(editingPayment.id, editingPayment.shopId, {
+                amount: Number(editPayAmount),
+                method: editPayMethod,
+                collectedBy: editPayCollectedBy,
+                notes: editPayNotes,
+              });
+              setEditingPayment(null);
+            }}
+            className="space-y-4"
+          >
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div>
+                <label className="block text-xs font-medium text-[#858B95] mb-1">Amount ({sym}) *</label>
+                <input
+                  type="number"
+                  min={0.01}
+                  step="0.01"
+                  required
+                  value={editPayAmount}
+                  onChange={(e) => setEditPayAmount(e.target.value)}
+                  className="w-full px-3.5 py-2.5 text-sm rounded-xl border border-[#E9EBEF] dark:border-[#30333A] bg-white dark:bg-[#101114] font-mono-num"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-medium text-[#858B95] mb-1">Method</label>
+                <select
+                  value={editPayMethod}
+                  onChange={(e) => setEditPayMethod(e.target.value as PaymentMethod)}
+                  className="w-full px-3.5 py-2.5 text-sm rounded-xl border border-[#E9EBEF] dark:border-[#30333A] bg-white dark:bg-[#101114]"
+                >
+                  <option value="Cash on Delivery">Cash on Delivery</option>
+                  <option value="Cash Collection">Cash Collection</option>
+                  <option value="Cash Settlement">Cash Settlement</option>
+                </select>
+              </div>
+            </div>
+            <div>
+              <label className="block text-xs font-medium text-[#858B95] mb-1">Collected By</label>
+              <input
+                value={editPayCollectedBy}
+                onChange={(e) => setEditPayCollectedBy(e.target.value)}
+                className="w-full px-3.5 py-2.5 text-sm rounded-xl border border-[#E9EBEF] dark:border-[#30333A] bg-white dark:bg-[#101114]"
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-medium text-[#858B95] mb-1">Notes</label>
+              <input
+                value={editPayNotes}
+                onChange={(e) => setEditPayNotes(e.target.value)}
+                className="w-full px-3.5 py-2.5 text-sm rounded-xl border border-[#E9EBEF] dark:border-[#30333A] bg-white dark:bg-[#101114]"
+              />
+            </div>
+            <div className="flex justify-end gap-2 pt-2">
+              <button type="button" onClick={() => setEditingPayment(null)} className="px-4 py-2 text-xs rounded-xl border border-[#E9EBEF] dark:border-[#30333A]">
+                Cancel
+              </button>
+              <button type="submit" className="px-5 py-2 text-xs font-semibold rounded-xl bg-[var(--accent)] text-white">
+                Save Payment
+              </button>
+            </div>
+          </form>
+        )}
+      </Modal>
+
+      <ConfirmDeleteModal
+        open={Boolean(deletePayTarget)}
+        title="Delete Payment Record"
+        itemName={deletePayTarget ? `${deletePayTarget.receiptNumber} · ${formatCurrency(deletePayTarget.amount, sym)}` : undefined}
+        description="Deleting this payment record automatically recalculates the linked order's paid amount, outstanding receivable, and collection status."
+        onCancel={() => setDeletePayTarget(null)}
+        onConfirm={async () => {
+          if (deletePayTarget) {
+            await deletePaymentRecord(deletePayTarget.id, deletePayTarget.shopId);
+          }
+        }}
+      />
     </div>
   );
 }
 
 export function AdminShopLedgersView({ initialShopId }: { initialShopId?: string | null }) {
-  const { users, shopLedgers, settings, addManualLedgerAdjustment } = useApp();
+  const {
+    users,
+    shopLedgers,
+    settings,
+    addManualLedgerAdjustment,
+    updateLedgerEntry,
+    deleteLedgerEntry,
+  } = useApp();
   const shops = useMemo(() => users.filter((u) => u.role !== 'super_admin'), [users]);
   const [selectedShopId, setSelectedShopId] = useState<string>(initialShopId || shops[0]?.uid || '');
   const [adjOpen, setAdjOpen] = useState(false);
@@ -1311,6 +1456,12 @@ export function AdminShopLedgersView({ initialShopId }: { initialShopId?: string
   const [description, setDescription] = useState('');
   const [direction, setDirection] = useState<'credit' | 'debit'>('credit');
   const [amount, setAmount] = useState('');
+  const [editingEntry, setEditingEntry] = useState<ShopLedgerEntry | null>(null);
+  const [editLedgerType, setEditLedgerType] = useState<ShopLedgerEntry['entryType']>('manual_correction');
+  const [editLedgerDesc, setEditLedgerDesc] = useState('');
+  const [editLedgerDebit, setEditLedgerDebit] = useState('0');
+  const [editLedgerCredit, setEditLedgerCredit] = useState('0');
+  const [deleteEntryTarget, setDeleteEntryTarget] = useState<ShopLedgerEntry | null>(null);
 
   const activeShopId = selectedShopId || shops[0]?.uid || '';
   const activeShop = shops.find((s) => s.uid === activeShopId);
@@ -1419,6 +1570,7 @@ export function AdminShopLedgersView({ initialShopId }: { initialShopId?: string
                 <th className="pb-3 font-medium text-right">Debit</th>
                 <th className="pb-3 font-medium text-right">Credit</th>
                 <th className="pb-3 font-medium text-right">Closing</th>
+                <th className="pb-3 font-medium text-right">Actions</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-[#E9EBEF] dark:divide-[#30333A]">
@@ -1438,8 +1590,36 @@ export function AdminShopLedgersView({ initialShopId }: { initialShopId?: string
                   <td className="py-3 pr-4 text-right font-mono-num text-emerald-600 dark:text-emerald-400">
                     {r.credit > 0 ? formatCurrency(r.credit, settings.currencySymbol) : '—'}
                   </td>
-                  <td className="py-3 text-right font-mono-num font-semibold">
+                  <td className="py-3 pr-4 text-right font-mono-num font-semibold">
                     {formatCurrency(r.closingBalance, settings.currencySymbol)}
+                  </td>
+                  <td className="py-3 text-right whitespace-nowrap">
+                    <div className="inline-flex items-center gap-1">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setEditingEntry(r);
+                          setEditLedgerType(r.entryType);
+                          setEditLedgerDesc(r.description);
+                          setEditLedgerDebit(String(r.debit));
+                          setEditLedgerCredit(String(r.credit));
+                        }}
+                        aria-label={`Edit ledger entry ${r.description}`}
+                        title="Edit Ledger Entry"
+                        className="p-1.5 rounded-lg border border-[#E9EBEF] dark:border-[#30333A] hover:border-[var(--accent)]"
+                      >
+                        <Edit3 className="w-3.5 h-3.5" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setDeleteEntryTarget(r)}
+                        aria-label={`Delete ledger entry ${r.description}`}
+                        title="Delete Ledger Entry"
+                        className="p-1.5 rounded-lg border border-[#E9EBEF] dark:border-[#30333A] hover:border-red-500 text-red-600"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
                   </td>
                 </tr>
               ))}
@@ -1508,14 +1688,110 @@ export function AdminShopLedgersView({ initialShopId }: { initialShopId?: string
           </div>
         </form>
       </Modal>
+      {/* Edit Ledger Entry Modal */}
+      <Modal
+        open={Boolean(editingEntry)}
+        onClose={() => setEditingEntry(null)}
+        title="Edit Ledger Entry"
+        subtitle={editingEntry?.shopName}
+        maxWidth="max-w-md"
+      >
+        {editingEntry && (
+          <form
+            onSubmit={async (e) => {
+              e.preventDefault();
+              await updateLedgerEntry(editingEntry.id, editingEntry.shopId, {
+                entryType: editLedgerType,
+                description: editLedgerDesc,
+                debit: Number(editLedgerDebit) || 0,
+                credit: Number(editLedgerCredit) || 0,
+              });
+              setEditingEntry(null);
+            }}
+            className="space-y-4"
+          >
+            <div>
+              <label className="block text-xs font-medium text-[#858B95] mb-1">Entry Type</label>
+              <select
+                value={editLedgerType}
+                onChange={(e) => setEditLedgerType(e.target.value as ShopLedgerEntry['entryType'])}
+                className="w-full px-3.5 py-2.5 text-sm rounded-xl border border-[#E9EBEF] dark:border-[#30333A] bg-white dark:bg-[#101114]"
+              >
+                <option value="order_debit">Order Debit</option>
+                <option value="cash_payment">Cash Payment</option>
+                <option value="credit_note">Credit Note</option>
+                <option value="discount_adjustment">Discount Adjustment</option>
+                <option value="return_adjustment">Return Adjustment</option>
+                <option value="manual_correction">Manual Correction</option>
+              </select>
+            </div>
+            <div className="grid grid-cols-2 gap-3">
+              <div>
+                <label className="block text-xs font-medium text-[#858B95] mb-1">Debit ({settings.currencySymbol})</label>
+                <input
+                  type="number"
+                  min={0}
+                  step="0.01"
+                  value={editLedgerDebit}
+                  onChange={(e) => setEditLedgerDebit(e.target.value)}
+                  className="w-full px-3.5 py-2.5 text-sm rounded-xl border border-[#E9EBEF] dark:border-[#30333A] bg-white dark:bg-[#101114] font-mono-num"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-medium text-[#858B95] mb-1">Credit ({settings.currencySymbol})</label>
+                <input
+                  type="number"
+                  min={0}
+                  step="0.01"
+                  value={editLedgerCredit}
+                  onChange={(e) => setEditLedgerCredit(e.target.value)}
+                  className="w-full px-3.5 py-2.5 text-sm rounded-xl border border-[#E9EBEF] dark:border-[#30333A] bg-white dark:bg-[#101114] font-mono-num"
+                />
+              </div>
+            </div>
+            <div>
+              <label className="block text-xs font-medium text-[#858B95] mb-1">Description *</label>
+              <input
+                required
+                value={editLedgerDesc}
+                onChange={(e) => setEditLedgerDesc(e.target.value)}
+                className="w-full px-3.5 py-2.5 text-sm rounded-xl border border-[#E9EBEF] dark:border-[#30333A] bg-white dark:bg-[#101114]"
+              />
+            </div>
+            <div className="flex justify-end gap-2">
+              <button type="button" onClick={() => setEditingEntry(null)} className="px-4 py-2 text-xs rounded-xl border border-[#E9EBEF] dark:border-[#30333A]">
+                Cancel
+              </button>
+              <button type="submit" className="px-5 py-2 text-xs font-semibold rounded-xl bg-[var(--accent)] text-white">
+                Save Entry
+              </button>
+            </div>
+          </form>
+        )}
+      </Modal>
+
+      <ConfirmDeleteModal
+        open={Boolean(deleteEntryTarget)}
+        title="Delete Ledger Entry"
+        itemName={deleteEntryTarget?.description}
+        description="This permanently removes this entry from the shop's statement and recalculates the closing balance."
+        onCancel={() => setDeleteEntryTarget(null)}
+        onConfirm={async () => {
+          if (deleteEntryTarget) {
+            await deleteLedgerEntry(deleteEntryTarget.id, deleteEntryTarget.shopId);
+          }
+        }}
+      />
     </div>
   );
 }
 
 export function AdminExpensesView() {
-  const { expenses, settings, createExpense, reverseExpense } = useApp();
+  const { expenses, settings, createExpense, updateExpense, reverseExpense, deleteExpense } = useApp();
   const [sourceFilter, setSourceFilter] = useState<'all' | 'online' | 'offline' | 'shared'>('all');
   const [modalOpen, setModalOpen] = useState(false);
+  const [editingExp, setEditingExp] = useState<Expense | null>(null);
+  const [deleteExpTarget, setDeleteExpTarget] = useState<Expense | null>(null);
   const [form, setForm] = useState({
     category: 'Fuel' as string,
     amount: '',
@@ -1546,15 +1822,26 @@ export function AdminExpensesView() {
 
   const handleAdd = async (e: React.FormEvent) => {
     e.preventDefault();
-    await createExpense({
-      category: form.category,
-      amount: Number(form.amount),
-      description: form.description.trim(),
-      paymentMethod: form.paymentMethod,
-      source: form.source,
-    });
+    if (editingExp) {
+      await updateExpense(editingExp.id, {
+        category: form.category,
+        amount: Number(form.amount),
+        description: form.description.trim(),
+        paymentMethod: form.paymentMethod,
+        source: form.source,
+      });
+    } else {
+      await createExpense({
+        category: form.category,
+        amount: Number(form.amount),
+        description: form.description.trim(),
+        paymentMethod: form.paymentMethod,
+        source: form.source,
+      });
+    }
     setModalOpen(false);
-    setForm({ ...form, amount: '', description: '' });
+    setEditingExp(null);
+    setForm({ category: 'Fuel', amount: '', description: '', paymentMethod: 'Cash', source: 'shared' });
   };
 
   return (
@@ -1565,7 +1852,11 @@ export function AdminExpensesView() {
         actions={
           <button
             type="button"
-            onClick={() => setModalOpen(true)}
+            onClick={() => {
+              setEditingExp(null);
+              setForm({ category: 'Fuel', amount: '', description: '', paymentMethod: 'Cash', source: 'shared' });
+              setModalOpen(true);
+            }}
             className="inline-flex items-center gap-2 px-4 py-2.5 text-sm font-medium rounded-xl bg-[var(--accent)] text-white"
           >
             <Plus className="w-4 h-4" />
@@ -1651,17 +1942,48 @@ export function AdminExpensesView() {
                   <td className="py-3 pr-3 text-right font-mono-num font-medium">
                     {formatCurrency(exp.amount, settings.currencySymbol)}
                   </td>
-                  <td className="py-3 text-right">
-                    {!exp.reversed && (
+                  <td className="py-3 text-right whitespace-nowrap">
+                    <div className="inline-flex items-center gap-1">
                       <button
                         type="button"
-                        onClick={() => void reverseExpense(exp.id, 'Reversed from Expenses ledger')}
-                        title="Reverse expense"
-                        className="p-1.5 rounded-lg text-[#858B95] hover:text-red-500"
+                        onClick={() => {
+                          setEditingExp(exp);
+                          setForm({
+                            category: exp.category,
+                            amount: String(exp.amount),
+                            description: exp.description,
+                            paymentMethod: exp.paymentMethod || 'Cash',
+                            source: exp.source,
+                          });
+                          setModalOpen(true);
+                        }}
+                        aria-label={`Edit expense ${exp.transactionId}`}
+                        title="Edit Expense"
+                        className="p-1.5 rounded-lg border border-[#E9EBEF] dark:border-[#30333A] hover:border-[var(--accent)]"
                       >
-                        <RotateCcw className="w-3.5 h-3.5" />
+                        <Edit3 className="w-3.5 h-3.5" />
                       </button>
-                    )}
+                      {!exp.reversed && (
+                        <button
+                          type="button"
+                          onClick={() => void reverseExpense(exp.id, 'Reversed from Expenses ledger')}
+                          aria-label={`Reverse expense ${exp.transactionId}`}
+                          title="Reverse Expense"
+                          className="p-1.5 rounded-lg border border-[#E9EBEF] dark:border-[#30333A] text-amber-600 hover:border-amber-500"
+                        >
+                          <RotateCcw className="w-3.5 h-3.5" />
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        onClick={() => setDeleteExpTarget(exp)}
+                        aria-label={`Delete expense ${exp.transactionId}`}
+                        title="Delete Expense"
+                        className="p-1.5 rounded-lg border border-[#E9EBEF] dark:border-[#30333A] hover:border-red-500 text-red-600"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
                   </td>
                 </tr>
               ))}
@@ -1670,7 +1992,14 @@ export function AdminExpensesView() {
         </div>
       </div>
 
-      <Modal open={modalOpen} onClose={() => setModalOpen(false)} title="Log Operating Expense">
+      <Modal
+        open={modalOpen}
+        onClose={() => {
+          setModalOpen(false);
+          setEditingExp(null);
+        }}
+        title={editingExp ? `Edit Expense ${editingExp.transactionId}` : 'Log Operating Expense'}
+      >
         <form onSubmit={handleAdd} className="space-y-4">
           <div className="grid grid-cols-2 gap-3">
             <div>
@@ -1703,7 +2032,8 @@ export function AdminExpensesView() {
               <label className="block text-xs font-medium text-[#858B95] mb-1">Amount ({settings.currencySymbol})</label>
               <input
                 type="number"
-                min={1}
+                min={0.01}
+                step="0.01"
                 required
                 value={form.amount}
                 onChange={(e) => setForm({ ...form, amount: e.target.value })}
@@ -1722,15 +2052,33 @@ export function AdminExpensesView() {
             />
           </div>
           <div className="flex justify-end gap-2">
-            <button type="button" onClick={() => setModalOpen(false)} className="px-4 py-2 text-sm rounded-xl border border-[#E9EBEF] dark:border-[#30333A]">
+            <button
+              type="button"
+              onClick={() => {
+                setModalOpen(false);
+                setEditingExp(null);
+              }}
+              className="px-4 py-2 text-sm rounded-xl border border-[#E9EBEF] dark:border-[#30333A]"
+            >
               Cancel
             </button>
             <button type="submit" className="px-5 py-2 text-sm font-medium rounded-xl bg-[var(--accent)] text-white">
-              Save Expense
+              {editingExp ? 'Update Expense' : 'Save Expense'}
             </button>
           </div>
         </form>
       </Modal>
+
+      <ConfirmDeleteModal
+        open={Boolean(deleteExpTarget)}
+        title="Delete Operating Expense"
+        itemName={deleteExpTarget ? `${deleteExpTarget.transactionId} · ${deleteExpTarget.category}` : undefined}
+        description="This permanently deletes this expense record and recalculates your net profit and operating overhead."
+        onCancel={() => setDeleteExpTarget(null)}
+        onConfirm={async () => {
+          if (deleteExpTarget) await deleteExpense(deleteExpTarget.id);
+        }}
+      />
     </div>
   );
 }
@@ -2098,11 +2446,17 @@ export function WebsiteCustomizationView() {
   const [form, setForm] = useState(settings);
   const [saving, setSaving] = useState(false);
   const [savingAccent, setSavingAccent] = useState(false);
+  const [savingLogo, setSavingLogo] = useState(false);
+  const [logoError, setLogoError] = useState<string | null>(null);
+  const [logoUrlDraft, setLogoUrlDraft] = useState(
+    settings.logoUrl && !settings.logoUrl.startsWith('data:') ? settings.logoUrl : ''
+  );
   const [hexDraft, setHexDraft] = useState(settings.accentColor || '#2563EB');
 
   useEffect(() => {
     setForm(settings);
     setHexDraft(settings.accentColor || '#2563EB');
+    setLogoUrlDraft(settings.logoUrl && !settings.logoUrl.startsWith('data:') ? settings.logoUrl : '');
   }, [settings]);
 
   // Live preview the selected accent color across the UI while editing, reverting to saved color on unmount
@@ -2113,8 +2467,7 @@ export function WebsiteCustomizationView() {
     };
   }, [form.accentColor, settings.accentColor]);
 
-  const currentSlides =
-    Array.isArray(form.heroSlides) && form.heroSlides.length > 0 ? form.heroSlides : DEFAULT_HERO_SLIDES;
+  const currentSlides = filterCustomHeroSlides(form.heroSlides);
 
   const handleSelectAccent = (hex: string) => {
     const normalized = normalizeHexColor(hex);
@@ -2134,13 +2487,71 @@ export function WebsiteCustomizationView() {
     }
   };
 
+  const handleLogoFilePick = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    setLogoError(null);
+    setSavingLogo(true);
+    try {
+      const compressed = await compressLogoFile(file);
+      const check = validateBrandLogoUrl(compressed);
+      if (!check.valid) {
+        setLogoError(check.error || 'Invalid logo image.');
+        return;
+      }
+      setForm((prev) => ({ ...prev, logoUrl: check.normalized }));
+      setLogoUrlDraft('');
+      await updateSiteSettings({ logoUrl: check.normalized });
+    } catch (err) {
+      setLogoError(err instanceof Error ? err.message : 'Unable to upload logo.');
+    } finally {
+      setSavingLogo(false);
+    }
+  };
+
+  const handleApplyLogoUrl = async () => {
+    setLogoError(null);
+    const check = validateBrandLogoUrl(logoUrlDraft);
+    if (!check.valid) {
+      setLogoError(check.error || 'Please enter a valid logo URL.');
+      return;
+    }
+    setSavingLogo(true);
+    try {
+      setForm((prev) => ({ ...prev, logoUrl: check.normalized }));
+      await updateSiteSettings({ logoUrl: check.normalized });
+    } finally {
+      setSavingLogo(false);
+    }
+  };
+
+  const handleRemoveLogo = async () => {
+    setLogoError(null);
+    setSavingLogo(true);
+    try {
+      setForm((prev) => ({ ...prev, logoUrl: '' }));
+      setLogoUrlDraft('');
+      await updateSiteSettings({ logoUrl: '' });
+    } finally {
+      setSavingLogo(false);
+    }
+  };
+
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
+    setLogoError(null);
+    const logoCheck = validateBrandLogoUrl(form.logoUrl);
+    if (!logoCheck.valid) {
+      setLogoError(logoCheck.error || 'Invalid logo image.');
+      return;
+    }
     setSaving(true);
     try {
       const cleanedSlides = sanitizeHeroSlides(currentSlides);
       await updateSiteSettings({
         ...form,
+        logoUrl: logoCheck.normalized,
         accentColor: normalizeHexColor(hexDraft, form.accentColor),
         heroSlides: cleanedSlides,
         heroAutoplaySeconds: form.heroAutoplaySeconds ?? 6,
@@ -2160,6 +2571,96 @@ export function WebsiteCustomizationView() {
         description="Control storefront messaging, brand identity, announcement banners, live accent color, hero slides, invoice footers, and depot coordinates in real time."
       />
       <form onSubmit={handleSave} className="card-shell p-4 sm:p-6 space-y-5 max-w-4xl">
+        {/* Website Logo Upload & URL Manager */}
+        <div className="rounded-2xl border border-[#E9EBEF] dark:border-[#30333A] bg-[#F7F8FA]/70 dark:bg-[#101114]/60 p-4 space-y-4">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div>
+              <h3 className="text-sm font-semibold">Website Brand Logo</h3>
+              <p className="text-xs text-[#858B95] mt-0.5">
+                Upload a PNG, SVG, WebP, or JPG logo or paste an image URL. Appears in the sidebar, sign-in portal, mobile header, and browser tab icon.
+              </p>
+            </div>
+            <div className="flex items-center gap-2 shrink-0">
+              <label className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold rounded-xl bg-[var(--accent)] text-[var(--accent-foreground)] cursor-pointer hover:opacity-95 whitespace-nowrap">
+                <Upload className="w-3.5 h-3.5" />
+                <span>{savingLogo ? 'Saving...' : 'Upload Logo'}</span>
+                <input
+                  type="file"
+                  accept="image/png,image/jpeg,image/webp,image/svg+xml,image/gif"
+                  onChange={(e) => void handleLogoFilePick(e)}
+                  disabled={savingLogo}
+                  className="hidden"
+                />
+              </label>
+              {form.logoUrl && (
+                <button
+                  type="button"
+                  disabled={savingLogo}
+                  onClick={() => void handleRemoveLogo()}
+                  className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium rounded-xl border border-[#E9EBEF] dark:border-[#30333A] bg-white dark:bg-[#191B20] text-red-600 hover:bg-red-50/70 dark:hover:bg-red-500/10 disabled:opacity-50 whitespace-nowrap"
+                >
+                  <Trash2 className="w-3.5 h-3.5" />
+                  <span>Remove</span>
+                </button>
+              )}
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-12 gap-3 items-center">
+            <div className="sm:col-span-5 flex items-center gap-3">
+              <div className="flex items-center gap-2.5 px-3 py-2 rounded-xl bg-white border border-[#E9EBEF] text-[#17191C] flex-1 min-w-0">
+                <BrandLogo src={form.logoUrl} brandName={form.brandName} size="md" />
+                <div className="min-w-0">
+                  <div className="text-xs font-semibold truncate">{form.brandName || 'OMANS'}</div>
+                  <div className="text-[10px] text-[#858B95]">Light Header</div>
+                </div>
+              </div>
+              <div className="flex items-center gap-2.5 px-3 py-2 rounded-xl bg-[#191B20] border border-[#30333A] text-white flex-1 min-w-0">
+                <BrandLogo src={form.logoUrl} brandName={form.brandName} size="md" />
+                <div className="min-w-0">
+                  <div className="text-xs font-semibold truncate">{form.brandName || 'OMANS'}</div>
+                  <div className="text-[10px] text-[#A1A5AE]">Dark Header</div>
+                </div>
+              </div>
+            </div>
+
+            <div className="sm:col-span-7 flex items-center gap-2">
+              <input
+                type="text"
+                value={logoUrlDraft}
+                onChange={(e) => {
+                  setLogoUrlDraft(e.target.value);
+                  setLogoError(null);
+                }}
+                placeholder={
+                  form.logoUrl?.startsWith('data:')
+                    ? 'Custom uploaded logo active — paste URL to replace'
+                    : 'Or paste logo URL (https://example.com/logo.png)'
+                }
+                aria-label="Website logo image URL"
+                className="flex-1 px-3 py-2 text-xs rounded-xl border border-[#E9EBEF] dark:border-[#30333A] bg-white dark:bg-[#191B20]"
+              />
+              <button
+                type="button"
+                disabled={savingLogo || !logoUrlDraft.trim()}
+                onClick={() => void handleApplyLogoUrl()}
+                className="px-3.5 py-2 text-xs font-semibold rounded-xl border border-[#E9EBEF] dark:border-[#30333A] bg-white dark:bg-[#191B20] hover:border-[var(--accent)] disabled:opacity-45 whitespace-nowrap"
+              >
+                Save URL
+              </button>
+            </div>
+          </div>
+
+          {logoError && (
+            <div
+              role="alert"
+              className="px-3 py-2 rounded-xl bg-red-50 dark:bg-red-950/30 border border-red-200 dark:border-red-900/50 text-xs text-red-700 dark:text-red-300"
+            >
+              {logoError}
+            </div>
+          )}
+        </div>
+
         <div className="rounded-2xl border border-[#E9EBEF] dark:border-[#30333A] bg-[#F7F8FA]/70 dark:bg-[#101114]/60 p-4 space-y-4">
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
             <div>

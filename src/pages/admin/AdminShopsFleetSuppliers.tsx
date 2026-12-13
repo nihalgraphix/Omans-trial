@@ -2,6 +2,7 @@ import React, { useMemo, useState } from 'react';
 import {
   ArrowDown,
   ArrowUp,
+  Edit3,
   FileText,
   MapPin,
   MessageSquare,
@@ -9,6 +10,7 @@ import {
   Search,
   ShieldCheck,
   Store,
+  Trash2,
   UserCheck,
   Wallet,
 } from 'lucide-react';
@@ -19,6 +21,7 @@ import { calculateDriverSettlement, groupOrdersIntoStops, optimizeStopSequence }
 import { generateDeliveryRoutePdf } from '../../utils/pdf';
 import { DeliveryRouteMap } from '../../components/maps/GoogleMapsWidgets';
 import { EmptyState, Modal, SectionHeader, StatCard, StatusText, UserAvatar } from '../../components/ui/Primitives';
+import { ConfirmDeleteModal } from '../../components/ui/ConfirmDeleteModal';
 
 const ASSIGNABLE_ROLES: UserRole[] = ['shop', 'retail_partner', 'vip_shop', 'distributor'];
 
@@ -29,10 +32,11 @@ export function AdminShopsView({
   onOpenChat: (shopId: string) => void;
   onOpenLedger: (shopId: string) => void;
 }) {
-  const { users, orders, shopLedgers, products, settings, adminUpdateShop } = useApp();
+  const { users, orders, shopLedgers, products, settings, adminUpdateShop, adminDeleteShop } = useApp();
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState<'all' | AccountStatus>('all');
   const [selectedShop, setSelectedShop] = useState<UserProfile | null>(null);
+  const [deletingShop, setDeletingShop] = useState<UserProfile | null>(null);
 
   // Edit form state inside modal
   const [editStatus, setEditStatus] = useState<AccountStatus>('active');
@@ -260,14 +264,16 @@ export function AdminShopsView({
                           <button
                             type="button"
                             onClick={() => openShopModal(shop)}
-                            className="px-3 py-1.5 text-xs font-medium rounded-xl border border-[#E9EBEF] dark:border-[#30333A] hover:bg-[#F7F8FA] dark:hover:bg-[#22252B]"
+                            className="inline-flex items-center gap-1 px-3 py-1.5 text-xs font-medium rounded-xl border border-[#E9EBEF] dark:border-[#30333A] hover:bg-[#F7F8FA] dark:hover:bg-[#22252B]"
                           >
-                            Manage Role
+                            <Edit3 className="w-3.5 h-3.5" />
+                            Edit
                           </button>
                           <button
                             type="button"
                             onClick={() => onOpenLedger(shop.uid)}
                             title="Open shop ledger"
+                            aria-label={`Open ledger for ${shop.shopName || shop.fullName}`}
                             className="p-2 rounded-xl text-[#858B95] hover:text-[#17191C] dark:hover:text-white hover:bg-[#F7F8FA] dark:hover:bg-[#22252B]"
                           >
                             <FileText className="w-4 h-4" />
@@ -276,10 +282,22 @@ export function AdminShopsView({
                             type="button"
                             onClick={() => onOpenChat(shop.uid)}
                             title="Message shop"
+                            aria-label={`Message ${shop.shopName || shop.fullName}`}
                             className="p-2 rounded-xl text-[#858B95] hover:text-[var(--accent)] hover:bg-[#F7F8FA] dark:hover:bg-[#22252B]"
                           >
                             <MessageSquare className="w-4 h-4" />
                           </button>
+                          {shop.role !== 'super_admin' && (
+                            <button
+                              type="button"
+                              onClick={() => setDeletingShop(shop)}
+                              title="Delete shop account"
+                              aria-label={`Delete shop ${shop.shopName || shop.fullName}`}
+                              className="p-2 rounded-xl text-[#858B95] hover:text-red-600 hover:bg-red-50/70 dark:hover:bg-red-500/10"
+                            >
+                              <Trash2 className="w-4 h-4" />
+                            </button>
+                          )}
                         </div>
                       </td>
                     </tr>
@@ -467,6 +485,20 @@ export function AdminShopsView({
           </form>
         )}
       </Modal>
+
+      <ConfirmDeleteModal
+        open={Boolean(deletingShop)}
+        title="Delete Shop Account"
+        itemName={deletingShop ? `${deletingShop.shopName || deletingShop.fullName} (${deletingShop.email})` : undefined}
+        description="This permanently removes the shop profile document from Firestore. Historical orders remain in the archive unless deleted separately."
+        confirmLabel="Delete Shop"
+        onCancel={() => setDeletingShop(null)}
+        onConfirm={async () => {
+          if (deletingShop) {
+            await adminDeleteShop(deletingShop.uid);
+          }
+        }}
+      />
     </div>
   );
 }
@@ -478,6 +510,7 @@ export function AdminDeliveryRoutesView() {
     deliveryRoutes,
     settings,
     saveDeliveryRoute,
+    deleteDeliveryRoute,
     updateRouteSettlement,
     notifyToast,
   } = useApp();
@@ -521,6 +554,15 @@ export function AdminDeliveryRoutesView() {
   const [actualCash, setActualCash] = useState('');
   const [settlementNotes, setSettlementNotes] = useState('');
   const [settlementStatus, setSettlementStatus] = useState<DeliveryRoute['status']>('completed');
+
+  // Edit & Delete route modals
+  const [editingRoute, setEditingRoute] = useState<DeliveryRoute | null>(null);
+  const [editRouteName, setEditRouteName] = useState('');
+  const [editDriverName, setEditDriverName] = useState('');
+  const [editRouteStatus, setEditRouteStatus] = useState<DeliveryRoute['status']>('dispatched');
+  const [editRouteNotes, setEditRouteNotes] = useState('');
+  const [savingEditRoute, setSavingEditRoute] = useState(false);
+  const [deletingRoute, setDeletingRoute] = useState<DeliveryRoute | null>(null);
 
   const rebuildStopsFromSelection = (ids: string[], optimize = true) => {
     const chosen = dispatchableOrders.filter((o) => ids.includes(o.id));
@@ -605,6 +647,33 @@ export function AdminDeliveryRoutesView() {
       status: settlementStatus,
     });
     setSettlingRoute(null);
+  };
+
+  const openEditRoute = (route: DeliveryRoute) => {
+    setEditingRoute(route);
+    setEditRouteName(route.routeName);
+    setEditDriverName(route.driverName);
+    setEditRouteStatus(route.status);
+    setEditRouteNotes(route.settlementNotes ?? '');
+  };
+
+  const handleSaveRouteEdit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!editingRoute) return;
+    setSavingEditRoute(true);
+    try {
+      await saveDeliveryRoute({
+        ...editingRoute,
+        routeName: editRouteName.trim() || editingRoute.routeName,
+        driverName: editDriverName.trim() || editingRoute.driverName,
+        status: editRouteStatus,
+        settlementNotes: editRouteNotes.trim() || undefined,
+        updatedAt: new Date().toISOString(),
+      });
+      setEditingRoute(null);
+    } finally {
+      setSavingEditRoute(false);
+    }
   };
 
   const settlementPreview = settlingRoute
@@ -854,6 +923,15 @@ export function AdminDeliveryRoutesView() {
                         <div className="inline-flex items-center gap-1.5">
                           <button
                             type="button"
+                            onClick={() => openEditRoute(rt)}
+                            aria-label={`Edit route ${rt.routeName}`}
+                            title="Edit route details"
+                            className="p-2 rounded-xl border border-[#E9EBEF] dark:border-[#30333A] text-[#858B95] hover:text-[var(--accent)] hover:bg-[#F7F8FA] dark:hover:bg-[#22252B]"
+                          >
+                            <Edit3 className="w-3.5 h-3.5" />
+                          </button>
+                          <button
+                            type="button"
                             onClick={() => openSettlement(rt)}
                             className="px-3 py-1.5 text-xs font-medium rounded-xl border border-[#E9EBEF] dark:border-[#30333A] hover:bg-[#F7F8FA] dark:hover:bg-[#22252B]"
                           >
@@ -865,6 +943,15 @@ export function AdminDeliveryRoutesView() {
                             className="px-3 py-1.5 text-xs font-medium rounded-xl bg-[#17191C] text-white dark:bg-[#F5F5F5] dark:text-[#101114]"
                           >
                             Route PDF
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setDeletingRoute(rt)}
+                            aria-label={`Delete route ${rt.routeName}`}
+                            title="Delete delivery route"
+                            className="p-2 rounded-xl border border-[#E9EBEF] dark:border-[#30333A] text-[#858B95] hover:text-red-600 hover:bg-red-50/70 dark:hover:bg-red-500/10"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
                           </button>
                         </div>
                       </td>
@@ -988,6 +1075,94 @@ export function AdminDeliveryRoutesView() {
           </form>
         )}
       </Modal>
+
+      <Modal
+        open={Boolean(editingRoute)}
+        onClose={() => setEditingRoute(null)}
+        title="Edit Delivery Route"
+        subtitle={editingRoute ? `${editingRoute.stops.length} stops · Created ${new Date(editingRoute.createdAt).toLocaleDateString('en-IN')}` : undefined}
+        maxWidth="max-w-lg"
+      >
+        {editingRoute && (
+          <form onSubmit={handleSaveRouteEdit} className="space-y-4">
+            <div>
+              <label className="block text-xs font-medium text-[#858B95] mb-1">Route Name</label>
+              <input
+                type="text"
+                required
+                value={editRouteName}
+                onChange={(e) => setEditRouteName(e.target.value)}
+                className="w-full px-3.5 py-2.5 text-sm rounded-xl border border-[#E9EBEF] dark:border-[#30333A] bg-white dark:bg-[#101114]"
+              />
+            </div>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div>
+                <label className="block text-xs font-medium text-[#858B95] mb-1">Assigned Driver</label>
+                <input
+                  type="text"
+                  required
+                  value={editDriverName}
+                  onChange={(e) => setEditDriverName(e.target.value)}
+                  className="w-full px-3.5 py-2.5 text-sm rounded-xl border border-[#E9EBEF] dark:border-[#30333A] bg-white dark:bg-[#101114]"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-medium text-[#858B95] mb-1">Status</label>
+                <select
+                  value={editRouteStatus}
+                  onChange={(e) => setEditRouteStatus(e.target.value as DeliveryRoute['status'])}
+                  className="w-full px-3.5 py-2.5 text-sm rounded-xl border border-[#E9EBEF] dark:border-[#30333A] bg-white dark:bg-[#101114]"
+                >
+                  <option value="planned">Planned</option>
+                  <option value="dispatched">Dispatched</option>
+                  <option value="in_progress">In Progress</option>
+                  <option value="completed">Completed</option>
+                </select>
+              </div>
+            </div>
+            <div>
+              <label className="block text-xs font-medium text-[#858B95] mb-1">Route Notes</label>
+              <textarea
+                rows={2}
+                value={editRouteNotes}
+                onChange={(e) => setEditRouteNotes(e.target.value)}
+                placeholder="Optional dispatch or handover notes..."
+                className="w-full px-3.5 py-2.5 text-sm rounded-xl border border-[#E9EBEF] dark:border-[#30333A] bg-white dark:bg-[#101114]"
+              />
+            </div>
+            <div className="flex justify-end gap-2 pt-1">
+              <button
+                type="button"
+                onClick={() => setEditingRoute(null)}
+                className="px-4 py-2 text-sm rounded-xl border border-[#E9EBEF] dark:border-[#30333A]"
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                disabled={savingEditRoute}
+                className="px-5 py-2 text-sm font-medium rounded-xl bg-[var(--accent)] text-white disabled:opacity-60"
+              >
+                {savingEditRoute ? 'Saving...' : 'Save Route'}
+              </button>
+            </div>
+          </form>
+        )}
+      </Modal>
+
+      <ConfirmDeleteModal
+        open={Boolean(deletingRoute)}
+        title="Delete Delivery Route"
+        itemName={deletingRoute ? `${deletingRoute.routeName} · Driver: ${deletingRoute.driverName}` : undefined}
+        description="This permanently deletes the saved delivery route manifest from Firestore."
+        confirmLabel="Delete Route"
+        onCancel={() => setDeletingRoute(null)}
+        onConfirm={async () => {
+          if (deletingRoute) {
+            await deleteDeliveryRoute(deletingRoute.id);
+          }
+        }}
+      />
     </div>
   );
 }

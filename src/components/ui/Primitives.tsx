@@ -3,6 +3,7 @@ import { AnimatePresence, motion } from 'motion/react';
 import { FolderKanban, Package, X } from 'lucide-react';
 import type { DateRangePreset } from '../../types';
 import { getUserInitials } from '../../utils/profileUtils';
+import { getBrandMonogram } from '../../utils/brandLogo';
 
 export function Modal({
   open,
@@ -385,6 +386,59 @@ export function CategoryIcon({
       className={`${sizeMap.box} bg-[var(--accent-soft)] text-[var(--accent)] inline-flex items-center justify-center shrink-0 ${className}`}
     >
       <FolderKanban className={sizeMap.icon} />
+    </span>
+  );
+}
+
+export function BrandLogo({
+  src,
+  brandName,
+  size = 'md',
+  className = '',
+}: {
+  src?: string;
+  brandName?: string;
+  size?: 'sm' | 'md' | 'lg' | 'xl';
+  className?: string;
+}) {
+  const [failed, setFailed] = useState(false);
+
+  useEffect(() => {
+    setFailed(false);
+  }, [src]);
+
+  const cleanSrc = (src || '').trim();
+  const monogram = getBrandMonogram(brandName);
+
+  const sizeClass = {
+    sm: 'w-8 h-8 rounded-lg text-xs',
+    md: 'w-9 h-9 rounded-xl text-sm',
+    lg: 'w-12 h-12 rounded-2xl text-base',
+    xl: 'w-16 h-16 rounded-2xl text-lg',
+  }[size];
+
+  if (cleanSrc && !failed) {
+    return (
+      <span
+        className={`${sizeClass} inline-flex items-center justify-center overflow-hidden shrink-0 border border-[#E9EBEF] dark:border-[#30333A] bg-white dark:bg-[#191B20] p-1 ${className}`}
+      >
+        <img
+          src={cleanSrc}
+          alt={`${brandName || 'Brand'} logo`}
+          referrerPolicy="no-referrer"
+          onError={() => setFailed(true)}
+          className="w-full h-full object-contain"
+        />
+      </span>
+    );
+  }
+
+  return (
+    <span
+      aria-label={`${brandName || 'Brand'} logo`}
+      className={`${sizeClass} bg-[var(--accent)] text-[var(--accent-foreground)] inline-flex items-center justify-center font-bold shrink-0 select-none ${className}`}
+    >
+      {monogram}
     </span>
   );
 }

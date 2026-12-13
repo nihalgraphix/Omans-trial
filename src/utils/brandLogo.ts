@@ -1,0 +1,137 @@
+export const MAX_LOGO_DATA_URL_CHARS = 140_000;
+
+export interface LogoValidationResult {
+  valid: boolean;
+  normalized: string;
+  error?: string;
+}
+
+export function getBrandMonogram(brandName?: string): string {
+  const clean = (brandName || '').trim();
+  if (!clean) return 'OM';
+  const parts = clean.split(/\s+/).filter(Boolean);
+  if (parts.length >= 2) {
+    return `${parts[0][0]}${parts[1][0]}`.toUpperCase();
+  }
+  return clean.slice(0, 2).toUpperCase();
+}
+
+export function validateBrandLogoUrl(raw: string | undefined | null): LogoValidationResult {
+  const trimmed = (raw || '').trim();
+  if (!trimmed) {
+    return { valid: true, normalized: '' };
+  }
+
+  if (/^(javascript|vbscript|data:text\/html)/i.test(trimmed)) {
+    return {
+      valid: false,
+      normalized: '',
+      error: 'Unsupported or unsafe logo URL.',
+    };
+  }
+
+  if (trimmed.startsWith('data:')) {
+    if (!/^data:image\/(png|jpeg|jpg|webp|gif|svg\+xml);base64,/i.test(trimmed)) {
+      return {
+        valid: false,
+        normalized: '',
+        error: 'Uploaded logo must be a PNG, JPG, WebP, GIF, or SVG image.',
+      };
+    }
+    if (trimmed.length > MAX_LOGO_DATA_URL_CHARS) {
+      return {
+        valid: false,
+        normalized: '',
+        error: 'Logo file is too large. Please upload a smaller image or paste an image URL.',
+      };
+    }
+    return { valid: true, normalized: trimmed };
+  }
+
+  if (trimmed.startsWith('/')) {
+    return { valid: true, normalized: trimmed };
+  }
+
+  try {
+    const parsed = new URL(trimmed);
+    if (parsed.protocol === 'https:' || parsed.protocol === 'http:') {
+      return { valid: true, normalized: trimmed };
+    }
+    return {
+      valid: false,
+      normalized: '',
+      error: 'Logo URL must start with https://, http://, or /.',
+    };
+  } catch {
+    return {
+      valid: false,
+      normalized: '',
+      error: 'Please enter a valid image URL (e.g. https://example.com/logo.png).',
+    };
+  }
+}
+
+export function compressLogoFile(file: File): Promise<string> {
+  return new Promise((resolve, reject) => {
+    if (!file.type.startsWith('image/')) {
+      reject(new Error('Please select a valid image file (PNG, JPG, WebP, or SVG).'));
+      return;
+    }
+
+    const reader = new FileReader();
+    reader.onerror = () => reject(new Error('Could not read the selected logo file.'));
+    reader.onload = () => {
+      const rawDataUrl = String(reader.result || '');
+
+      // Keep lightweight SVGs directly as base64 data URLs if within size cap
+      if (file.type === 'image/svg+xml') {
+        if (rawDataUrl.length > MAX_LOGO_DATA_URL_CHARS) {
+          reject(new Error('SVG logo is too large. Please use a simpler SVG or a PNG image.'));
+          return;
+        }
+        resolve(rawDataUrl);
+        return;
+      }
+
+      const img = new Image();
+      img.onerror = () => reject(new Error('Invalid or corrupted image file.'));
+      img.onload = () => {
+        const maxDim = 320;
+        const scale = Math.min(1, maxDim / Math.max(1, img.width, img.height));
+        const width = Math.max(1, Math.round(img.width * scale));
+        const height = Math.max(1, Math.round(img.height * scale));
+        const canvas = document.createElement('canvas');
+        canvas.width = width;
+        canvas.height = height;
+        const ctx = canvas.getContext('2d');
+        if (!ctx) {
+          resolve(rawDataUrl);
+          return;
+        }
+        ctx.clearRect(0, 0, width, height);
+        ctx.drawImage(img, 0, 0, width, height);
+
+        const preserveTransparency =
+          file.type === 'image/png' || file.type === 'image/webp' || file.type === 'image/gif';
+
+        let output = preserveTransparency
+          ? canvas.toDataURL('image/png')
+          : canvas.toDataURL('image/jpeg', 0.85);
+
+        if (output.length > MAX_LOGO_DATA_URL_CHARS) {
+          output = canvas.toDataURL('image/webp', 0.82);
+        }
+        if (output.length > MAX_LOGO_DATA_URL_CHARS) {
+          output = canvas.toDataURL('image/jpeg', 0.78);
+        }
+        if (output.length > MAX_LOGO_DATA_URL_CHARS) {
+          reject(new Error('Logo image is still too large after compression. Try a smaller file or image URL.'));
+          return;
+        }
+        resolve(output);
+      };
+      img.src = rawDataUrl;
+    };
+    reader.readAsDataURL(file);
+  });
+}

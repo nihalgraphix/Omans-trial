@@ -44,6 +44,7 @@ import {
 import { parseQuickOrderCsv } from '../../utils/intelligence';
 import { generateOrderInvoicePdf } from '../../utils/pdf';
 import { CategoryIcon, EmptyState, Modal, ProductImage, SectionHeader, StatCard, StatusText } from '../../components/ui/Primitives';
+import { ConfirmDeleteModal } from '../../components/ui/ConfirmDeleteModal';
 import { HeroSlider } from '../../components/shop/HeroSlider';
 
 const ORDER_PROGRESS_STEPS: { status: OrderStatus; label: string }[] = [
@@ -873,6 +874,7 @@ export function ShopCartView({
     removeFromCart,
     placeOrder,
     saveShoppingList,
+    updateShoppingList,
     deleteShoppingList,
     notifyToast,
   } = useApp();
@@ -883,6 +885,11 @@ export function ShopCartView({
   const [submitting, setSubmitting] = useState(false);
   const [templateName, setTemplateName] = useState('');
   const [savingTemplate, setSavingTemplate] = useState(false);
+  const [editingList, setEditingList] = useState<SavedShoppingList | null>(null);
+  const [editListName, setEditListName] = useState('');
+  const [editListItems, setEditListItems] = useState<{ productId: string; quantity: number }[]>([]);
+  const [savingListEdit, setSavingListEdit] = useState(false);
+  const [deletingList, setDeletingList] = useState<SavedShoppingList | null>(null);
 
   const savedLists = currentUser?.savedLists ?? [];
 
@@ -956,6 +963,180 @@ export function ShopCartView({
     else notifyToast('info', `Items in "${list.name}" are currently out of stock.`);
   };
 
+  const openEditTemplate = (list: SavedShoppingList) => {
+    setEditingList(list);
+    setEditListName(list.name);
+    setEditListItems(list.items.map((it) => ({ ...it })));
+  };
+
+  const handleSaveTemplateEdit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!editingList || !editListName.trim()) return;
+    setSavingListEdit(true);
+    try {
+      const cleaned = editListItems.filter((it) => it.quantity > 0);
+      await updateShoppingList(editingList.id, editListName.trim(), cleaned.length > 0 ? cleaned : editingList.items);
+      setEditingList(null);
+    } finally {
+      setSavingListEdit(false);
+    }
+  };
+
+  const savedTemplatesSection = savedLists.length > 0 && (
+    <div className="card-shell p-5 space-y-3">
+      <div className="flex items-center gap-2">
+        <ClipboardList className="w-4 h-4 text-[var(--accent)]" />
+        <h2 className="text-sm font-semibold">Saved Reorder Templates</h2>
+      </div>
+      <div className="divide-y divide-[#E9EBEF] dark:divide-[#30333A]">
+        {savedLists.map((list) => (
+          <div key={list.id} className="py-3 flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <div className="text-sm font-semibold">{list.name}</div>
+              <div className="text-xs text-[#858B95] font-mono-num">
+                {list.items.length} SKUs · Saved {new Date(list.createdAt).toLocaleDateString('en-IN')}
+              </div>
+            </div>
+            <div className="flex items-center gap-1.5">
+              <button
+                type="button"
+                onClick={() => handleLoadTemplate(list)}
+                className="px-3.5 py-1.5 rounded-xl text-xs font-semibold bg-[var(--accent)] text-white"
+              >
+                Load into Cart
+              </button>
+              <button
+                type="button"
+                onClick={() => openEditTemplate(list)}
+                aria-label={`Edit template ${list.name}`}
+                title="Edit saved template"
+                className="p-1.5 rounded-lg text-[#858B95] hover:text-[var(--accent)] hover:bg-[#F7F8FA] dark:hover:bg-[#22252B]"
+              >
+                <Edit3 className="w-4 h-4" />
+              </button>
+              <button
+                type="button"
+                onClick={() => setDeletingList(list)}
+                aria-label={`Delete template ${list.name}`}
+                title="Delete saved template"
+                className="p-1.5 rounded-lg text-[#858B95] hover:text-red-500 hover:bg-red-50/70 dark:hover:bg-red-500/10"
+              >
+                <Trash2 className="w-4 h-4" />
+              </button>
+            </div>
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+
+  const templateModals = (
+    <>
+      <Modal
+        open={Boolean(editingList)}
+        onClose={() => setEditingList(null)}
+        title="Edit Saved Reorder Template"
+        subtitle="Rename your saved list or adjust item quantities."
+        maxWidth="max-w-lg"
+      >
+        {editingList && (
+          <form onSubmit={handleSaveTemplateEdit} className="space-y-4">
+            <div>
+              <label className="block text-xs font-medium text-[#858B95] mb-1">Template Name</label>
+              <input
+                type="text"
+                required
+                value={editListName}
+                onChange={(e) => setEditListName(e.target.value)}
+                className="w-full px-3.5 py-2 text-sm rounded-xl border border-[#E9EBEF] dark:border-[#30333A] bg-white dark:bg-[#101114]"
+              />
+            </div>
+            <div className="space-y-2 max-h-56 overflow-y-auto pr-1">
+              <div className="text-xs font-medium text-[#858B95]">Saved Items ({editListItems.length})</div>
+              {editListItems.map((it) => {
+                const prod = productsById[it.productId];
+                return (
+                  <div
+                    key={it.productId}
+                    className="flex items-center justify-between gap-2 p-2.5 rounded-xl border border-[#E9EBEF] dark:border-[#30333A]"
+                  >
+                    <div className="min-w-0">
+                      <div className="text-xs font-medium truncate">{prod?.name || it.productId}</div>
+                      {prod && (
+                        <div className="text-[11px] text-[#858B95] font-mono-num">
+                          {formatCurrency(prod.wholesalePrice, settings.currencySymbol)} / {prod.unitType}
+                        </div>
+                      )}
+                    </div>
+                    <div className="flex items-center gap-1.5 shrink-0">
+                      <input
+                        type="number"
+                        min={1}
+                        value={it.quantity}
+                        onChange={(e) => {
+                          const nextQty = Math.max(1, parseInt(e.target.value, 10) || 1);
+                          setEditListItems((prev) =>
+                            prev.map((row) =>
+                              row.productId === it.productId ? { ...row, quantity: nextQty } : row
+                            )
+                          );
+                        }}
+                        aria-label={`Quantity for ${prod?.name || it.productId}`}
+                        className="w-16 px-2 py-1 text-xs text-right font-mono-num rounded-lg border border-[#E9EBEF] dark:border-[#30333A] bg-white dark:bg-[#101114]"
+                      />
+                      {editListItems.length > 1 && (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setEditListItems((prev) => prev.filter((row) => row.productId !== it.productId))
+                          }
+                          aria-label={`Remove ${prod?.name || it.productId} from template`}
+                          className="p-1.5 rounded-lg text-[#858B95] hover:text-red-500"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+            <div className="flex justify-end gap-2 pt-1">
+              <button
+                type="button"
+                onClick={() => setEditingList(null)}
+                className="px-4 py-2 text-xs font-medium rounded-xl border border-[#E9EBEF] dark:border-[#30333A]"
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                disabled={savingListEdit || !editListName.trim()}
+                className="px-4 py-2 text-xs font-semibold rounded-xl bg-[var(--accent)] text-white disabled:opacity-50"
+              >
+                {savingListEdit ? 'Saving...' : 'Save Changes'}
+              </button>
+            </div>
+          </form>
+        )}
+      </Modal>
+
+      <ConfirmDeleteModal
+        open={Boolean(deletingList)}
+        title="Delete Saved Template"
+        itemName={deletingList?.name}
+        description="This permanently removes this saved reorder template from your shop profile."
+        confirmLabel="Delete Template"
+        onCancel={() => setDeletingList(null)}
+        onConfirm={async () => {
+          if (deletingList) {
+            await deleteShoppingList(deletingList.id);
+          }
+        }}
+      />
+    </>
+  );
+
   if (validCart.length === 0) {
     return (
       <div className="space-y-6">
@@ -987,43 +1168,8 @@ export function ShopCartView({
             ) : undefined
           }
         />
-        {savedLists.length > 0 && (
-          <div className="card-shell p-5 space-y-3">
-            <div className="flex items-center gap-2">
-              <ClipboardList className="w-4 h-4 text-[var(--accent)]" />
-              <h2 className="text-sm font-semibold">Saved Reorder Templates</h2>
-            </div>
-            <div className="divide-y divide-[#E9EBEF] dark:divide-[#30333A]">
-              {savedLists.map((list) => (
-                <div key={list.id} className="py-3 flex items-center justify-between gap-3">
-                  <div>
-                    <div className="text-sm font-semibold">{list.name}</div>
-                    <div className="text-xs text-[#858B95] font-mono-num">
-                      {list.items.length} SKUs · Saved {new Date(list.createdAt).toLocaleDateString('en-IN')}
-                    </div>
-                  </div>
-                  <div className="flex items-center gap-2">
-                    <button
-                      type="button"
-                      onClick={() => handleLoadTemplate(list)}
-                      className="px-3.5 py-1.5 rounded-xl text-xs font-semibold bg-[var(--accent)] text-white"
-                    >
-                      Load into Cart
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => void deleteShoppingList(list.id)}
-                      aria-label={`Delete template ${list.name}`}
-                      className="p-1.5 rounded-lg text-[#858B95] hover:text-red-500"
-                    >
-                      <Trash2 className="w-4 h-4" />
-                    </button>
-                  </div>
-                </div>
-              ))}
-            </div>
-          </div>
-        )}
+        {savedTemplatesSection}
+        {templateModals}
       </div>
     );
   }
@@ -1215,6 +1361,8 @@ export function ShopCartView({
           )}
         </form>
       </div>
+      {isSignedIn && savedTemplatesSection}
+      {templateModals}
     </div>
   );
 }

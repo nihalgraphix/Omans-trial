@@ -17,6 +17,7 @@ import {
 import { useApp } from '../../contexts/AppContext';
 import { BRAND_HERO_IMAGE } from '../../data/defaults';
 import { DeliveryLocationPicker } from '../../components/maps/GoogleMapsWidgets';
+import { BrandLogo } from '../../components/ui/Primitives';
 import firebaseConfig from '../../../firebase-applet-config.json';
 
 type AuthTab = 'signin' | 'signup' | 'reset';
@@ -132,9 +133,12 @@ export function SignInScreen({ onBackToShop }: { onBackToShop?: () => void }) {
   return (
     <div className="min-h-screen bg-[#F7F8FA] dark:bg-[#101114] flex flex-col">
       <header className="w-full max-w-7xl mx-auto px-4 sm:px-6 py-4 sm:py-5 flex items-center justify-between gap-3 sm:gap-8">
-        <span className="text-base sm:text-lg font-display font-bold tracking-tight whitespace-nowrap shrink-0">
-          {settings.brandName}
-        </span>
+        <div className="flex items-center gap-2.5 whitespace-nowrap shrink-0">
+          <BrandLogo src={settings.logoUrl} brandName={settings.brandName} size="sm" />
+          <span className="text-base sm:text-lg font-display font-bold tracking-tight">
+            {settings.brandName}
+          </span>
+        </div>
         <div className="hidden md:flex items-center gap-6 text-sm text-[#858B95]">
           <span className="whitespace-nowrap">Wholesale Distribution</span>
           <span aria-hidden="true">·</span>

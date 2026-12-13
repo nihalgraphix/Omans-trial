@@ -43,6 +43,7 @@ import {
 import { AppProvider, useApp } from './contexts/AppContext';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { MapsProviderWrapper } from './components/maps/GoogleMapsWidgets';
+import { NotificationPopover } from './components/notifications/NotificationPopover';
 import { EmailVerificationScreen, SignInScreen, ShopProfileSetupScreen } from './pages/auth/AuthScreens';
 import {
   AdminOverview,
@@ -90,7 +91,7 @@ import {
 import { ProductDetailView } from './pages/shop/ProductDetailView';
 import { MessagesView, NotificationsView } from './pages/shared/ChatAndNotifications';
 import { ShopAccountGate } from './components/shop/ShopAccountGate';
-import { Modal, UserAvatar } from './components/ui/Primitives';
+import { BrandLogo, Modal, UserAvatar } from './components/ui/Primitives';
 import { ACCENT_THEME_PRESETS, normalizeHexColor } from './utils/themeColor';
 import { getUserInitials } from './utils/profileUtils';
 
@@ -248,7 +249,7 @@ function AppShell() {
   }, []);
 
   const unreadNotifs = useMemo(
-    () => notifications.filter((n) => !n.read).length,
+    () => notifications.filter((n) => !n.read && !n.archived).length,
     [notifications]
   );
 
@@ -483,11 +484,26 @@ function AppShell() {
     return { actions, pages: pages.slice(0, 8), matchedOrders, matchedProducts, matchedShops };
   }, [globalQuery, quickActions, navGroups, orders, products, users, isSuperAdmin]);
 
+  useEffect(() => {
+    const logo = (settings.logoUrl || '').trim();
+    if (!logo) return;
+    let link = document.querySelector<HTMLLinkElement>("link[rel='icon']");
+    if (!link) {
+      link = document.createElement('link');
+      link.rel = 'icon';
+      document.head.appendChild(link);
+    }
+    link.href = logo;
+  }, [settings.logoUrl]);
+
   if (!authReady) {
     return (
       <div className="min-h-screen flex items-center justify-center bg-[#F7F8FA] dark:bg-[#101114]">
-        <div className="card-shell px-8 py-6 text-center space-y-2">
-          <div className="w-8 h-8 rounded-full border-2 border-[var(--accent)] border-t-transparent animate-spin mx-auto" />
+        <div className="card-shell px-8 py-6 text-center space-y-3">
+          <div className="flex justify-center">
+            <BrandLogo src={settings.logoUrl} brandName={settings.brandName} size="lg" />
+          </div>
+          <div className="w-6 h-6 rounded-full border-2 border-[var(--accent)] border-t-transparent animate-spin mx-auto" />
           <p className="text-sm font-medium">Loading {settings.brandName}...</p>
         </div>
       </div>
@@ -749,9 +765,7 @@ function AppShell() {
     <div className="flex flex-col h-full">
       <div className="px-4 py-4 flex items-center justify-between gap-2 border-b border-[#E9EBEF] dark:border-[#30333A]">
         <div className="flex items-center gap-2.5 min-w-0">
-          <div className="w-9 h-9 rounded-xl bg-[var(--accent)] text-[var(--accent-foreground)] flex items-center justify-center font-bold text-sm shrink-0">
-            {(settings.brandName || 'OM').slice(0, 2).toUpperCase()}
-          </div>
+          <BrandLogo src={settings.logoUrl} brandName={settings.brandName} size="md" />
           {!compact && (
             <div className="min-w-0">
               <div className="font-semibold text-sm truncate">{settings.brandName}</div>
@@ -946,6 +960,7 @@ function AppShell() {
             >
               <Menu className="w-4 h-4" />
             </button>
+            <BrandLogo src={settings.logoUrl} brandName={settings.brandName} size="sm" className="lg:hidden" />
             <div className="min-w-0">
               <div className="text-sm font-semibold truncate">{activeNavLabel}</div>
               <div className="text-[11px] text-[#858B95] truncate hidden sm:block">
@@ -1066,19 +1081,14 @@ function AppShell() {
               </button>
             )}
 
-            <button
-              type="button"
-              onClick={() => handleNavigate('notifications')}
-              aria-label="Notifications"
-              className="hidden sm:flex relative min-h-[40px] min-w-[40px] items-center justify-center rounded-xl border border-[#E9EBEF] dark:border-[#30333A] bg-white dark:bg-[#191B20]"
-            >
-              <Bell className="w-4 h-4" />
-              {unreadNotifs > 0 && (
-                <span className="absolute -top-1 -right-1 min-w-[18px] h-[18px] px-1 rounded-full bg-[var(--accent)] text-[var(--accent-foreground)] text-[10px] font-mono-num font-semibold flex items-center justify-center">
-                  {unreadNotifs}
-                </span>
-              )}
-            </button>
+            <NotificationPopover
+              onNavigate={handleNavigate}
+              onOpenChat={(shopId) => {
+                setChatShopFocus(shopId);
+                handleNavigate('chat');
+              }}
+              onRequireSignIn={() => setShowAuthScreen(true)}
+            />
 
             <button
               type="button"
