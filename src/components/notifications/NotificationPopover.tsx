@@ -1,4 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { AnimatePresence, motion } from 'motion/react';
+import { LIQUID_SPRING } from '../../utils/liquidMotion';
 import {
   Archive,
   ArchiveRestore,
@@ -268,12 +270,19 @@ export function NotificationPopover({
         )}
       </button>
 
-      {open && (
-        <div
-          role="dialog"
-          aria-label="Notifications panel"
-          className="fixed left-3 right-3 top-[68px] sm:absolute sm:left-auto sm:right-0 sm:top-full sm:mt-3 sm:w-[416px] sm:max-w-[416px] z-50"
-        >
+      <AnimatePresence>
+        {open && (
+          <motion.div
+            data-lenis-prevent
+            role="dialog"
+            aria-label="Notifications panel"
+            initial={{ opacity: 0, scale: 0.95, y: -8 }}
+            animate={{ opacity: 1, scale: 1, y: 0 }}
+            exit={{ opacity: 0, scale: 0.96, y: -6 }}
+            transition={LIQUID_SPRING}
+            style={{ transformOrigin: 'top right' }}
+            className="fixed left-3 right-3 top-[68px] sm:absolute sm:left-auto sm:right-0 sm:top-full sm:mt-3 sm:w-[416px] sm:max-w-[416px] z-50"
+          >
           {/* Upward caret pointer anchored under the bell button on tablet/desktop */}
           <div
             aria-hidden="true"
@@ -806,8 +815,9 @@ export function NotificationPopover({
               </div>
             )}
           </div>
-        </div>
-      )}
+        </motion.div>
+        )}
+      </AnimatePresence>
     </div>
   );
 }

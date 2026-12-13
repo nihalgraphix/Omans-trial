@@ -26,6 +26,7 @@ import {
   Eye,
   FileSpreadsheet,
   FileText,
+  MapPin,
   Package,
   Palette,
   Plus,
@@ -73,6 +74,7 @@ import {
 } from '../../utils/pdf';
 import { BrandLogo, DateFilterBar, EmptyState, Modal, SectionHeader, StatCard, StatusText, UserAvatar } from '../../components/ui/Primitives';
 import { ConfirmDeleteModal } from '../../components/ui/ConfirmDeleteModal';
+import { DeliveryLocationPicker } from '../../components/maps/GoogleMapsWidgets';
 import { DangerZoneResetPanel } from '../../components/admin/DangerZoneResetPanel';
 import { HeroSlideManager } from '../../components/admin/HeroSlideManager';
 import { UserProfileHub } from '../../components/profile/UserProfileHub';
@@ -2478,33 +2480,60 @@ export function WebsiteCustomizationView() {
               className="w-full px-3.5 py-2.5 text-sm rounded-xl border border-[#E9EBEF] dark:border-[#30333A] bg-white dark:bg-[#101114]"
             />
           </div>
-          <div className="sm:col-span-2">
-            <label className="block text-xs font-medium text-[#858B95] mb-1">Depot / Warehouse Address</label>
-            <input
-              value={form.businessAddress}
-              onChange={(e) => setForm({ ...form, businessAddress: e.target.value })}
-              className="w-full px-3.5 py-2.5 text-sm rounded-xl border border-[#E9EBEF] dark:border-[#30333A] bg-white dark:bg-[#101114]"
+          <div className="sm:col-span-2 rounded-2xl border border-[#E9EBEF] dark:border-[#30333A] p-4 space-y-3 bg-[#F7F8FA]/50 dark:bg-[#101114]/60">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2 text-sm font-semibold">
+                <MapPin className="w-4 h-4 text-[var(--accent)]" />
+                <span>Central Depot / Warehouse Location</span>
+              </div>
+              <span className="text-xs text-[#858B95]">Search or drag the map to pinpoint dispatch HQ</span>
+            </div>
+            <DeliveryLocationPicker
+              lat={form.depotLat}
+              lng={form.depotLng}
+              address={form.businessAddress}
+              heightClass="h-72"
+              accentColor={form.accentColor || '#2563EB'}
+              pinLabel={`${form.brandName || 'Wholesale'} HQ`}
+              onChange={(loc) =>
+                setForm((prev) => ({
+                  ...prev,
+                  depotLat: loc.lat,
+                  depotLng: loc.lng,
+                  businessAddress: loc.address,
+                }))
+              }
             />
-          </div>
-          <div>
-            <label className="block text-xs font-medium text-[#858B95] mb-1">Depot Latitude</label>
-            <input
-              type="number"
-              step="0.0001"
-              value={form.depotLat}
-              onChange={(e) => setForm({ ...form, depotLat: Number(e.target.value) })}
-              className="w-full px-3.5 py-2.5 text-sm rounded-xl border border-[#E9EBEF] dark:border-[#30333A] bg-white dark:bg-[#101114] font-mono-num"
-            />
-          </div>
-          <div>
-            <label className="block text-xs font-medium text-[#858B95] mb-1">Depot Longitude</label>
-            <input
-              type="number"
-              step="0.0001"
-              value={form.depotLng}
-              onChange={(e) => setForm({ ...form, depotLng: Number(e.target.value) })}
-              className="w-full px-3.5 py-2.5 text-sm rounded-xl border border-[#E9EBEF] dark:border-[#30333A] bg-white dark:bg-[#101114] font-mono-num"
-            />
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
+              <div className="sm:col-span-2">
+                <label className="block text-xs font-medium text-[#858B95] mb-1">Depot / Warehouse Address</label>
+                <input
+                  value={form.businessAddress}
+                  onChange={(e) => setForm({ ...form, businessAddress: e.target.value })}
+                  className="w-full px-3.5 py-2.5 text-sm rounded-xl border border-[#E9EBEF] dark:border-[#30333A] bg-white dark:bg-[#101114]"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-medium text-[#858B95] mb-1">Depot Latitude</label>
+                <input
+                  type="number"
+                  step="0.000001"
+                  value={form.depotLat}
+                  onChange={(e) => setForm({ ...form, depotLat: Number(e.target.value) })}
+                  className="w-full px-3.5 py-2.5 text-sm rounded-xl border border-[#E9EBEF] dark:border-[#30333A] bg-white dark:bg-[#101114] font-mono-num"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-medium text-[#858B95] mb-1">Depot Longitude</label>
+                <input
+                  type="number"
+                  step="0.000001"
+                  value={form.depotLng}
+                  onChange={(e) => setForm({ ...form, depotLng: Number(e.target.value) })}
+                  className="w-full px-3.5 py-2.5 text-sm rounded-xl border border-[#E9EBEF] dark:border-[#30333A] bg-white dark:bg-[#101114] font-mono-num"
+                />
+              </div>
+            </div>
           </div>
           <div className="sm:col-span-2">
             <label className="block text-xs font-medium text-[#858B95] mb-1">Invoice Footer Legal Text</label>

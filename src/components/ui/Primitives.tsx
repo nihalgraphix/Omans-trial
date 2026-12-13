@@ -1,9 +1,10 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useId, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import { FolderKanban, Package, X } from 'lucide-react';
 import type { DateRangePreset } from '../../types';
 import { getUserInitials } from '../../utils/profileUtils';
 import { getBrandMonogram } from '../../utils/brandLogo';
+import { LIQUID_EASE, LIQUID_SPRING } from '../../utils/liquidMotion';
 
 export function Modal({
   open,
@@ -67,7 +68,15 @@ export function Modal({
   return (
     <AnimatePresence>
       {open && (
-        <div
+        <motion.div
+          data-lenis-prevent
+          initial={{ opacity: 0 }}
+          animate={{ opacity: 1 }}
+          exit={{ opacity: 0 }}
+          transition={{ duration: 0.18, ease: LIQUID_EASE }}
+          onClick={(e) => {
+            if (e.target === e.currentTarget) onClose();
+          }}
           style={
             isTop && viewportMetrics
               ? {
@@ -76,7 +85,7 @@ export function Modal({
                 }
               : undefined
           }
-          className={`fixed left-0 right-0 z-50 flex justify-center bg-black/45 backdrop-blur-xs ${
+          className={`fixed left-0 right-0 z-50 flex justify-center bg-black/45 backdrop-blur-sm ${
             isTop
               ? 'top-0 items-start pt-3 px-2.5 pb-3 sm:pt-12 sm:px-4'
               : 'inset-0 items-end sm:items-center p-2.5 sm:p-4'
@@ -86,10 +95,10 @@ export function Modal({
           aria-label={title}
         >
           <motion.div
-            initial={{ opacity: 0, scale: 0.98, y: isTop ? -10 : 12 }}
+            initial={{ opacity: 0, scale: 0.96, y: isTop ? -14 : 18 }}
             animate={{ opacity: 1, scale: 1, y: 0 }}
-            exit={{ opacity: 0, scale: 0.98, y: isTop ? -10 : 12 }}
-            transition={{ duration: 0.16 }}
+            exit={{ opacity: 0, scale: 0.97, y: isTop ? -10 : 12 }}
+            transition={LIQUID_SPRING}
             style={topModalMaxHeight ? { maxHeight: `${topModalMaxHeight}px` } : undefined}
             className={`w-full ${maxWidth} ${
               isTop ? 'max-h-[calc(100dvh-24px)]' : 'max-h-[92dvh]'
@@ -106,12 +115,13 @@ export function Modal({
                 type="button"
                 onClick={onClose}
                 aria-label={`Close ${title}`}
-                className="p-2 min-h-[40px] min-w-[40px] flex items-center justify-center rounded-xl text-[#858B95] hover:text-[#17191C] dark:hover:text-white hover:bg-[#F7F8FA] dark:hover:bg-[#22252B] transition-colors shrink-0"
+                className="p-2 min-h-[40px] min-w-[40px] flex items-center justify-center rounded-xl text-[#858B95] hover:text-[#17191C] dark:hover:text-white hover:bg-[#F7F8FA] dark:hover:bg-[#22252B] transition-colors shrink-0 active:scale-95"
               >
                 <X className="w-4 h-4" />
               </button>
             </div>
             <div
+              data-lenis-prevent
               className={`p-3.5 sm:p-6 ${
                 isTop ? 'flex flex-col flex-1 min-h-0 overflow-hidden' : 'overflow-y-auto'
               }`}
@@ -119,7 +129,7 @@ export function Modal({
               {children}
             </div>
           </motion.div>
-        </div>
+        </motion.div>
       )}
     </AnimatePresence>
   );
@@ -147,7 +157,7 @@ export function StatCard({
   }[tone];
 
   return (
-    <div className="card-shell p-4 sm:p-5 flex flex-col justify-between gap-2.5 sm:gap-3 min-w-0">
+    <div className="card-shell liquid-card-hover p-4 sm:p-5 flex flex-col justify-between gap-2.5 sm:gap-3 min-w-0">
       <div className="flex items-center justify-between gap-2">
         <span className="text-xs font-medium text-[#858B95] dark:text-[#A1A5AE] truncate">{label}</span>
         {icon && (
@@ -218,24 +228,36 @@ export function DateFilterBar({
   onCustomStartChange: (v: string) => void;
   onCustomEndChange: (v: string) => void;
 }) {
+  const layoutGroupId = useId();
   return (
     <div className="flex flex-col sm:flex-row sm:flex-wrap sm:items-center gap-2 max-w-full">
       <div className="max-w-full overflow-x-auto pb-0.5 sm:pb-0">
         <div className="inline-flex flex-nowrap sm:flex-wrap items-center gap-1 p-1 rounded-xl bg-white dark:bg-[#191B20] border border-[#E9EBEF] dark:border-[#30333A]">
-          {DATE_PRESETS.map((item) => (
-            <button
-              key={item.key}
-              type="button"
-              onClick={() => onPresetChange(item.key)}
-              className={`px-3 py-1.5 text-xs font-medium rounded-lg transition-colors whitespace-nowrap shrink-0 ${
-                preset === item.key
-                  ? 'bg-[#17191C] text-white dark:bg-[#F5F5F5] dark:text-[#101114]'
-                  : 'text-[#858B95] hover:text-[#17191C] dark:hover:text-white'
-              }`}
-            >
-              {item.label}
-            </button>
-          ))}
+          {DATE_PRESETS.map((item) => {
+            const active = preset === item.key;
+            return (
+              <button
+                key={item.key}
+                type="button"
+                onClick={() => onPresetChange(item.key)}
+                className={`relative px-3 py-1.5 text-xs font-medium rounded-lg transition-colors whitespace-nowrap shrink-0 ${
+                  active
+                    ? 'text-white dark:text-[#101114]'
+                    : 'text-[#858B95] hover:text-[#17191C] dark:hover:text-white'
+                }`}
+              >
+                {active && (
+                  <motion.span
+                    layoutId={`date-preset-pill-${layoutGroupId}`}
+                    transition={LIQUID_SPRING}
+                    aria-hidden="true"
+                    className="pointer-events-none absolute inset-0 rounded-lg bg-[#17191C] dark:bg-[#F5F5F5]"
+                  />
+                )}
+                <span className="relative z-10">{item.label}</span>
+              </button>
+            );
+          })}
         </div>
       </div>
       {preset === 'custom' && (

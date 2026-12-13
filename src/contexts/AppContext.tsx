@@ -227,7 +227,14 @@ export interface AppContextValue {
   }) => Promise<Order>;
   updatePendingOrder: (
     orderId: string,
-    updates: { items?: CartItem[]; notes?: string; cancel?: boolean }
+    updates: {
+      items?: CartItem[];
+      notes?: string;
+      deliveryAddress?: string;
+      deliveryLat?: number;
+      deliveryLng?: number;
+      cancel?: boolean;
+    }
   ) => Promise<void>;
   requestOrderAmendment: (orderId: string, note: string) => Promise<void>;
   adminUpdateOrderStatus: (
@@ -241,6 +248,8 @@ export interface AppContextValue {
     updates: {
       items?: Order['items'];
       deliveryAddress?: string;
+      deliveryLat?: number;
+      deliveryLng?: number;
       shopPhone?: string;
       notes?: string;
       status?: OrderStatus;
@@ -295,6 +304,8 @@ export interface AppContextValue {
     quantity: number;
     note: string;
   }) => Promise<void>;
+  updateProductMinStock: (productId: string, minStockLevel: number) => Promise<void>;
+  applyGlobalMinStockToAllProducts: (minStockLevel: number) => Promise<void>;
   updateStockMovement: (
     movementId: string,
     updates: { note?: string; referenceId?: string }
@@ -1557,7 +1568,17 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   );
 
   const updatePendingOrder = useCallback(
-    async (orderId: string, updates: { items?: CartItem[]; notes?: string; cancel?: boolean }) => {
+    async (
+      orderId: string,
+      updates: {
+        items?: CartItem[];
+        notes?: string;
+        deliveryAddress?: string;
+        deliveryLat?: number;
+        deliveryLng?: number;
+        cancel?: boolean;
+      }
+    ) => {
       if (!currentUser) return;
       const order = orders.find((o) => o.id === orderId);
       if (!order) return;
@@ -1603,13 +1624,25 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         return;
       }
 
-      if (updates.notes !== undefined) {
+      const patch: Record<string, unknown> = { updatedAt: now };
+      if (updates.notes !== undefined) patch.notes = updates.notes;
+      if (updates.deliveryAddress !== undefined && updates.deliveryAddress.trim()) {
+        patch.deliveryAddress = updates.deliveryAddress.trim();
+      }
+      if (typeof updates.deliveryLat === 'number' && Number.isFinite(updates.deliveryLat)) {
+        patch.deliveryLat = updates.deliveryLat;
+      }
+      if (typeof updates.deliveryLng === 'number' && Number.isFinite(updates.deliveryLng)) {
+        patch.deliveryLng = updates.deliveryLng;
+      }
+
+      if (Object.keys(patch).length > 1) {
         try {
           const batch = writeBatch(db);
-          batch.update(orderRef, { notes: updates.notes, updatedAt: now });
-          batch.update(adminOrderRef, { notes: updates.notes, updatedAt: now });
+          batch.update(orderRef, patch);
+          batch.update(adminOrderRef, patch);
           await batch.commit();
-          notifyToast('success', 'Order notes updated.');
+          notifyToast('success', 'Pending order delivery details updated.');
         } catch (err) {
           handleFirestoreError(err, OperationType.UPDATE, `users/${order.shopId}/orders/${orderId}`);
         }
@@ -2168,6 +2201,64 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     [appendAudit, currentUser, isSuperAdmin, notifyToast, products]
   );
 
+  const updateProductMinStock = useCallback(
+    async (productId: string, minStockLevel: number) => {
+      if (!isSuperAdmin || !currentUser) return;
+      const prod = products.find((p) => p.id === productId);
+      if (!prod) return;
+      const nextMin = Math.max(0, Math.min(100000, Math.round(Number(minStockLevel) || 0)));
+      const now = new Date().toISOString();
+      try {
+        await updateDoc(doc(db, 'products', prod.id), {
+          minStockLevel: nextMin,
+          updatedAt: now,
+        });
+        await appendAudit(
+          'MIN_STOCK_UPDATED',
+          'Inventory',
+          `Updated low-stock alert threshold for ${prod.name} (${prod.sku}) from ${prod.minStockLevel} to ${nextMin}`,
+          prod.id
+        );
+        notifyToast('success', `Alert threshold for ${prod.name} set to ${nextMin}.`);
+      } catch (err) {
+        handleFirestoreError(err, OperationType.WRITE, `products/${prod.id}`);
+      }
+    },
+    [appendAudit, currentUser, isSuperAdmin, notifyToast, products]
+  );
+
+  const applyGlobalMinStockToAllProducts = useCallback(
+    async (minStockLevel: number) => {
+      if (!isSuperAdmin || !currentUser) return;
+      const activeProds = products.filter((p) => !p.archived);
+      if (activeProds.length === 0) return;
+      const nextMin = Math.max(0, Math.min(100000, Math.round(Number(minStockLevel) || 0)));
+      const now = new Date().toISOString();
+      try {
+        const chunks = chunkArray(activeProds, 300);
+        for (const chunk of chunks) {
+          const batch = writeBatch(db);
+          for (const p of chunk) {
+            batch.update(doc(db, 'products', p.id), {
+              minStockLevel: nextMin,
+              updatedAt: now,
+            });
+          }
+          await batch.commit();
+        }
+        await appendAudit(
+          'BULK_MIN_STOCK_UPDATED',
+          'Inventory',
+          `Applied low-stock threshold of ${nextMin} units to ${activeProds.length} active products`
+        );
+        notifyToast('success', `Updated alert threshold to ${nextMin} across ${activeProds.length} products.`);
+      } catch (err) {
+        handleFirestoreError(err, OperationType.WRITE, 'products');
+      }
+    },
+    [appendAudit, currentUser, isSuperAdmin, notifyToast, products]
+  );
+
   const saveCategory = useCallback(
     async (input: { id?: string; name: string; description?: string; imageUrl?: string; active?: boolean }): Promise<boolean> => {
       if (!isSuperAdmin) return false;
@@ -2664,7 +2755,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         updatedAt: new Date().toISOString(),
       };
       try {
-        await setDoc(doc(db, 'settings', 'site'), next);
+        await setDoc(doc(db, 'settings', 'site'), stripUndefined(next as unknown as Record<string, unknown>));
         setSettings(next);
         writeCachedBrandIdentity({
           logoUrl: next.logoUrl,
@@ -2672,8 +2763,18 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
           tagline: next.tagline,
           accentColor: next.accentColor,
         });
-        await appendAudit('SETTINGS_UPDATED', 'Settings', `Updated website configuration (${next.brandName})`);
-        notifyToast('success', 'Website customization saved and applied.');
+        const onlyLowStock = Object.keys(updates).length === 1 && 'lowStockConfig' in updates;
+        await appendAudit(
+          'SETTINGS_UPDATED',
+          'Settings',
+          onlyLowStock
+            ? `Updated low-stock alert thresholds (${next.lowStockConfig?.mode === 'global' ? `global ${next.lowStockConfig.globalThreshold}` : 'per-product'})`
+            : `Updated website configuration (${next.brandName})`
+        );
+        notifyToast(
+          'success',
+          onlyLowStock ? 'Low-stock alert rules saved.' : 'Website customization saved and applied.'
+        );
       } catch (err) {
         handleFirestoreError(err, OperationType.WRITE, 'settings/site');
       }
@@ -3561,6 +3662,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       updates: {
         items?: Order['items'];
         deliveryAddress?: string;
+        deliveryLat?: number;
+        deliveryLng?: number;
         shopPhone?: string;
         notes?: string;
         status?: OrderStatus;
@@ -3587,6 +3690,14 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         outstandingBalance: totals.outstandingBalance,
         paymentStatus: totals.paymentStatus,
         deliveryAddress: updates.deliveryAddress?.trim() || order.deliveryAddress,
+        deliveryLat:
+          typeof updates.deliveryLat === 'number' && Number.isFinite(updates.deliveryLat)
+            ? updates.deliveryLat
+            : order.deliveryLat,
+        deliveryLng:
+          typeof updates.deliveryLng === 'number' && Number.isFinite(updates.deliveryLng)
+            ? updates.deliveryLng
+            : order.deliveryLng,
         shopPhone: updates.shopPhone !== undefined ? updates.shopPhone.trim() : order.shopPhone,
         notes: updates.notes !== undefined ? updates.notes.trim() : order.notes,
         status: nextStatus,
@@ -4247,6 +4358,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     saveProduct,
     deleteOrArchiveProduct,
     adjustProductStock,
+    updateProductMinStock,
+    applyGlobalMinStockToAllProducts,
     updateStockMovement,
     deleteStockMovement,
     saveCategory,

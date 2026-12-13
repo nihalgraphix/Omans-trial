@@ -3,6 +3,8 @@ import {
   Archive,
   ArrowRight,
   Banknote,
+  BellRing,
+  Check,
   CheckSquare,
   Download,
   Edit3,
@@ -15,6 +17,7 @@ import {
   Link2,
   List,
   Loader2,
+  MapPin,
   Package,
   Plus,
   Search,
@@ -36,6 +39,7 @@ import {
   validateProductImageUrl,
 } from '../../utils/productImage';
 import { summarizeOrderItems } from '../../utils/productCatalog';
+import { DeliveryLocationPicker } from '../../components/maps/GoogleMapsWidgets';
 import {
   CategoryIcon,
   EmptyState,
@@ -48,6 +52,16 @@ import {
 } from '../../components/ui/Primitives';
 import { ConfirmDeleteModal } from '../../components/ui/ConfirmDeleteModal';
 import { OrderProductsPopup } from '../../components/admin/OrderProductsPopup';
+import {
+  LowStockThresholdModal,
+  StockWarningBadge,
+} from '../../components/admin/LowStockAlertControls';
+import {
+  evaluateProductStockStatus,
+  normalizeLowStockConfig,
+  summarizeStockAlerts,
+  type StockAlertSeverity,
+} from '../../utils/lowStockAlerts';
 
 const UNIT_TYPES: UnitType[] = [
   'Piece',
@@ -93,6 +107,8 @@ export function AdminOrdersView() {
   const [editingOrder, setEditingOrder] = useState<Order | null>(null);
   const [editItems, setEditItems] = useState<OrderItem[]>([]);
   const [editAddress, setEditAddress] = useState('');
+  const [editLat, setEditLat] = useState<number>(12.9716);
+  const [editLng, setEditLng] = useState<number>(77.5946);
   const [editPhone, setEditPhone] = useState('');
   const [editNotes, setEditNotes] = useState('');
   const [editStatus, setEditStatus] = useState<OrderStatus>('Pending');
@@ -112,6 +128,8 @@ export function AdminOrdersView() {
     setEditingOrder(ord);
     setEditItems(ord.items.map((it) => ({ ...it })));
     setEditAddress(ord.deliveryAddress || '');
+    setEditLat(typeof ord.deliveryLat === 'number' ? ord.deliveryLat : settings.depotLat);
+    setEditLng(typeof ord.deliveryLng === 'number' ? ord.deliveryLng : settings.depotLng);
     setEditPhone(ord.shopPhone || '');
     setEditNotes(ord.notes || '');
     setEditStatus(ord.status);
@@ -123,6 +141,8 @@ export function AdminOrdersView() {
     await adminEditOrder(editingOrder.id, {
       items: editItems,
       deliveryAddress: editAddress,
+      deliveryLat: editLat,
+      deliveryLng: editLng,
       shopPhone: editPhone,
       notes: editNotes,
       status: editStatus,
@@ -1111,13 +1131,39 @@ export function AdminOrdersView() {
                 />
               </div>
             </div>
-            <div>
-              <label className="block text-xs font-medium mb-1" htmlFor="edit-ord-addr">Delivery Address *</label>
+            <div className="space-y-2.5 rounded-2xl border border-[#E9EBEF] dark:border-[#30333A] p-3.5">
+              <div className="flex items-center justify-between gap-2">
+                <label className="inline-flex items-center gap-1.5 text-xs font-semibold" htmlFor="edit-ord-addr">
+                  <MapPin className="w-3.5 h-3.5 text-[var(--accent)]" />
+                  <span>Delivery Location & Map Pin *</span>
+                </label>
+                <span className="text-[11px] text-[#858B95]">Search or drag map to update pin</span>
+              </div>
+              <DeliveryLocationPicker
+                lat={editLat}
+                lng={editLng}
+                address={editAddress}
+                heightClass="h-56"
+                compact
+                accentColor={settings.accentColor || '#2563EB'}
+                pinLabel={editingOrder.shopName || 'Delivery Stop'}
+                depotCoords={{
+                  lat: settings.depotLat,
+                  lng: settings.depotLng,
+                  label: `${settings.brandName} Central Hub`,
+                }}
+                onChange={(loc) => {
+                  setEditLat(loc.lat);
+                  setEditLng(loc.lng);
+                  setEditAddress(loc.address);
+                }}
+              />
               <input
                 id="edit-ord-addr"
                 required
                 value={editAddress}
                 onChange={(e) => setEditAddress(e.target.value)}
+                placeholder="Street, building, unloading gate landmark"
                 className="w-full px-3 py-2 text-xs rounded-xl border border-[#E9EBEF] dark:border-[#30333A] bg-white dark:bg-[#191B20]"
               />
             </div>
@@ -2564,6 +2610,9 @@ export function AdminInventoryView() {
     products,
     stockMovements,
     adjustProductStock,
+    updateProductMinStock,
+    applyGlobalMinStockToAllProducts,
+    updateSiteSettings,
     updateStockMovement,
     deleteStockMovement,
   } = useApp();
@@ -2574,6 +2623,14 @@ export function AdminInventoryView() {
   const [editMoveNote, setEditMoveNote] = useState('');
   const [deleteMoveTarget, setDeleteMoveTarget] = useState<StockMovement | null>(null);
 
+  const [poolSearch, setPoolSearch] = useState('');
+  const [alertFilter, setAlertFilter] = useState<'all' | 'alerts' | StockAlertSeverity>('all');
+  const [poolSort, setPoolSort] = useState<'urgency' | 'available' | 'name' | 'value'>('urgency');
+  const [thresholdModalOpen, setThresholdModalOpen] = useState(false);
+  const [editingMinId, setEditingMinId] = useState<string | null>(null);
+  const [editingMinVal, setEditingMinVal] = useState<string>('');
+  const [savingMinId, setSavingMinId] = useState<string | null>(null);
+
   const [adjProd, setAdjProd] = useState<Product | null>(null);
   const [adjType, setAdjType] = useState<'purchase' | 'damage' | 'expiry' | 'return' | 'adjustment'>('purchase');
   const [adjQty, setAdjQty] = useState(5);
@@ -2581,6 +2638,55 @@ export function AdminInventoryView() {
 
   const val = useMemo(() => computeInventoryValuation(products), [products]);
   const sym = settings.currencySymbol;
+  const lowStockConfig = useMemo(
+    () => normalizeLowStockConfig(settings.lowStockConfig),
+    [settings.lowStockConfig]
+  );
+  const alertSummary = useMemo(
+    () => summarizeStockAlerts(products, lowStockConfig),
+    [products, lowStockConfig]
+  );
+
+  const evaluatedProducts = useMemo(() => {
+    const q = poolSearch.trim().toLowerCase();
+    return products
+      .filter((p) => !p.archived)
+      .map((p) => ({
+        product: p,
+        evaluation: evaluateProductStockStatus(p, lowStockConfig),
+      }))
+      .filter(({ product, evaluation }) => {
+        if (alertFilter === 'alerts' && !evaluation.isAlert) return false;
+        if (
+          alertFilter !== 'all' &&
+          alertFilter !== 'alerts' &&
+          evaluation.severity !== alertFilter
+        ) {
+          return false;
+        }
+        if (!q) return true;
+        return (
+          product.name.toLowerCase().includes(q) ||
+          product.sku.toLowerCase().includes(q) ||
+          (product.categoryName || '').toLowerCase().includes(q)
+        );
+      })
+      .sort((a, b) => {
+        if (poolSort === 'urgency') {
+          if (a.evaluation.rank !== b.evaluation.rank) return a.evaluation.rank - b.evaluation.rank;
+          return a.product.availableStock - b.product.availableStock;
+        }
+        if (poolSort === 'available') {
+          return a.product.availableStock - b.product.availableStock;
+        }
+        if (poolSort === 'value') {
+          const valA = (a.product.availableStock + a.product.reservedStock) * a.product.purchaseCost;
+          const valB = (b.product.availableStock + b.product.reservedStock) * b.product.purchaseCost;
+          return valB - valA;
+        }
+        return a.product.name.localeCompare(b.product.name);
+      });
+  }, [products, lowStockConfig, poolSearch, alertFilter, poolSort]);
 
   const filteredMovements = useMemo(() => {
     const q = moveSearch.trim().toLowerCase();
@@ -2603,11 +2709,41 @@ export function AdminInventoryView() {
     setAdjNote('');
   };
 
+  const startInlineMinEdit = (p: Product) => {
+    setEditingMinId(p.id);
+    setEditingMinVal(String(p.minStockLevel));
+  };
+
+  const commitInlineMinEdit = async (p: Product) => {
+    const parsed = Math.max(0, Math.min(100000, Math.round(Number(editingMinVal) || 0)));
+    setEditingMinId(null);
+    if (parsed === p.minStockLevel) return;
+    setSavingMinId(p.id);
+    try {
+      await updateProductMinStock(p.id, parsed);
+    } finally {
+      setSavingMinId(null);
+    }
+  };
+
+  const alertSubtext =
+    alertSummary.totalAlerts === 0
+      ? alertSummary.watch > 0
+        ? `${alertSummary.watch} approaching min threshold`
+        : 'All active SKUs above threshold'
+      : [
+          alertSummary.out > 0 ? `${alertSummary.out} out` : null,
+          alertSummary.critical > 0 ? `${alertSummary.critical} critical` : null,
+          alertSummary.low > 0 ? `${alertSummary.low} low` : null,
+        ]
+          .filter(Boolean)
+          .join(' · ');
+
   return (
     <div className="space-y-6">
       <SectionHeader
         title="Inventory Control"
-        description="Track available, reserved, damaged, expired, and returned stock pools with atomic order reservations and a live movement audit trail."
+        description="Track available, reserved, damaged, expired, and returned stock pools with customizable low-stock warning badges and a live audit trail."
         actions={
           <div className="flex flex-wrap items-center gap-2">
             <div className="inline-flex p-1 rounded-xl bg-white dark:bg-[#191B20] border border-[#E9EBEF] dark:border-[#30333A]">
@@ -2638,6 +2774,17 @@ export function AdminInventoryView() {
             </div>
             <button
               type="button"
+              onClick={() => setThresholdModalOpen(true)}
+              className="px-3.5 py-2 rounded-xl text-xs font-semibold border border-[#E9EBEF] dark:border-[#30333A] bg-white dark:bg-[#191B20] hover:border-[var(--accent)] inline-flex items-center gap-1.5 whitespace-nowrap shrink-0"
+            >
+              <BellRing className="w-3.5 h-3.5 text-amber-500" />
+              <span>Alert Thresholds</span>
+              <span className="text-[10px] font-mono-num px-1.5 py-0.5 rounded bg-[#F3F4F6] dark:bg-[#262932] text-[#6B7280] dark:text-[#A1A7B3]">
+                {lowStockConfig.mode === 'global' ? `Global ${lowStockConfig.globalThreshold}` : 'Per-SKU'}
+              </span>
+            </button>
+            <button
+              type="button"
               onClick={() => generateInventoryReportPdf(products, settings)}
               className="px-4 py-2 rounded-xl text-xs font-semibold border border-[#E9EBEF] dark:border-[#30333A] bg-white dark:bg-[#191B20] inline-flex items-center gap-1.5 whitespace-nowrap shrink-0"
             >
@@ -2652,61 +2799,253 @@ export function AdminInventoryView() {
         <StatCard label="Stock Purchase Valuation" value={formatCurrency(val.totalPurchaseValue, sym)} icon={<Package className="w-4 h-4" />} />
         <StatCard label="Wholesale Retail Valuation" value={formatCurrency(val.totalWholesaleValue, sym)} tone="accent" />
         <StatCard label="Available / Reserved Units" value={`${val.totalUnitsAvailable} / ${val.totalUnitsReserved}`} />
-        <StatCard label="Low-Stock SKUs" value={String(val.lowStockProducts.length)} tone={val.lowStockProducts.length > 0 ? 'danger' : 'positive'} />
+        <StatCard
+          label="Low-Stock Alerts"
+          value={String(alertSummary.totalAlerts)}
+          subtext={alertSubtext}
+          tone={
+            alertSummary.urgentAlerts > 0
+              ? 'danger'
+              : alertSummary.totalAlerts > 0
+              ? 'warning'
+              : 'positive'
+          }
+        />
       </div>
 
       {invTab === 'pools' ? (
-        <div className="card-shell overflow-hidden">
-          <div className="overflow-x-auto">
-            <table className="w-full text-sm">
-              <thead>
-                <tr className="text-left text-xs text-[#858B95] border-b border-[#E9EBEF] dark:border-[#30333A] bg-[#F7F8FA]/70 dark:bg-[#22252B]/40">
-                  <th className="py-3 px-4 font-medium">SKU / Product</th>
-                  <th className="py-3 px-4 font-medium text-right">Available</th>
-                  <th className="py-3 px-4 font-medium text-right">Reserved</th>
-                  <th className="py-3 px-4 font-medium text-right">Damaged / Exp</th>
-                  <th className="py-3 px-4 font-medium text-right">Min Level</th>
-                  <th className="py-3 px-4 font-medium text-right">Stock Value</th>
-                  <th className="py-3 px-4 font-medium text-right">Adjust</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-[#E9EBEF] dark:divide-[#30333A]">
-                {products.filter((p) => !p.archived).map((p) => {
-                  const isLow = p.availableStock <= p.minStockLevel;
-                  return (
-                    <tr key={p.id}>
-                      <td className="py-3 px-4">
-                        <div className="font-medium">{p.name}</div>
-                        <div className="text-xs text-[#858B95] font-mono-num">
-                          {p.sku} {p.expiryDate ? `· Exp ${p.expiryDate}` : ''}
-                        </div>
-                      </td>
-                      <td className={`py-3 px-4 text-right font-mono-num font-semibold ${isLow ? 'text-red-600' : 'text-emerald-600 dark:text-emerald-400'}`}>
-                        {p.availableStock}
-                      </td>
-                      <td className="py-3 px-4 text-right font-mono-num text-[var(--accent)]">{p.reservedStock}</td>
-                      <td className="py-3 px-4 text-right font-mono-num text-[#858B95]">
-                        {p.damagedStock ?? 0} / {p.expiredStock ?? 0}
-                      </td>
-                      <td className="py-3 px-4 text-right font-mono-num">{p.minStockLevel}</td>
-                      <td className="py-3 px-4 text-right font-mono-num">
-                        {formatCurrency((p.availableStock + p.reservedStock) * p.purchaseCost, sym)}
-                      </td>
-                      <td className="py-3 px-4 text-right">
-                        <button
-                          type="button"
-                          onClick={() => setAdjProd(p)}
-                          className="px-3 py-1.5 rounded-lg text-xs font-medium border border-[#E9EBEF] dark:border-[#30333A] hover:border-[var(--accent)] inline-flex items-center gap-1"
-                        >
-                          <SlidersHorizontal className="w-3.5 h-3.5" />
-                          <span>Adjust</span>
-                        </button>
-                      </td>
+        <div className="space-y-4">
+          {/* Stock Alert Filter & Search Toolbar */}
+          <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+            <div className="inline-flex flex-wrap items-center gap-1 p-1 rounded-xl bg-white dark:bg-[#191B20] border border-[#E9EBEF] dark:border-[#30333A]">
+              {(
+                [
+                  { id: 'all', label: 'All SKUs', count: alertSummary.totalActive },
+                  { id: 'alerts', label: 'All Alerts', count: alertSummary.totalAlerts },
+                  { id: 'out', label: lowStockConfig.outOfStockLabel, count: alertSummary.out },
+                  ...(lowStockConfig.criticalPercent > 0
+                    ? [{ id: 'critical' as const, label: lowStockConfig.criticalLabel, count: alertSummary.critical }]
+                    : []),
+                  { id: 'low', label: lowStockConfig.lowLabel, count: alertSummary.low },
+                  ...(lowStockConfig.watchBufferPercent > 0
+                    ? [{ id: 'watch' as const, label: lowStockConfig.watchLabel, count: alertSummary.watch }]
+                    : []),
+                  { id: 'healthy', label: 'In Stock', count: alertSummary.healthy },
+                ] as { id: 'all' | 'alerts' | StockAlertSeverity; label: string; count: number }[]
+              ).map((tab) => (
+                <button
+                  key={tab.id}
+                  type="button"
+                  onClick={() => setAlertFilter(tab.id)}
+                  className={`px-2.5 py-1.5 rounded-lg text-xs font-medium inline-flex items-center gap-1.5 transition-colors ${
+                    alertFilter === tab.id
+                      ? 'bg-[#17191C] text-white dark:bg-white dark:text-[#101114]'
+                      : 'text-[#6B7280] dark:text-[#9CA3AF] hover:text-[#17191C] dark:hover:text-white'
+                  }`}
+                >
+                  <span>{tab.label}</span>
+                  <span
+                    className={`font-mono-num text-[10px] px-1.5 py-0.5 rounded ${
+                      alertFilter === tab.id
+                        ? 'bg-white/20 dark:bg-black/15'
+                        : 'bg-[#F3F4F6] dark:bg-[#262932]'
+                    }`}
+                  >
+                    {tab.count}
+                  </span>
+                </button>
+              ))}
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2">
+              <div className="relative flex-1 sm:w-56">
+                <Search className="w-4 h-4 text-[#858B95] absolute left-3 top-1/2 -translate-y-1/2" />
+                <input
+                  value={poolSearch}
+                  onChange={(e) => setPoolSearch(e.target.value)}
+                  placeholder="Search SKU or product..."
+                  className="w-full pl-9 pr-3 py-2 text-xs rounded-xl border border-[#E9EBEF] dark:border-[#30333A] bg-white dark:bg-[#191B20]"
+                />
+              </div>
+              <select
+                value={poolSort}
+                onChange={(e) => setPoolSort(e.target.value as typeof poolSort)}
+                aria-label="Sort inventory products"
+                className="px-3 py-2 text-xs font-medium rounded-xl border border-[#E9EBEF] dark:border-[#30333A] bg-white dark:bg-[#191B20]"
+              >
+                <option value="urgency">Sort: Alert Urgency</option>
+                <option value="available">Sort: Lowest Available</option>
+                <option value="name">Sort: Product Name</option>
+                <option value="value">Sort: Stock Value</option>
+              </select>
+            </div>
+          </div>
+
+          <div className="card-shell overflow-hidden">
+            {evaluatedProducts.length === 0 ? (
+              <EmptyState
+                title="No matching inventory products"
+                description="Try switching the alert filter or clearing your search query."
+              />
+            ) : (
+              <div className="overflow-x-auto">
+                <table className="w-full text-sm">
+                  <thead>
+                    <tr className="text-left text-xs text-[#858B95] border-b border-[#E9EBEF] dark:border-[#30333A] bg-[#F7F8FA]/70 dark:bg-[#22252B]/40">
+                      <th className="py-3 px-4 font-medium">SKU / Product</th>
+                      <th className="py-3 px-4 font-medium">Warning Status</th>
+                      <th className="py-3 px-4 font-medium text-right">Available</th>
+                      <th className="py-3 px-4 font-medium text-right">Reserved</th>
+                      <th className="py-3 px-4 font-medium text-right">Damaged / Exp</th>
+                      <th className="py-3 px-4 font-medium text-right">
+                        {lowStockConfig.mode === 'global' ? 'Alert Threshold (Global)' : 'Alert Threshold'}
+                      </th>
+                      <th className="py-3 px-4 font-medium text-right">Stock Value</th>
+                      <th className="py-3 px-4 font-medium text-right">Adjust</th>
                     </tr>
-                  );
-                })}
-              </tbody>
-            </table>
+                  </thead>
+                  <tbody className="divide-y divide-[#E9EBEF] dark:divide-[#30333A]">
+                    {evaluatedProducts.map(({ product: p, evaluation }) => {
+                      const isEditingMin = editingMinId === p.id;
+                      const isSavingMin = savingMinId === p.id;
+                      const rowHighlight =
+                        evaluation.severity === 'out'
+                          ? 'bg-red-50/45 dark:bg-red-950/15'
+                          : evaluation.severity === 'critical'
+                          ? 'bg-red-50/20 dark:bg-red-950/10'
+                          : evaluation.severity === 'low'
+                          ? 'bg-amber-50/20 dark:bg-amber-950/5'
+                          : '';
+
+                      const stockColor =
+                        evaluation.severity === 'out' || evaluation.severity === 'critical'
+                          ? 'text-red-600 dark:text-red-400'
+                          : evaluation.severity === 'low'
+                          ? 'text-amber-600 dark:text-amber-400'
+                          : evaluation.severity === 'watch'
+                          ? 'text-sky-600 dark:text-sky-400'
+                          : 'text-emerald-600 dark:text-emerald-400';
+
+                      return (
+                        <tr key={p.id} className={rowHighlight}>
+                          <td className="py-3 px-4">
+                            <div className="font-medium">{p.name}</div>
+                            <div className="text-xs text-[#858B95] font-mono-num">
+                              {p.sku}
+                              {p.categoryName ? ` · ${p.categoryName}` : ''}
+                              {p.expiryDate ? ` · Exp ${p.expiryDate}` : ''}
+                            </div>
+                          </td>
+                          <td className="py-3 px-4">
+                            <StockWarningBadge
+                              evaluation={evaluation}
+                              showHealthy={lowStockConfig.showHealthyBadge}
+                            />
+                          </td>
+                          <td className={`py-3 px-4 text-right font-mono-num font-semibold ${stockColor}`}>
+                            {p.availableStock}
+                          </td>
+                          <td className="py-3 px-4 text-right font-mono-num text-[var(--accent)]">
+                            {p.reservedStock}
+                          </td>
+                          <td className="py-3 px-4 text-right font-mono-num text-[#858B95]">
+                            {p.damagedStock ?? 0} / {p.expiredStock ?? 0}
+                          </td>
+                          <td className="py-3 px-4 text-right">
+                            {lowStockConfig.mode === 'global' ? (
+                              <button
+                                type="button"
+                                onClick={() => setThresholdModalOpen(true)}
+                                title="Global threshold active — click to edit rules"
+                                className="inline-flex items-center gap-1.5 px-2 py-1 rounded-lg text-xs font-mono-num border border-dashed border-[#D1D5DB] dark:border-[#3A3E47] hover:border-[var(--accent)] text-[#4B5563] dark:text-[#D1D5DB]"
+                              >
+                                <span>{evaluation.threshold}</span>
+                                <span className="text-[10px] font-sans text-[#858B95]">Global</span>
+                              </button>
+                            ) : isEditingMin ? (
+                              <div className="inline-flex items-center justify-end gap-1">
+                                <input
+                                  type="number"
+                                  min={0}
+                                  max={100000}
+                                  autoFocus
+                                  value={editingMinVal}
+                                  onChange={(e) => setEditingMinVal(e.target.value)}
+                                  onKeyDown={(e) => {
+                                    if (e.key === 'Enter') {
+                                      e.preventDefault();
+                                      void commitInlineMinEdit(p);
+                                    } else if (e.key === 'Escape') {
+                                      setEditingMinId(null);
+                                    }
+                                  }}
+                                  aria-label={`Low stock threshold for ${p.name}`}
+                                  className="w-16 px-2 py-1 text-xs text-right font-mono-num rounded-lg border border-[var(--accent)] bg-white dark:bg-[#101114] focus:outline-none"
+                                />
+                                <button
+                                  type="button"
+                                  onClick={() => void commitInlineMinEdit(p)}
+                                  aria-label={`Save threshold for ${p.name}`}
+                                  className="p-1 rounded-md bg-[var(--accent)] text-white"
+                                >
+                                  <Check className="w-3.5 h-3.5" />
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => setEditingMinId(null)}
+                                  aria-label="Cancel threshold edit"
+                                  className="p-1 rounded-md border border-[#E9EBEF] dark:border-[#30333A] text-[#858B95]"
+                                >
+                                  <X className="w-3.5 h-3.5" />
+                                </button>
+                              </div>
+                            ) : (
+                              <button
+                                type="button"
+                                disabled={isSavingMin}
+                                onClick={() => startInlineMinEdit(p)}
+                                title="Click to customize low-stock threshold for this product"
+                                className="group inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg font-mono-num text-xs border border-transparent hover:border-[#E9EBEF] dark:hover:border-[#30333A] hover:bg-white dark:hover:bg-[#191B20] transition-colors"
+                              >
+                                {isSavingMin ? (
+                                  <Loader2 className="w-3.5 h-3.5 animate-spin text-[var(--accent)]" />
+                                ) : (
+                                  <>
+                                    <span>{p.minStockLevel}</span>
+                                    <Edit3 className="w-3 h-3 text-[#858B95] opacity-60 group-hover:opacity-100 group-hover:text-[var(--accent)]" />
+                                  </>
+                                )}
+                              </button>
+                            )}
+                          </td>
+                          <td className="py-3 px-4 text-right font-mono-num">
+                            {formatCurrency((p.availableStock + p.reservedStock) * p.purchaseCost, sym)}
+                          </td>
+                          <td className="py-3 px-4 text-right">
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setAdjProd(p);
+                                setAdjType('purchase');
+                                setAdjQty(
+                                  evaluation.deficit > 0
+                                    ? Math.max(evaluation.deficit, 5)
+                                    : Math.max(evaluation.threshold, 5)
+                                );
+                              }}
+                              className="px-3 py-1.5 rounded-lg text-xs font-medium border border-[#E9EBEF] dark:border-[#30333A] hover:border-[var(--accent)] inline-flex items-center gap-1"
+                            >
+                              <SlidersHorizontal className="w-3.5 h-3.5" />
+                              <span>{evaluation.isAlert ? 'Restock' : 'Adjust'}</span>
+                            </button>
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+            )}
           </div>
         </div>
       ) : (
@@ -2901,6 +3240,19 @@ export function AdminInventoryView() {
         onCancel={() => setDeleteMoveTarget(null)}
         onConfirm={async () => {
           if (deleteMoveTarget) await deleteStockMovement(deleteMoveTarget.id);
+        }}
+      />
+
+      <LowStockThresholdModal
+        open={thresholdModalOpen}
+        onClose={() => setThresholdModalOpen(false)}
+        config={lowStockConfig}
+        activeProductsCount={alertSummary.totalActive}
+        onSave={async (nextConfig) => {
+          await updateSiteSettings({ lowStockConfig: nextConfig });
+        }}
+        onApplyAllProducts={async (threshold) => {
+          await applyGlobalMinStockToAllProducts(threshold);
         }}
       />
     </div>

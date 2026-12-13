@@ -1,4 +1,5 @@
 import type { SiteSettings } from '../types';
+import { DEFAULT_LOW_STOCK_CONFIG } from '../utils/lowStockAlerts';
 
 export const BRAND_HERO_IMAGE = '/src/assets/images/hero_wholesale_depot_1796651055180.jpg';
 
@@ -24,5 +25,6 @@ export const DEFAULT_SITE_SETTINGS: SiteSettings = {
   footerText: '© 2026 OMANS Food Products. All rights reserved.',
   currencySymbol: '₹',
   showOutOfStock: true,
+  lowStockConfig: { ...DEFAULT_LOW_STOCK_CONFIG },
   updatedAt: new Date().toISOString(),
 };

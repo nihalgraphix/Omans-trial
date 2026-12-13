@@ -667,21 +667,56 @@ export function ShopProfileSetupScreen() {
             </div>
           </div>
 
-          <div className="space-y-2.5 pt-2 border-t border-[#E9EBEF] dark:border-[#30333A]">
-            <div className="flex items-center gap-2 text-sm font-semibold">
-              <MapPin className="w-4 h-4 text-[var(--accent)]" />
-              <span>Delivery Map Location (Mandatory)</span>
+          <div className="space-y-3 pt-2 border-t border-[#E9EBEF] dark:border-[#30333A]">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2 text-sm font-semibold">
+                <MapPin className="w-4 h-4 text-[var(--accent)]" />
+                <span>Delivery Map Location (Mandatory)</span>
+              </div>
+              {deliveryAddress && deliveryAddress !== shopAddress && (
+                <button
+                  type="button"
+                  onClick={() => setShopAddress(deliveryAddress)}
+                  className="text-xs font-medium text-[var(--accent)] hover:underline"
+                >
+                  Copy pinned address to shop address
+                </button>
+              )}
             </div>
             <DeliveryLocationPicker
               lat={deliveryLat}
               lng={deliveryLng}
               address={deliveryAddress}
+              heightClass="h-72 sm:h-80"
+              accentColor={settings.accentColor || '#2563EB'}
+              pinLabel={shopName || 'Shop Gate'}
+              depotCoords={{
+                lat: settings.depotLat,
+                lng: settings.depotLng,
+                label: `${settings.brandName} Central Hub`,
+              }}
               onChange={(next) => {
                 setDeliveryLat(next.lat);
                 setDeliveryLng(next.lng);
                 setDeliveryAddress(next.address);
+                if (!shopAddress.trim() && next.address.trim()) {
+                  setShopAddress(next.address);
+                }
               }}
             />
+            <div>
+              <label className="block text-xs font-medium text-[#858B95] mb-1" htmlFor="setup-delivery-addr">
+                Delivery Address & Unloading Gate Landmark *
+              </label>
+              <input
+                id="setup-delivery-addr"
+                required
+                value={deliveryAddress}
+                onChange={(e) => setDeliveryAddress(e.target.value)}
+                placeholder="Building, street, floor, or unloading gate note"
+                className="w-full px-3.5 py-2.5 text-sm rounded-xl border border-[#E9EBEF] dark:border-[#30333A] bg-white dark:bg-[#191B20]"
+              />
+            </div>
           </div>
 
           {error && <p className="text-xs text-red-600 font-medium">{error}</p>}

@@ -1,0 +1,189 @@
+import React, { useEffect, useRef, useState } from 'react';
+import Lenis from 'lenis';
+import { AnimatePresence, motion, useScroll, useSpring } from 'motion/react';
+import { ArrowUp } from 'lucide-react';
+import {
+  LIQUID_SCROLL_CONFIG,
+  LIQUID_SPRING,
+  liquidScrollEase,
+  shouldPreventSmoothScrollNode,
+} from '../../utils/liquidMotion';
+
+let activeLenisInstance: Lenis | null = null;
+
+/**
+ * Smoothly glides the viewport back to the top using Lenis when active,
+ * falling back to native smooth scrolling when reduced motion is preferred.
+ */
+export function smoothScrollToTop(immediate = false): void {
+  if (typeof window === 'undefined') return;
+  const reduced = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+  if (activeLenisInstance && !reduced) {
+    activeLenisInstance.scrollTo(0, {
+      immediate,
+      duration: immediate ? 0 : 0.85,
+      easing: liquidScrollEase,
+    });
+    return;
+  }
+  window.scrollTo({
+    top: 0,
+    behavior: immediate || reduced ? 'auto' : 'smooth',
+  });
+}
+
+/**
+ * Global Lenis inertial smooth-scroll controller.
+ * Keeps desktop wheel scrolling buttery and liquid while preserving native touch
+ * momentum and automatically yielding to inner scrollable panes (modals, sidebars, chat).
+ */
+export function LiquidSmoothScroll({ scrollKey }: { scrollKey: string }) {
+  const prevKeyRef = useRef<string>(scrollKey);
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const motionMedia = window.matchMedia?.('(prefers-reduced-motion: reduce)');
+    if (motionMedia?.matches) return;
+
+    const lenis = new Lenis({
+      lerp: LIQUID_SCROLL_CONFIG.lerp,
+      duration: LIQUID_SCROLL_CONFIG.duration,
+      easing: liquidScrollEase,
+      smoothWheel: LIQUID_SCROLL_CONFIG.smoothWheel,
+      syncTouch: LIQUID_SCROLL_CONFIG.syncTouch,
+      wheelMultiplier: LIQUID_SCROLL_CONFIG.wheelMultiplier,
+      touchMultiplier: LIQUID_SCROLL_CONFIG.touchMultiplier,
+      prevent: (node) => {
+        let el: HTMLElement | null = node as HTMLElement | null;
+        while (el && el !== document.body && el !== document.documentElement) {
+          const style = window.getComputedStyle(el);
+          if (
+            shouldPreventSmoothScrollNode({
+              getAttribute: (name) => el?.getAttribute(name) ?? null,
+              tagName: el.tagName,
+              overflowY: style.overflowY,
+              scrollHeight: el.scrollHeight,
+              clientHeight: el.clientHeight,
+            })
+          ) {
+            return true;
+          }
+          el = el.parentElement;
+        }
+        return false;
+      },
+    });
+
+    activeLenisInstance = lenis;
+    let rafId = 0;
+
+    const raf = (time: number) => {
+      lenis.raf(time);
+      rafId = window.requestAnimationFrame(raf);
+    };
+    rafId = window.requestAnimationFrame(raf);
+
+    const handleMotionPrefChange = (e: MediaQueryListEvent) => {
+      if (e.matches) {
+        window.cancelAnimationFrame(rafId);
+        lenis.destroy();
+        if (activeLenisInstance === lenis) activeLenisInstance = null;
+      }
+    };
+    motionMedia?.addEventListener?.('change', handleMotionPrefChange);
+
+    return () => {
+      motionMedia?.removeEventListener?.('change', handleMotionPrefChange);
+      window.cancelAnimationFrame(rafId);
+      lenis.destroy();
+      if (activeLenisInstance === lenis) activeLenisInstance = null;
+    };
+  }, []);
+
+  // Glide smoothly to top when switching sections
+  useEffect(() => {
+    if (prevKeyRef.current !== scrollKey) {
+      prevKeyRef.current = scrollKey;
+      smoothScrollToTop(false);
+    }
+  }, [scrollKey]);
+
+  return null;
+}
+
+/**
+ * Razor-thin GPU-composited spring scroll progress bar tucked onto the header edge.
+ */
+export function LiquidScrollProgress() {
+  const { scrollYProgress } = useScroll();
+  const smoothScaleX = useSpring(scrollYProgress, {
+    stiffness: 220,
+    damping: 32,
+    restDelta: 0.001,
+  });
+  const [visible, setVisible] = useState(false);
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const onScroll = () => {
+      const scrollable = document.documentElement.scrollHeight - window.innerHeight;
+      setVisible(scrollable > 120 && window.scrollY > 12);
+    };
+    onScroll();
+    window.addEventListener('scroll', onScroll, { passive: true });
+    window.addEventListener('resize', onScroll, { passive: true });
+    return () => {
+      window.removeEventListener('scroll', onScroll);
+      window.removeEventListener('resize', onScroll);
+    };
+  }, []);
+
+  return (
+    <motion.div
+      aria-hidden="true"
+      style={{ scaleX: smoothScaleX, transformOrigin: '0% 50%' }}
+      className={`pointer-events-none absolute bottom-0 left-0 right-0 h-[2px] bg-[var(--accent)] transition-opacity duration-300 ${
+        visible ? 'opacity-85' : 'opacity-0'
+      }`}
+    />
+  );
+}
+
+/**
+ * Frosted liquid-glass back-to-top button that springs in smoothly after scrolling.
+ */
+export function LiquidBackToTop() {
+  const [show, setShow] = useState(false);
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const onScroll = () => {
+      setShow(window.scrollY > 420);
+    };
+    onScroll();
+    window.addEventListener('scroll', onScroll, { passive: true });
+    return () => window.removeEventListener('scroll', onScroll);
+  }, []);
+
+  return (
+    <AnimatePresence>
+      {show && (
+        <motion.button
+          type="button"
+          aria-label="Scroll back to top"
+          title="Back to top"
+          onClick={() => smoothScrollToTop(false)}
+          initial={{ opacity: 0, scale: 0.82, y: 16 }}
+          animate={{ opacity: 1, scale: 1, y: 0 }}
+          exit={{ opacity: 0, scale: 0.82, y: 16 }}
+          whileHover={{ scale: 1.07, y: -2 }}
+          whileTap={{ scale: 0.94 }}
+          transition={LIQUID_SPRING}
+          className="fixed right-4 sm:right-6 bottom-20 md:bottom-6 z-30 w-10 h-10 rounded-full liquid-glass-dock text-[#17191C] dark:text-white flex items-center justify-center shadow-lg cursor-pointer"
+        >
+          <ArrowUp className="w-4 h-4" strokeWidth={2.2} />
+        </motion.button>
+      )}
+    </AnimatePresence>
+  );
+}

@@ -422,10 +422,23 @@ export interface SiteSettings {
   footerText: string;
   currencySymbol: string;
   showOutOfStock?: boolean;
+  lowStockConfig?: LowStockThresholdConfig;
   adminDisplayName?: string;
   adminAvatarUrl?: string;
   adminTitle?: string;
   updatedAt: string;
+}
+
+export interface LowStockThresholdConfig {
+  mode: 'per_product' | 'global';
+  globalThreshold: number;
+  criticalPercent: number;
+  watchBufferPercent: number;
+  showHealthyBadge: boolean;
+  outOfStockLabel: string;
+  criticalLabel: string;
+  lowLabel: string;
+  watchLabel: string;
 }
 
 export interface AuditLog {

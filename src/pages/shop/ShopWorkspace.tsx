@@ -1,4 +1,6 @@
-import React, { useMemo, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { motion } from 'motion/react';
+import { computeStaggerDelay, LIQUID_EASE } from '../../utils/liquidMotion';
 import {
   Area,
   AreaChart,
@@ -19,6 +21,7 @@ import {
   Edit3,
   FolderKanban,
   Lock,
+  MapPin,
   Megaphone,
   Minus,
   Package,
@@ -41,6 +44,7 @@ import {
   getEffectiveWholesalePrice,
 } from '../../utils/inventory';
 import { parseQuickOrderCsv } from '../../utils/intelligence';
+import { DeliveryLocationPicker } from '../../components/maps/GoogleMapsWidgets';
 import { generateOrderInvoicePdf } from '../../utils/pdf';
 import { CategoryIcon, EmptyState, Modal, ProductImage, SectionHeader, StatCard, StatusText } from '../../components/ui/Primitives';
 import { ConfirmDeleteModal } from '../../components/ui/ConfirmDeleteModal';
@@ -551,15 +555,22 @@ export function ShopCatalogView({
         />
       ) : (
         <div className="grid grid-cols-3 min-[480px]:grid-cols-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-2 sm:gap-5">
-          {visibleProducts.map((prod) => {
+          {visibleProducts.map((prod, idx) => {
             const { unitPrice, discountPercent } = getEffectiveWholesalePrice(prod, currentUser);
             const qty = qtyDraft[prod.id] ?? 1;
             const outOfStock = prod.availableStock <= 0;
             const inCartQty = cart.find((item) => item.productId === prod.id)?.quantity || 0;
             return (
-              <article
+              <motion.article
                 key={prod.id}
-                className="card-shell p-1.5 sm:p-4 rounded-xl sm:rounded-2xl flex flex-col justify-between gap-2 sm:gap-4 transition-all duration-150 hover:border-[var(--accent)]/60 sm:hover:-translate-y-0.5 group"
+                initial={{ opacity: 0, y: 12 }}
+                animate={{ opacity: 1, y: 0 }}
+                transition={{
+                  duration: 0.28,
+                  delay: computeStaggerDelay(idx),
+                  ease: LIQUID_EASE,
+                }}
+                className="card-shell liquid-card-hover p-1.5 sm:p-4 rounded-xl sm:rounded-2xl flex flex-col justify-between gap-2 sm:gap-4 hover:border-[var(--accent)]/60 group"
               >
                 <button
                   type="button"
@@ -570,7 +581,7 @@ export function ShopCatalogView({
                   <ProductImage
                     src={prod.imageUrl}
                     alt={prod.name}
-                    className="w-full aspect-square sm:aspect-auto sm:h-44 rounded-lg sm:rounded-2xl"
+                    className="w-full aspect-square sm:aspect-auto sm:h-44 rounded-lg sm:rounded-2xl [&_img]:transition-transform [&_img]:duration-500 [&_img]:ease-[cubic-bezier(0.22,1,0.36,1)] group-hover:[&_img]:scale-[1.045]"
                   />
                   <div className="space-y-0.5 sm:space-y-1 px-0.5 sm:px-0">
                     <div className="hidden sm:flex items-center justify-between text-[11px] text-[#858B95]">
@@ -657,13 +668,13 @@ export function ShopCatalogView({
                       type="button"
                       disabled={outOfStock}
                       onClick={() => addToCart(prod.id, qty)}
-                      className="flex-1 py-2 text-xs font-medium rounded-xl bg-[var(--accent)] text-white hover:opacity-95 disabled:opacity-40 whitespace-nowrap"
+                      className="flex-1 py-2 text-xs font-medium rounded-xl bg-[var(--accent)] text-white hover:opacity-95 active:scale-[0.97] transition-all disabled:opacity-40 whitespace-nowrap"
                     >
                       Add to Cart
                     </button>
                   </div>
                 </div>
-              </article>
+              </motion.article>
             );
           })}
         </div>
@@ -847,7 +858,20 @@ export function ShopCartView({
   const [deliveryAddress, setDeliveryAddress] = useState(
     currentUser?.deliveryAddress || currentUser?.shopAddress || ''
   );
+  const [deliveryLat, setDeliveryLat] = useState<number>(
+    typeof currentUser?.deliveryLat === 'number' ? currentUser.deliveryLat : settings.depotLat
+  );
+  const [deliveryLng, setDeliveryLng] = useState<number>(
+    typeof currentUser?.deliveryLng === 'number' ? currentUser.deliveryLng : settings.depotLng
+  );
   const [notes, setNotes] = useState('');
+
+  useEffect(() => {
+    if (!currentUser) return;
+    setDeliveryAddress((prev) => prev || currentUser.deliveryAddress || currentUser.shopAddress || '');
+    if (typeof currentUser.deliveryLat === 'number') setDeliveryLat(currentUser.deliveryLat);
+    if (typeof currentUser.deliveryLng === 'number') setDeliveryLng(currentUser.deliveryLng);
+  }, [currentUser?.uid, currentUser?.deliveryAddress, currentUser?.shopAddress, currentUser?.deliveryLat, currentUser?.deliveryLng]);
   const [submitting, setSubmitting] = useState(false);
   const [templateName, setTemplateName] = useState('');
   const [savingTemplate, setSavingTemplate] = useState(false);
@@ -895,8 +919,8 @@ export function ShopCartView({
     try {
       await placeOrder({
         deliveryAddress: deliveryAddress.trim() || currentUser?.deliveryAddress || 'Shop Delivery Address',
-        deliveryLat: currentUser?.deliveryLat,
-        deliveryLng: currentUser?.deliveryLng,
+        deliveryLat,
+        deliveryLng,
         notes: notes.trim(),
       });
       onOrderPlaced();
@@ -1296,15 +1320,44 @@ export function ShopCartView({
                 )}
               </div>
 
-              <div>
-                <label className="block text-xs font-medium text-[#858B95] mb-1">Delivery Address</label>
-                <textarea
-                  rows={2}
-                  required
-                  value={deliveryAddress}
-                  onChange={(e) => setDeliveryAddress(e.target.value)}
-                  className="w-full px-3.5 py-2 text-sm rounded-xl border border-[#E9EBEF] dark:border-[#30333A] bg-white dark:bg-[#101114]"
+              <div className="space-y-2.5 pt-2 border-t border-[#E9EBEF] dark:border-[#30333A]">
+                <div className="flex items-center justify-between gap-2">
+                  <label className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#17191C] dark:text-[#F5F5F5]">
+                    <MapPin className="w-3.5 h-3.5 text-[var(--accent)]" />
+                    <span>Delivery Location & Map Pin</span>
+                  </label>
+                  <span className="text-[11px] text-[#858B95]">Search or drag map</span>
+                </div>
+                <DeliveryLocationPicker
+                  lat={deliveryLat}
+                  lng={deliveryLng}
+                  address={deliveryAddress}
+                  heightClass="h-56"
+                  compact
+                  accentColor={settings.accentColor || '#2563EB'}
+                  pinLabel={currentUser?.shopName || 'Delivery Gate'}
+                  depotCoords={{
+                    lat: settings.depotLat,
+                    lng: settings.depotLng,
+                    label: `${settings.brandName} Central Hub`,
+                  }}
+                  onChange={(loc) => {
+                    setDeliveryLat(loc.lat);
+                    setDeliveryLng(loc.lng);
+                    setDeliveryAddress(loc.address);
+                  }}
                 />
+                <div>
+                  <label className="block text-xs font-medium text-[#858B95] mb-1">Delivery Address & Landmark</label>
+                  <textarea
+                    rows={2}
+                    required
+                    value={deliveryAddress}
+                    onChange={(e) => setDeliveryAddress(e.target.value)}
+                    placeholder="Shop number, street, building & unloading landmark"
+                    className="w-full px-3.5 py-2 text-sm rounded-xl border border-[#E9EBEF] dark:border-[#30333A] bg-white dark:bg-[#101114]"
+                  />
+                </div>
               </div>
               <div>
                 <label className="block text-xs font-medium text-[#858B95] mb-1">Delivery / Gate Instructions (Optional)</label>
@@ -1351,6 +1404,9 @@ export function ShopOrdersView({
   } = useApp();
   const [selectedOrder, setSelectedOrder] = useState<Order | null>(null);
   const [editNotesText, setEditNotesText] = useState('');
+  const [editOrderAddress, setEditOrderAddress] = useState('');
+  const [editOrderLat, setEditOrderLat] = useState<number>(settings.depotLat);
+  const [editOrderLng, setEditOrderLng] = useState<number>(settings.depotLng);
   const [amendText, setAmendText] = useState('');
 
   const list = useMemo(() => {
@@ -1448,6 +1504,17 @@ export function ShopOrdersView({
                       onClick={() => {
                         setSelectedOrder(ord);
                         setEditNotesText(ord.notes || '');
+                        setEditOrderAddress(ord.deliveryAddress || currentUser?.deliveryAddress || '');
+                        setEditOrderLat(
+                          typeof ord.deliveryLat === 'number'
+                            ? ord.deliveryLat
+                            : currentUser?.deliveryLat ?? settings.depotLat
+                        );
+                        setEditOrderLng(
+                          typeof ord.deliveryLng === 'number'
+                            ? ord.deliveryLng
+                            : currentUser?.deliveryLng ?? settings.depotLng
+                        );
                         setAmendText('');
                       }}
                       className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-xl border border-[#E9EBEF] dark:border-[#30333A]"
@@ -1517,23 +1584,57 @@ export function ShopOrdersView({
             </div>
 
             {canShopEditOrCancelOrder(selectedOrder.status) && (
-              <div className="space-y-2 pt-3 border-t border-[#E9EBEF] dark:border-[#30333A]">
-                <label className="block text-xs font-semibold">Edit Delivery Notes (Allowed while Pending)</label>
+              <div className="space-y-3 pt-3 border-t border-[#E9EBEF] dark:border-[#30333A]">
+                <div className="flex items-center gap-1.5 text-xs font-semibold">
+                  <MapPin className="w-3.5 h-3.5 text-[var(--accent)]" />
+                  <span>Edit Delivery Location & Notes (Allowed while Pending)</span>
+                </div>
+                <DeliveryLocationPicker
+                  lat={editOrderLat}
+                  lng={editOrderLng}
+                  address={editOrderAddress}
+                  heightClass="h-56"
+                  compact
+                  accentColor={settings.accentColor || '#2563EB'}
+                  pinLabel={selectedOrder.shopName || 'Delivery Gate'}
+                  depotCoords={{
+                    lat: settings.depotLat,
+                    lng: settings.depotLng,
+                    label: `${settings.brandName} Central Hub`,
+                  }}
+                  onChange={(loc) => {
+                    setEditOrderLat(loc.lat);
+                    setEditOrderLng(loc.lng);
+                    setEditOrderAddress(loc.address);
+                  }}
+                />
+                <input
+                  value={editOrderAddress}
+                  onChange={(e) => setEditOrderAddress(e.target.value)}
+                  placeholder="Delivery address & gate landmark"
+                  className="w-full px-3 py-2 text-sm rounded-xl border border-[#E9EBEF] dark:border-[#30333A] bg-white dark:bg-[#101114]"
+                />
                 <div className="flex gap-2">
                   <input
                     value={editNotesText}
                     onChange={(e) => setEditNotesText(e.target.value)}
+                    placeholder="Delivery / gate instructions"
                     className="flex-1 px-3 py-2 text-sm rounded-xl border border-[#E9EBEF] dark:border-[#30333A] bg-white dark:bg-[#101114]"
                   />
                   <button
                     type="button"
                     onClick={async () => {
-                      await updatePendingOrder(selectedOrder.id, { notes: editNotesText });
+                      await updatePendingOrder(selectedOrder.id, {
+                        notes: editNotesText,
+                        deliveryAddress: editOrderAddress,
+                        deliveryLat: editOrderLat,
+                        deliveryLng: editOrderLng,
+                      });
                       setSelectedOrder(null);
                     }}
-                    className="px-4 py-2 text-xs font-medium rounded-xl bg-[var(--accent)] text-white"
+                    className="px-4 py-2 text-xs font-medium rounded-xl bg-[var(--accent)] text-white whitespace-nowrap"
                   >
-                    Save Notes
+                    Save Updates
                   </button>
                 </div>
               </div>

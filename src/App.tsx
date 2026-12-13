@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { AnimatePresence, motion } from 'motion/react';
+import { AnimatePresence, MotionConfig, motion } from 'motion/react';
 import {
   Activity,
   AlertTriangle,
@@ -44,6 +44,12 @@ import { AppProvider, useApp } from './contexts/AppContext';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { MapsProviderWrapper } from './components/maps/GoogleMapsWidgets';
 import { NotificationPopover } from './components/notifications/NotificationPopover';
+import {
+  LiquidBackToTop,
+  LiquidScrollProgress,
+  LiquidSmoothScroll,
+} from './components/ui/LiquidSmoothScroll';
+import { LIQUID_EASE, LIQUID_SPRING, PAGE_TRANSITION } from './utils/liquidMotion';
 import { EmailVerificationScreen, SignInScreen, ShopProfileSetupScreen } from './pages/auth/AuthScreens';
 import {
   AdminOverview,
@@ -761,7 +767,13 @@ function AppShell() {
     }
   };
 
-  const SidebarContent = ({ compact = false }: { compact?: boolean }) => (
+  const SidebarContent = ({
+    compact = false,
+    layoutScope = 'desktop',
+  }: {
+    compact?: boolean;
+    layoutScope?: 'desktop' | 'mobile';
+  }) => (
     <div className="flex flex-col h-full">
       <div className="px-4 py-4 flex items-center justify-between gap-2 border-b border-[#E9EBEF] dark:border-[#30333A]">
         <div className="flex items-center gap-2.5 min-w-0">
@@ -783,7 +795,7 @@ function AppShell() {
           type="button"
           onClick={() => setSidebarCollapsed((c) => !c)}
           aria-label={compact ? 'Expand sidebar' : 'Collapse sidebar'}
-          className="hidden lg:flex p-1.5 rounded-xl text-[#858B95] hover:bg-[#F7F8FA] dark:hover:bg-[#22252B]"
+          className="hidden lg:flex p-1.5 rounded-xl text-[#858B95] hover:bg-[#F7F8FA] dark:hover:bg-[#22252B] transition-colors active:scale-95"
         >
           {compact ? <ChevronRight className="w-4 h-4" /> : <ChevronLeft className="w-4 h-4" />}
         </button>
@@ -805,7 +817,7 @@ function AppShell() {
         </div>
       )}
 
-      <nav className="flex-1 overflow-y-auto px-3 py-3 space-y-5">
+      <nav data-lenis-prevent className="flex-1 overflow-y-auto px-3 py-3 space-y-5">
         {filteredNavGroups.map((group) => (
           <div key={group.group} className="space-y-1">
             {!compact && (
@@ -824,19 +836,27 @@ function AppShell() {
                   type="button"
                   onClick={() => handleNavigate(item.id)}
                   title={compact ? item.label : undefined}
-                  className={`w-full flex items-center justify-between gap-2.5 px-2.5 py-2 rounded-xl text-xs font-medium transition-colors ${
+                  className={`relative w-full flex items-center justify-between gap-2.5 px-2.5 py-2 rounded-xl text-xs font-medium transition-colors duration-200 active:scale-[0.98] ${
                     active
-                      ? 'bg-[#17191C] text-white dark:bg-[#F5F5F5] dark:text-[#101114]'
+                      ? 'text-white dark:text-[#101114]'
                       : 'text-[#525866] dark:text-[#A1A5AE] hover:bg-[#F7F8FA] dark:hover:bg-[#22252B] hover:text-[#17191C] dark:hover:text-white'
                   }`}
                 >
-                  <div className="flex items-center gap-2.5 min-w-0">
+                  {active && (
+                    <motion.span
+                      layoutId={`sidebar-active-pill-${layoutScope}`}
+                      transition={LIQUID_SPRING}
+                      aria-hidden="true"
+                      className="pointer-events-none absolute inset-0 rounded-xl bg-[#17191C] dark:bg-[#F5F5F5]"
+                    />
+                  )}
+                  <div className="relative z-10 flex items-center gap-2.5 min-w-0">
                     <Icon className="w-4 h-4 shrink-0" />
                     {!compact && <span className="truncate">{item.label}</span>}
                   </div>
                   {!compact && typeof item.badge === 'number' && item.badge > 0 && (
                     <span
-                      className={`text-[10px] font-mono-num font-semibold px-1.5 py-0.5 rounded-md ${
+                      className={`relative z-10 text-[10px] font-mono-num font-semibold px-1.5 py-0.5 rounded-md ${
                         active
                           ? 'bg-white/20 text-white dark:bg-[#101114]/15 dark:text-[#101114]'
                           : 'bg-[var(--accent-soft)] text-[var(--accent)]'
@@ -918,31 +938,37 @@ function AppShell() {
 
   return (
     <div className="min-h-screen flex bg-[#F7F8FA] dark:bg-[#101114] text-[#17191C] dark:text-[#F5F5F5]">
+      <LiquidSmoothScroll scrollKey={`${isSuperAdmin ? 'admin' : 'shop'}-${activeTab}`} />
       {/* Desktop Sidebar */}
       <aside
-        className={`hidden lg:flex flex-col shrink-0 sticky top-0 h-screen bg-white dark:bg-[#191B20] border-r border-[#E9EBEF] dark:border-[#30333A] transition-[width] duration-200 ${
+        className={`hidden lg:flex flex-col shrink-0 sticky top-0 h-screen bg-white dark:bg-[#191B20] border-r border-[#E9EBEF] dark:border-[#30333A] transition-[width] duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] ${
           sidebarCollapsed ? 'w-[72px]' : 'w-[256px]'
         }`}
       >
-        <SidebarContent compact={sidebarCollapsed} />
+        <SidebarContent compact={sidebarCollapsed} layoutScope="desktop" />
       </aside>
 
       {/* Mobile Drawer */}
       <AnimatePresence>
         {mobileNavOpen && (
-          <div className="fixed inset-0 z-50 lg:hidden flex">
-            <div
-              className="fixed inset-0 bg-black/40 backdrop-blur-xs"
+          <div data-lenis-prevent className="fixed inset-0 z-50 lg:hidden flex">
+            <motion.div
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+              exit={{ opacity: 0 }}
+              transition={{ duration: 0.2, ease: LIQUID_EASE }}
+              className="fixed inset-0 bg-black/40 backdrop-blur-sm"
               onClick={() => setMobileNavOpen(false)}
             />
             <motion.aside
-              initial={{ x: -280 }}
+              data-lenis-prevent
+              initial={{ x: -290 }}
               animate={{ x: 0 }}
-              exit={{ x: -280 }}
-              transition={{ duration: 0.18 }}
-              className="relative z-10 w-[272px] max-w-[85vw] h-full bg-white dark:bg-[#191B20] border-r border-[#E9EBEF] dark:border-[#30333A]"
+              exit={{ x: -290 }}
+              transition={LIQUID_SPRING}
+              className="relative z-10 w-[272px] max-w-[85vw] h-full bg-white dark:bg-[#191B20] border-r border-[#E9EBEF] dark:border-[#30333A] shadow-2xl"
             >
-              <SidebarContent compact={false} />
+              <SidebarContent compact={false} layoutScope="mobile" />
             </motion.aside>
           </div>
         )}
@@ -951,6 +977,7 @@ function AppShell() {
       {/* Main Column */}
       <div className="flex-1 min-w-0 flex flex-col">
         <header className="sticky top-0 z-30 glass-surface border-b border-[#E9EBEF] dark:border-[#30333A] px-3 sm:px-6 h-14 sm:h-16 flex items-center justify-between gap-2 sm:gap-3">
+          <LiquidScrollProgress />
           <div className="flex items-center gap-2 sm:gap-3 min-w-0">
             <button
               type="button"
@@ -1001,67 +1028,76 @@ function AppShell() {
                   />
                   <Palette className="w-3.5 h-3.5 hidden sm:block text-[#858B95]" />
                 </button>
-                {accentMenuOpen && (
-                  <>
-                    <div
-                      className="fixed inset-0 z-40"
-                      onClick={() => setAccentMenuOpen(false)}
-                    />
-                    <div className="absolute right-0 mt-2 w-64 z-50 card-shell p-3.5 space-y-3 shadow-xl">
-                      <div className="flex items-center justify-between">
-                        <span className="text-xs font-semibold">Platform Accent Color</span>
-                        <span className="text-[10px] font-mono-num text-[#858B95]">
-                          {normalizeHexColor(settings.accentColor)}
-                        </span>
-                      </div>
-                      <div className="grid grid-cols-4 gap-2">
-                        {ACCENT_THEME_PRESETS.map((preset) => {
-                          const active = normalizeHexColor(settings.accentColor) === preset.hex;
-                          return (
-                            <button
-                              key={preset.hex}
-                              type="button"
-                              title={preset.name}
-                              aria-label={`Set accent to ${preset.name}`}
-                              onClick={() => {
-                                void updateSiteSettings({ accentColor: preset.hex });
-                                setAccentMenuOpen(false);
-                              }}
-                              className={`h-8 rounded-xl border-2 transition-transform ${
-                                active
-                                  ? 'scale-105 border-[#17191C] dark:border-white'
-                                  : 'border-transparent hover:scale-105'
-                              }`}
-                              style={{ backgroundColor: preset.hex }}
+                <AnimatePresence>
+                  {accentMenuOpen && (
+                    <>
+                      <div
+                        className="fixed inset-0 z-40"
+                        onClick={() => setAccentMenuOpen(false)}
+                      />
+                      <motion.div
+                        initial={{ opacity: 0, scale: 0.94, y: -6 }}
+                        animate={{ opacity: 1, scale: 1, y: 0 }}
+                        exit={{ opacity: 0, scale: 0.95, y: -4 }}
+                        transition={LIQUID_SPRING}
+                        style={{ transformOrigin: 'top right' }}
+                        className="absolute right-0 mt-2 w-64 z-50 card-shell p-3.5 space-y-3 shadow-xl"
+                      >
+                        <div className="flex items-center justify-between">
+                          <span className="text-xs font-semibold">Platform Accent Color</span>
+                          <span className="text-[10px] font-mono-num text-[#858B95]">
+                            {normalizeHexColor(settings.accentColor)}
+                          </span>
+                        </div>
+                        <div className="grid grid-cols-4 gap-2">
+                          {ACCENT_THEME_PRESETS.map((preset) => {
+                            const active = normalizeHexColor(settings.accentColor) === preset.hex;
+                            return (
+                              <button
+                                key={preset.hex}
+                                type="button"
+                                title={preset.name}
+                                aria-label={`Set accent to ${preset.name}`}
+                                onClick={() => {
+                                  void updateSiteSettings({ accentColor: preset.hex });
+                                  setAccentMenuOpen(false);
+                                }}
+                                className={`h-8 rounded-xl border-2 transition-transform ${
+                                  active
+                                    ? 'scale-105 border-[#17191C] dark:border-white'
+                                    : 'border-transparent hover:scale-105'
+                                }`}
+                                style={{ backgroundColor: preset.hex }}
+                              />
+                            );
+                          })}
+                        </div>
+                        <div className="flex items-center justify-between gap-2 pt-2 border-t border-[#E9EBEF] dark:border-[#30333A]">
+                          <label className="inline-flex items-center gap-2 text-xs text-[#858B95] cursor-pointer">
+                            <span>Custom</span>
+                            <input
+                              type="color"
+                              value={normalizeHexColor(settings.accentColor)}
+                              onChange={(e) => void updateSiteSettings({ accentColor: e.target.value })}
+                              aria-label="Pick custom platform accent color"
+                              className="w-7 h-7 rounded-lg cursor-pointer bg-transparent border-0"
                             />
-                          );
-                        })}
-                      </div>
-                      <div className="flex items-center justify-between gap-2 pt-2 border-t border-[#E9EBEF] dark:border-[#30333A]">
-                        <label className="inline-flex items-center gap-2 text-xs text-[#858B95] cursor-pointer">
-                          <span>Custom</span>
-                          <input
-                            type="color"
-                            value={normalizeHexColor(settings.accentColor)}
-                            onChange={(e) => void updateSiteSettings({ accentColor: e.target.value })}
-                            aria-label="Pick custom platform accent color"
-                            className="w-7 h-7 rounded-lg cursor-pointer bg-transparent border-0"
-                          />
-                        </label>
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setAccentMenuOpen(false);
-                            handleNavigate('customization');
-                          }}
-                          className="text-xs font-semibold text-[var(--accent)] hover:underline"
-                        >
-                          All Branding
-                        </button>
-                      </div>
-                    </div>
-                  </>
-                )}
+                          </label>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setAccentMenuOpen(false);
+                              handleNavigate('customization');
+                            }}
+                            className="text-xs font-semibold text-[var(--accent)] hover:underline"
+                          >
+                            All Branding
+                          </button>
+                        </div>
+                      </motion.div>
+                    </>
+                  )}
+                </AnimatePresence>
               </div>
             )}
 
@@ -1140,15 +1176,16 @@ function AppShell() {
           <AnimatePresence mode="wait">
             <motion.div
               key={`${isSuperAdmin ? 'admin' : 'shop'}-${activeTab}`}
-              initial={{ opacity: 0, y: 6 }}
-              animate={{ opacity: 1, y: 0 }}
-              exit={{ opacity: 0, y: -4 }}
-              transition={{ duration: 0.14 }}
+              initial={PAGE_TRANSITION.initial}
+              animate={PAGE_TRANSITION.animate}
+              exit={PAGE_TRANSITION.exit}
             >
               {renderContent()}
             </motion.div>
           </AnimatePresence>
         </main>
+
+        <LiquidBackToTop />
 
         {/* Mobile Floating Translucent Liquid Glass Bottom Dock */}
         <div className="md:hidden fixed bottom-3 inset-x-0 z-40 px-4 pb-safe pointer-events-none flex justify-center">
@@ -1407,12 +1444,14 @@ function AppShell() {
 export default function App() {
   return (
     <ErrorBoundary>
-      <MapsProviderWrapper>
-        <AppProvider>
-          <MapsQuotaBanner />
-          <AppShell />
-        </AppProvider>
-      </MapsProviderWrapper>
+      <MotionConfig reducedMotion="user">
+        <MapsProviderWrapper>
+          <AppProvider>
+            <MapsQuotaBanner />
+            <AppShell />
+          </AppProvider>
+        </MapsProviderWrapper>
+      </MotionConfig>
     </ErrorBoundary>
   );
 }

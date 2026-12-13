@@ -19,7 +19,7 @@ import { ROLE_CONFIGS, type AccountStatus, type DeliveryRoute, type DeliveryStop
 import { buildChronologicalLedger, formatCurrency, roundMoney } from '../../utils/accounting';
 import { calculateDriverSettlement, groupOrdersIntoStops, optimizeStopSequence } from '../../utils/routing';
 import { generateDeliveryRoutePdf } from '../../utils/pdf';
-import { DeliveryRouteMap } from '../../components/maps/GoogleMapsWidgets';
+import { DeliveryLocationPicker, DeliveryRouteMap } from '../../components/maps/GoogleMapsWidgets';
 import { DailyDeliveryPlanPanel } from '../../components/admin/DailyDeliveryPlanPanel';
 import { EmptyState, Modal, SectionHeader, StatCard, StatusText, UserAvatar } from '../../components/ui/Primitives';
 import { ConfirmDeleteModal } from '../../components/ui/ConfirmDeleteModal';
@@ -45,6 +45,10 @@ export function AdminShopsView({
   const [editTitle, setEditTitle] = useState('');
   const [editCreditLimit, setEditCreditLimit] = useState('0');
   const [roleNote, setRoleNote] = useState('');
+  const [editShopAddress, setEditShopAddress] = useState('');
+  const [editDeliveryAddress, setEditDeliveryAddress] = useState('');
+  const [editDeliveryLat, setEditDeliveryLat] = useState<number>(12.9716);
+  const [editDeliveryLng, setEditDeliveryLng] = useState<number>(77.5946);
   const [customPricesDraft, setCustomPricesDraft] = useState<Record<string, string>>({});
   const [saving, setSaving] = useState(false);
 
@@ -95,6 +99,10 @@ export function AdminShopsView({
     setEditRole(shop.role);
     setEditTitle(shop.businessTitle || ROLE_CONFIGS[shop.role]?.title || 'Registered Shop');
     setEditCreditLimit(String(shop.creditLimit ?? 0));
+    setEditShopAddress(shop.shopAddress || '');
+    setEditDeliveryAddress(shop.deliveryAddress || shop.shopAddress || '');
+    setEditDeliveryLat(typeof shop.deliveryLat === 'number' ? shop.deliveryLat : settings.depotLat);
+    setEditDeliveryLng(typeof shop.deliveryLng === 'number' ? shop.deliveryLng : settings.depotLng);
     setRoleNote('');
     const draft: Record<string, string> = {};
     if (shop.customPrices) {
@@ -120,6 +128,10 @@ export function AdminShopsView({
         role: editRole,
         businessTitle: editTitle.trim() || ROLE_CONFIGS[editRole].title,
         creditLimit: Math.max(0, Number(editCreditLimit) || 0),
+        shopAddress: editShopAddress.trim() || editDeliveryAddress.trim(),
+        deliveryAddress: editDeliveryAddress.trim() || selectedShop.deliveryAddress,
+        deliveryLat: editDeliveryLat,
+        deliveryLng: editDeliveryLng,
         customPrices: cleanedCustomPrices,
         roleChangeNote: roleNote.trim() || undefined,
       });
@@ -438,17 +450,58 @@ export function AdminShopsView({
               </div>
             </div>
 
-            {selectedShop.deliveryAddress && (
-              <div className="text-xs text-[#858B95] flex items-center gap-2">
-                <MapPin className="w-3.5 h-3.5 shrink-0" />
-                <span>
-                  {selectedShop.deliveryAddress}
-                  {typeof selectedShop.deliveryLat === 'number' && typeof selectedShop.deliveryLng === 'number'
-                    ? ` (${selectedShop.deliveryLat.toFixed(4)}, ${selectedShop.deliveryLng.toFixed(4)})`
-                    : ''}
-                </span>
+            <div className="rounded-2xl border border-[#E9EBEF] dark:border-[#30333A] p-4 space-y-3">
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex items-center gap-2">
+                  <MapPin className="w-4 h-4 text-[var(--accent)]" />
+                  <h3 className="text-sm font-semibold">Shop Delivery Location & Map Pin</h3>
+                </div>
+                <span className="text-[11px] text-[#858B95]">Search or drag map to pinpoint shop gate</span>
               </div>
-            )}
+              <DeliveryLocationPicker
+                lat={editDeliveryLat}
+                lng={editDeliveryLng}
+                address={editDeliveryAddress}
+                heightClass="h-64"
+                accentColor={settings.accentColor || '#2563EB'}
+                pinLabel={selectedShop.shopName || selectedShop.fullName}
+                depotCoords={{
+                  lat: settings.depotLat,
+                  lng: settings.depotLng,
+                  label: `${settings.brandName} Central Hub`,
+                }}
+                onChange={(loc) => {
+                  setEditDeliveryLat(loc.lat);
+                  setEditDeliveryLng(loc.lng);
+                  setEditDeliveryAddress(loc.address);
+                  if (!editShopAddress.trim() && loc.address.trim()) {
+                    setEditShopAddress(loc.address);
+                  }
+                }}
+              />
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-xs font-medium text-[#858B95] mb-1">Delivery Address</label>
+                  <input
+                    type="text"
+                    value={editDeliveryAddress}
+                    onChange={(e) => setEditDeliveryAddress(e.target.value)}
+                    placeholder="Street, building, unloading gate"
+                    className="w-full px-3 py-2 text-xs rounded-xl border border-[#E9EBEF] dark:border-[#30333A] bg-white dark:bg-[#101114]"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-medium text-[#858B95] mb-1">Registered Shop Address</label>
+                  <input
+                    type="text"
+                    value={editShopAddress}
+                    onChange={(e) => setEditShopAddress(e.target.value)}
+                    placeholder="Billing / registered storefront address"
+                    className="w-full px-3 py-2 text-xs rounded-xl border border-[#E9EBEF] dark:border-[#30333A] bg-white dark:bg-[#101114]"
+                  />
+                </div>
+              </div>
+            </div>
 
             {selectedShop.roleHistory && selectedShop.roleHistory.length > 0 && (
               <div className="space-y-1.5">
