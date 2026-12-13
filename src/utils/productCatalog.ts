@@ -1,4 +1,38 @@
-import { Product } from '../types';
+import { OrderItem, Product } from '../types';
+
+export interface OrderItemsSummary {
+  itemCount: number;
+  totalQuantity: number;
+  visibleItems: OrderItem[];
+  hiddenCount: number;
+  csvSummary: string;
+}
+
+/**
+ * Summarizes an order's line items for Executive Admin tables, pipeline cards,
+ * and CSV exports without mutating the source array.
+ */
+export function summarizeOrderItems(
+  items: OrderItem[] | undefined | null,
+  maxVisible = 3
+): OrderItemsSummary {
+  const safeItems = Array.isArray(items) ? items : [];
+  const limit = Math.max(1, Math.floor(maxVisible));
+  const totalQuantity = safeItems.reduce((sum, item) => sum + (Number(item.quantity) || 0), 0);
+  const visibleItems = safeItems.slice(0, limit);
+  const hiddenCount = Math.max(0, safeItems.length - visibleItems.length);
+  const csvSummary = safeItems
+    .map((item) => `${item.productName} x ${item.quantity}${item.unitType ? ` ${item.unitType}` : ''}`)
+    .join('; ');
+
+  return {
+    itemCount: safeItems.length,
+    totalQuantity,
+    visibleItems,
+    hiddenCount,
+    csvSummary,
+  };
+}
 
 /**
  * Returns a deduplicated list of non-empty image URLs for a product gallery,

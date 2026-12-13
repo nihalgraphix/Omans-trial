@@ -43,6 +43,7 @@ import {
 } from '../../utils/accounting';
 import { computeInventoryValuation } from '../../utils/inventory';
 import { generateFinancialReportPdf } from '../../utils/pdf';
+import { summarizeOrderItems } from '../../utils/productCatalog';
 import {
   DateFilterBar,
   EmptyState,
@@ -374,9 +375,29 @@ export function AdminOverview({ onNavigate }: { onNavigate: (tab: string) => voi
                         {ord.shopPhone ? <span className="text-xs text-[#858B95] font-normal"> · {ord.shopPhone}</span> : null}
                       </span>
                     </div>
-                    <div className="text-xs text-[#858B95] truncate">
-                      {ord.items.map((it) => `${it.productName} ×${it.quantity}`).join(', ')}
-                    </div>
+                    {(() => {
+                      const ordSummary = summarizeOrderItems(ord.items, 4);
+                      return (
+                        <div className="pt-1 space-y-0.5">
+                          {ordSummary.visibleItems.map((it) => (
+                            <div
+                              key={it.productId}
+                              className="text-xs flex items-baseline gap-2 text-[#17191C] dark:text-[#E5E7EB]"
+                            >
+                              <span className="font-medium truncate">{it.productName}</span>
+                              <span className="font-mono-num text-[#858B95] shrink-0">
+                                × {it.quantity} {it.unitType}
+                              </span>
+                            </div>
+                          ))}
+                          {ordSummary.hiddenCount > 0 && (
+                            <div className="text-[11px] text-[var(--accent)] font-medium">
+                              +{ordSummary.hiddenCount} more product{ordSummary.hiddenCount === 1 ? '' : 's'}
+                            </div>
+                          )}
+                        </div>
+                      );
+                    })()}
                     <div className="text-xs text-[#858B95] truncate">
                       Deliver to: {ord.deliveryAddress}
                     </div>
@@ -389,7 +410,9 @@ export function AdminOverview({ onNavigate }: { onNavigate: (tab: string) => voi
 
                   <div className="flex flex-wrap items-center gap-3 shrink-0">
                     <div className="text-left lg:text-right mr-1">
-                      <div className="text-[11px] text-[#858B95]">{ord.items.length} line item(s)</div>
+                      <div className="text-[11px] text-[#858B95] font-mono-num">
+                        {ord.items.length} item{ord.items.length === 1 ? '' : 's'} · {summarizeOrderItems(ord.items).totalQuantity} qty
+                      </div>
                       <div className="text-base font-semibold font-mono-num">
                         {formatCurrency(ord.grandTotal, sym)}
                       </div>
@@ -590,6 +613,7 @@ export function AdminOverview({ onNavigate }: { onNavigate: (tab: string) => voi
                 <tr className="text-left text-xs text-[#858B95] border-b border-[#E9EBEF] dark:border-[#30333A]">
                   <th className="pb-2.5 font-medium">Order</th>
                   <th className="pb-2.5 font-medium">Shop</th>
+                  <th className="pb-2.5 font-medium">Products & Qty</th>
                   <th className="pb-2.5 font-medium">Status</th>
                   <th className="pb-2.5 font-medium text-right">Total</th>
                   <th className="pb-2.5 font-medium text-right">Due</th>
@@ -598,10 +622,11 @@ export function AdminOverview({ onNavigate }: { onNavigate: (tab: string) => voi
               <tbody className="divide-y divide-[#E9EBEF] dark:divide-[#30333A]">
                 {orders.slice(0, 6).map((o) => {
                   const orderShop = usersByUid[o.shopId];
+                  const summary = summarizeOrderItems(o.items, 2);
                   return (
-                  <tr key={o.id} className="hover:bg-[#F7F8FA]/60 dark:hover:bg-[#22252B]/40">
-                    <td className="py-3 font-mono-num text-xs font-semibold">{o.orderNumber}</td>
-                    <td className="py-3">
+                  <tr key={o.id} className="align-top hover:bg-[#F7F8FA]/60 dark:hover:bg-[#22252B]/40">
+                    <td className="py-3 font-mono-num text-xs font-semibold pr-2">{o.orderNumber}</td>
+                    <td className="py-3 pr-2">
                       <div className="flex items-center gap-2">
                         <UserAvatar
                           src={orderShop?.avatarUrl}
@@ -609,13 +634,30 @@ export function AdminOverview({ onNavigate }: { onNavigate: (tab: string) => voi
                           fallbackName={orderShop?.fullName}
                           size="xs"
                         />
-                        <span>{o.shopName}</span>
+                        <span className="truncate max-w-[130px]">{o.shopName}</span>
                       </div>
                     </td>
-                    <td className="py-3">
+                    <td className="py-3 pr-2 text-xs min-w-[160px]">
+                      <div className="space-y-0.5">
+                        {summary.visibleItems.map((it) => (
+                          <div key={it.productId} className="flex items-baseline justify-between gap-2">
+                            <span className="truncate max-w-[130px] font-medium">{it.productName}</span>
+                            <span className="font-mono-num text-[#858B95] whitespace-nowrap shrink-0">
+                              ×{it.quantity} {it.unitType}
+                            </span>
+                          </div>
+                        ))}
+                        {summary.hiddenCount > 0 && (
+                          <div className="text-[11px] text-[#858B95]">
+                            +{summary.hiddenCount} more · {summary.totalQuantity} total qty
+                          </div>
+                        )}
+                      </div>
+                    </td>
+                    <td className="py-3 pr-2">
                       <StatusText status={o.status} />
                     </td>
-                    <td className="py-3 text-right font-mono-num">{formatCurrency(o.grandTotal, sym)}</td>
+                    <td className="py-3 text-right font-mono-num pr-2">{formatCurrency(o.grandTotal, sym)}</td>
                     <td className="py-3 text-right font-mono-num text-[#858B95]">
                       {formatCurrency(o.outstandingBalance, sym)}
                     </td>
@@ -742,6 +784,7 @@ export function OnlineBusinessView({ onNavigate }: { onNavigate: (tab: string) =
               <tr className="text-left text-xs text-[#858B95] border-b border-[#E9EBEF] dark:border-[#30333A]">
                 <th className="pb-2.5 font-medium">Order #</th>
                 <th className="pb-2.5 font-medium">Shop</th>
+                <th className="pb-2.5 font-medium">Products & Qty</th>
                 <th className="pb-2.5 font-medium">Status</th>
                 <th className="pb-2.5 font-medium text-right">Order Value</th>
                 <th className="pb-2.5 font-medium text-right">COGS</th>
@@ -750,23 +793,43 @@ export function OnlineBusinessView({ onNavigate }: { onNavigate: (tab: string) =
               </tr>
             </thead>
             <tbody className="divide-y divide-[#E9EBEF] dark:divide-[#30333A]">
-              {orders.map((o) => (
-                <tr key={o.id}>
-                  <td className="py-3 font-mono-num text-xs font-semibold">{o.orderNumber}</td>
-                  <td className="py-3">{o.shopName}</td>
-                  <td className="py-3">
+              {orders.map((o) => {
+                const summary = summarizeOrderItems(o.items, 2);
+                return (
+                <tr key={o.id} className="align-top">
+                  <td className="py-3 font-mono-num text-xs font-semibold pr-2">{o.orderNumber}</td>
+                  <td className="py-3 pr-2">{o.shopName}</td>
+                  <td className="py-3 pr-3 text-xs min-w-[190px]">
+                    <div className="space-y-0.5">
+                      {summary.visibleItems.map((it) => (
+                        <div key={it.productId} className="flex items-baseline justify-between gap-2">
+                          <span className="truncate max-w-[150px] font-medium">{it.productName}</span>
+                          <span className="font-mono-num text-[#858B95] whitespace-nowrap shrink-0">
+                            ×{it.quantity} {it.unitType}
+                          </span>
+                        </div>
+                      ))}
+                      {summary.hiddenCount > 0 && (
+                        <div className="text-[11px] text-[#858B95] font-mono-num">
+                          +{summary.hiddenCount} more · {summary.totalQuantity} total qty
+                        </div>
+                      )}
+                    </div>
+                  </td>
+                  <td className="py-3 pr-2">
                     <StatusText status={o.status} />
                   </td>
-                  <td className="py-3 text-right font-mono-num">{formatCurrency(o.grandTotal, sym)}</td>
-                  <td className="py-3 text-right font-mono-num text-[#858B95]">{formatCurrency(o.costOfGoods, sym)}</td>
-                  <td className="py-3 text-right font-mono-num text-emerald-600 dark:text-emerald-400">
+                  <td className="py-3 text-right font-mono-num pr-2">{formatCurrency(o.grandTotal, sym)}</td>
+                  <td className="py-3 text-right font-mono-num text-[#858B95] pr-2">{formatCurrency(o.costOfGoods, sym)}</td>
+                  <td className="py-3 text-right font-mono-num text-emerald-600 dark:text-emerald-400 pr-2">
                     {formatCurrency(o.cashReceived, sym)}
                   </td>
                   <td className="py-3 text-right font-mono-num text-amber-600 dark:text-amber-400">
                     {formatCurrency(o.outstandingBalance, sym)}
                   </td>
                 </tr>
-              ))}
+                );
+              })}
             </tbody>
           </table>
         </div>

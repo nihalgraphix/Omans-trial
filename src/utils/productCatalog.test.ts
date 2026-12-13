@@ -4,8 +4,9 @@ import {
   clampOrderQuantity,
   getProductGalleryImages,
   getRelatedProducts,
+  summarizeOrderItems,
 } from './productCatalog';
-import { Product } from '../types';
+import { OrderItem, Product } from '../types';
 
 function makeProduct(overrides: Partial<Product>): Product {
   return {
@@ -70,5 +71,56 @@ test('getRelatedProducts prioritizes same category, excludes archived/disabled/s
   assert.deepEqual(
     withoutOos.map((p) => p.id),
     ['p-same', 'p-feat']
+  );
+});
+
+test('summarizeOrderItems totals quantities, slices visible rows, and formats CSV summary', () => {
+  const items: OrderItem[] = [
+    {
+      productId: 'p1',
+      productName: 'Banana Chips Bowl',
+      sku: 'OM-1612',
+      unitType: 'Carton',
+      quantity: 4,
+      unitPrice: 222,
+      purchaseCost: 180,
+      discountPercent: 0,
+      lineTotal: 888,
+      lineCost: 720,
+    },
+    {
+      productId: 'p2',
+      productName: 'Spicy Mixture',
+      sku: 'OM-1613',
+      unitType: 'Box',
+      quantity: 6,
+      unitPrice: 300,
+      purchaseCost: 240,
+      discountPercent: 0,
+      lineTotal: 1800,
+      lineCost: 1440,
+    },
+    {
+      productId: 'p3',
+      productName: 'Roasted Peanuts',
+      sku: 'OM-1614',
+      unitType: 'Packet',
+      quantity: 10,
+      unitPrice: 50,
+      purchaseCost: 35,
+      discountPercent: 0,
+      lineTotal: 500,
+      lineCost: 350,
+    },
+  ];
+
+  const summary = summarizeOrderItems(items, 2);
+  assert.equal(summary.itemCount, 3);
+  assert.equal(summary.totalQuantity, 20);
+  assert.equal(summary.visibleItems.length, 2);
+  assert.equal(summary.hiddenCount, 1);
+  assert.equal(
+    summary.csvSummary,
+    'Banana Chips Bowl x 4 Carton; Spicy Mixture x 6 Box; Roasted Peanuts x 10 Packet'
   );
 });

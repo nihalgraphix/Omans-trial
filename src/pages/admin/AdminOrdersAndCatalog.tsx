@@ -35,6 +35,7 @@ import {
   formatProductImageBadge,
   validateProductImageUrl,
 } from '../../utils/productImage';
+import { summarizeOrderItems } from '../../utils/productCatalog';
 import {
   CategoryIcon,
   EmptyState,
@@ -82,6 +83,7 @@ export function AdminOrdersView() {
   const [search, setSearch] = useState('');
   const [viewMode, setViewMode] = useState<'table' | 'pipeline'>('table');
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
+  const [expandedOrderIds, setExpandedOrderIds] = useState<Set<string>>(new Set());
   const [bulkBusy, setBulkBusy] = useState(false);
 
   const [selectedOrder, setSelectedOrder] = useState<Order | null>(null);
@@ -96,6 +98,15 @@ export function AdminOrdersView() {
 
   const sym = settings.currencySymbol;
 
+  const toggleExpandOrder = (orderId: string) => {
+    setExpandedOrderIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(orderId)) next.delete(orderId);
+      else next.add(orderId);
+      return next;
+    });
+  };
+
   const filteredOrders = useMemo(() => {
     return orders.filter((o) => {
       if (statusFilter !== 'All' && o.status !== statusFilter) return false;
@@ -104,7 +115,12 @@ export function AdminOrdersView() {
         return (
           o.orderNumber.toLowerCase().includes(q) ||
           o.shopName.toLowerCase().includes(q) ||
-          o.deliveryAddress.toLowerCase().includes(q)
+          o.deliveryAddress.toLowerCase().includes(q) ||
+          o.items.some(
+            (item) =>
+              item.productName.toLowerCase().includes(q) ||
+              item.sku.toLowerCase().includes(q)
+          )
         );
       }
       return true;
@@ -182,18 +198,35 @@ export function AdminOrdersView() {
     const target = selectedOrdersList.length > 0 ? selectedOrdersList : filteredOrders;
     exportRowsToCsv(
       `orders-${new Date().toISOString().slice(0, 10)}.csv`,
-      ['OrderNumber', 'Date', 'Shop', 'Status', 'PaymentStatus', 'GrandTotal', 'CashReceived', 'Outstanding', 'DeliveryAddress'],
-      target.map((o) => [
-        o.orderNumber,
-        o.createdAt.slice(0, 10),
-        o.shopName,
-        o.status,
-        o.paymentStatus,
-        o.grandTotal,
-        o.cashReceived,
-        o.outstandingBalance,
-        o.deliveryAddress,
-      ])
+      [
+        'OrderNumber',
+        'Date',
+        'Shop',
+        'ProductsAndQuantities',
+        'TotalQuantity',
+        'Status',
+        'PaymentStatus',
+        'GrandTotal',
+        'CashReceived',
+        'Outstanding',
+        'DeliveryAddress',
+      ],
+      target.map((o) => {
+        const summary = summarizeOrderItems(o.items);
+        return [
+          o.orderNumber,
+          o.createdAt.slice(0, 10),
+          o.shopName,
+          summary.csvSummary,
+          summary.totalQuantity,
+          o.status,
+          o.paymentStatus,
+          o.grandTotal,
+          o.cashReceived,
+          o.outstandingBalance,
+          o.deliveryAddress,
+        ];
+      })
     );
   };
 
@@ -311,7 +344,7 @@ export function AdminOrdersView() {
             type="text"
             value={search}
             onChange={(e) => setSearch(e.target.value)}
-            placeholder="Search order # or shop..."
+            placeholder="Search order #, shop, or product..."
             aria-label="Search orders"
             className="w-full pl-9 pr-3 py-2 text-xs rounded-xl border border-[#E9EBEF] dark:border-[#30333A] bg-white dark:bg-[#191B20]"
           />
@@ -363,7 +396,12 @@ export function AdminOrdersView() {
               const q = search.toLowerCase();
               return (
                 o.orderNumber.toLowerCase().includes(q) ||
-                o.shopName.toLowerCase().includes(q)
+                o.shopName.toLowerCase().includes(q) ||
+                o.items.some(
+                  (item) =>
+                    item.productName.toLowerCase().includes(q) ||
+                    item.sku.toLowerCase().includes(q)
+                )
               );
             });
             const stageTotal = stageOrders.reduce((s, o) => s + o.grandTotal, 0);
@@ -383,6 +421,7 @@ export function AdminOrdersView() {
                   ) : (
                     stageOrders.map((ord) => {
                       const ordShop = users.find((u) => u.uid === ord.shopId);
+                      const summary = summarizeOrderItems(ord.items, 3);
                       return (
                       <div
                         key={ord.id}
@@ -410,9 +449,35 @@ export function AdminOrdersView() {
                             <Eye className="w-3.5 h-3.5" />
                           </button>
                         </div>
-                        <div className="flex items-center justify-between text-[11px] font-mono-num">
+                        <div className="pt-1.5 border-t border-[#E9EBEF]/70 dark:border-[#30333A]/70 space-y-1">
+                          {summary.visibleItems.map((it) => (
+                            <div
+                              key={it.productId}
+                              className="flex items-baseline justify-between gap-2 text-[11px]"
+                            >
+                              <span className="truncate text-[#17191C] dark:text-[#E5E7EB]">
+                                {it.productName}
+                              </span>
+                              <span className="font-mono-num font-semibold text-[#5A6170] dark:text-[#A8B0BE] shrink-0">
+                                ×{it.quantity} {it.unitType}
+                              </span>
+                            </div>
+                          ))}
+                          {summary.hiddenCount > 0 && (
+                            <button
+                              type="button"
+                              onClick={() => setSelectedOrder(ord)}
+                              className="text-[10px] font-semibold text-[var(--accent)] hover:underline"
+                            >
+                              +{summary.hiddenCount} more product{summary.hiddenCount === 1 ? '' : 's'}
+                            </button>
+                          )}
+                        </div>
+                        <div className="flex items-center justify-between text-[11px] font-mono-num pt-1 border-t border-[#E9EBEF]/70 dark:border-[#30333A]/70">
                           <span className="font-semibold">{formatCurrency(ord.grandTotal, sym)}</span>
-                          <span className="text-[#858B95]">{ord.items.length} SKUs</span>
+                          <span className="text-[#858B95]">
+                            {summary.itemCount} item{summary.itemCount === 1 ? '' : 's'} · {summary.totalQuantity} qty
+                          </span>
                         </div>
                         {stage.next && (
                           <button
@@ -458,6 +523,7 @@ export function AdminOrdersView() {
                     </th>
                     <th className="py-3 px-4 font-medium">Order #</th>
                     <th className="py-3 px-4 font-medium">Shop & Location</th>
+                    <th className="py-3 px-4 font-medium">Ordered Products & Qty</th>
                     <th className="py-3 px-4 font-medium">Status</th>
                     <th className="py-3 px-4 font-medium text-right">Total</th>
                     <th className="py-3 px-4 font-medium text-right">Cash Recd</th>
@@ -469,10 +535,13 @@ export function AdminOrdersView() {
                   {filteredOrders.map((o) => {
                     const shop = users.find((u) => u.uid === o.shopId);
                     const checked = selectedIds.has(o.id);
+                    const expanded = expandedOrderIds.has(o.id);
+                    const summary = summarizeOrderItems(o.items, 3);
+                    const shownItems = expanded ? o.items : summary.visibleItems;
                     return (
                       <tr
                         key={o.id}
-                        className={`hover:bg-[#F7F8FA]/60 dark:hover:bg-[#22252B]/30 ${
+                        className={`align-top hover:bg-[#F7F8FA]/60 dark:hover:bg-[#22252B]/30 ${
                           checked ? 'bg-[var(--accent-soft)]/50' : ''
                         }`}
                       >
@@ -485,7 +554,13 @@ export function AdminOrdersView() {
                           />
                         </td>
                         <td className="py-3.5 px-4">
-                          <div className="font-mono-num text-xs font-semibold">{o.orderNumber}</div>
+                          <button
+                            type="button"
+                            onClick={() => setSelectedOrder(o)}
+                            className="font-mono-num text-xs font-semibold hover:text-[var(--accent)] transition-colors text-left"
+                          >
+                            {o.orderNumber}
+                          </button>
                           <div className="text-[11px] text-[#858B95]">
                             {new Date(o.createdAt).toLocaleDateString('en-IN')}
                           </div>
@@ -499,8 +574,39 @@ export function AdminOrdersView() {
                               size="sm"
                             />
                             <div className="min-w-0">
-                              <div className="font-medium truncate">{o.shopName}</div>
-                              <div className="text-xs text-[#858B95] truncate max-w-[210px]">{o.deliveryAddress}</div>
+                              <div className="font-medium truncate max-w-[180px]">{o.shopName}</div>
+                              <div className="text-xs text-[#858B95] truncate max-w-[180px]">{o.deliveryAddress}</div>
+                            </div>
+                          </div>
+                        </td>
+                        <td className="py-3.5 px-4 min-w-[230px] max-w-[300px]">
+                          <div className="space-y-1">
+                            {shownItems.map((item) => (
+                              <div
+                                key={`${o.id}-${item.productId}`}
+                                className="flex items-baseline justify-between gap-3 text-xs"
+                              >
+                                <span className="font-medium text-[#17191C] dark:text-[#F5F5F5] truncate">
+                                  {item.productName}
+                                </span>
+                                <span className="font-mono-num font-semibold text-[#5A6170] dark:text-[#A8B0BE] whitespace-nowrap shrink-0">
+                                  × {item.quantity} {item.unitType}
+                                </span>
+                              </div>
+                            ))}
+                            <div className="flex items-center justify-between gap-2 pt-0.5 text-[11px] text-[#858B95] font-mono-num">
+                              <span>
+                                {summary.itemCount} product{summary.itemCount === 1 ? '' : 's'} · {summary.totalQuantity} total qty
+                              </span>
+                              {summary.hiddenCount > 0 && (
+                                <button
+                                  type="button"
+                                  onClick={() => toggleExpandOrder(o.id)}
+                                  className="font-sans font-semibold text-[var(--accent)] hover:underline whitespace-nowrap"
+                                >
+                                  {expanded ? 'Show less' : `+${summary.hiddenCount} more`}
+                                </button>
+                              )}
                             </div>
                           </div>
                         </td>
@@ -625,32 +731,64 @@ export function AdminOrdersView() {
             )}
 
             <div>
-              <h3 className="text-xs font-semibold text-[#858B95] mb-2">Line Items</h3>
-              <div className="border border-[#E9EBEF] dark:border-[#30333A] rounded-xl overflow-hidden">
-                <table className="w-full text-xs">
-                  <thead className="bg-[#F7F8FA] dark:bg-[#22252B] text-[#858B95]">
-                    <tr>
-                      <th className="py-2 px-3 text-left">Product</th>
-                      <th className="py-2 px-3 text-right">Qty</th>
-                      <th className="py-2 px-3 text-right">Unit Price</th>
-                      <th className="py-2 px-3 text-right">Line Total</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-[#E9EBEF] dark:divide-[#30333A]">
-                    {liveSelected.items.map((item) => (
-                      <tr key={item.productId}>
-                        <td className="py-2 px-3">
-                          <div className="font-medium">{item.productName}</div>
-                          <div className="text-[#858B95] font-mono-num">{item.sku}</div>
-                        </td>
-                        <td className="py-2 px-3 text-right font-mono-num">{item.quantity} {item.unitType}</td>
-                        <td className="py-2 px-3 text-right font-mono-num">{formatCurrency(item.unitPrice, sym)}</td>
-                        <td className="py-2 px-3 text-right font-mono-num font-semibold">{formatCurrency(item.lineTotal, sym)}</td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
+              {(() => {
+                const detailSummary = summarizeOrderItems(liveSelected.items);
+                return (
+                  <>
+                    <div className="flex items-center justify-between gap-2 mb-2">
+                      <h3 className="text-xs font-semibold text-[#858B95]">
+                        Ordered Products & Quantities
+                      </h3>
+                      <span className="text-xs font-mono-num text-[#858B95]">
+                        {detailSummary.itemCount} product{detailSummary.itemCount === 1 ? '' : 's'} · {detailSummary.totalQuantity} total qty
+                      </span>
+                    </div>
+                    <div className="border border-[#E9EBEF] dark:border-[#30333A] rounded-xl overflow-hidden">
+                      <table className="w-full text-xs">
+                        <thead className="bg-[#F7F8FA] dark:bg-[#22252B] text-[#858B95]">
+                          <tr>
+                            <th className="py-2 px-3 text-left">Product</th>
+                            <th className="py-2 px-3 text-right">Qty</th>
+                            <th className="py-2 px-3 text-right">Unit Price</th>
+                            <th className="py-2 px-3 text-right">Line Total</th>
+                          </tr>
+                        </thead>
+                        <tbody className="divide-y divide-[#E9EBEF] dark:divide-[#30333A]">
+                          {liveSelected.items.map((item) => (
+                            <tr key={item.productId}>
+                              <td className="py-2 px-3">
+                                <div className="font-medium">{item.productName}</div>
+                                <div className="text-[#858B95] font-mono-num">{item.sku}</div>
+                              </td>
+                              <td className="py-2 px-3 text-right font-mono-num font-semibold">
+                                {item.quantity} {item.unitType}
+                              </td>
+                              <td className="py-2 px-3 text-right font-mono-num">
+                                {formatCurrency(item.unitPrice, sym)}
+                              </td>
+                              <td className="py-2 px-3 text-right font-mono-num font-semibold">
+                                {formatCurrency(item.lineTotal, sym)}
+                              </td>
+                            </tr>
+                          ))}
+                        </tbody>
+                        <tfoot className="bg-[#F7F8FA]/80 dark:bg-[#22252B]/60 border-t border-[#E9EBEF] dark:border-[#30333A] font-semibold">
+                          <tr>
+                            <td className="py-2 px-3 text-left">Total</td>
+                            <td className="py-2 px-3 text-right font-mono-num">
+                              {detailSummary.totalQuantity} qty
+                            </td>
+                            <td className="py-2 px-3" />
+                            <td className="py-2 px-3 text-right font-mono-num">
+                              {formatCurrency(liveSelected.grandTotal, sym)}
+                            </td>
+                          </tr>
+                        </tfoot>
+                      </table>
+                    </div>
+                  </>
+                );
+              })()}
             </div>
 
             {/* Lifecycle Transitions */}
@@ -767,6 +905,27 @@ export function AdminOrdersView() {
       >
         {payOrder && (
           <form onSubmit={handleRecordCash} className="space-y-4">
+            <div className="border border-[#E9EBEF] dark:border-[#30333A] rounded-xl overflow-hidden">
+              <div className="px-3 py-2 bg-[#F7F8FA] dark:bg-[#22252B] text-[11px] font-semibold text-[#858B95] flex items-center justify-between">
+                <span>Ordered Products</span>
+                <span className="font-mono-num">
+                  {summarizeOrderItems(payOrder.items).totalQuantity} total qty
+                </span>
+              </div>
+              <div className="divide-y divide-[#E9EBEF] dark:divide-[#30333A] max-h-32 overflow-y-auto">
+                {payOrder.items.map((it) => (
+                  <div
+                    key={it.productId}
+                    className="px-3 py-1.5 text-xs flex items-center justify-between gap-2"
+                  >
+                    <span className="truncate font-medium">{it.productName}</span>
+                    <span className="font-mono-num text-[#858B95] whitespace-nowrap shrink-0">
+                      × {it.quantity} {it.unitType} · {formatCurrency(it.lineTotal, sym)}
+                    </span>
+                  </div>
+                ))}
+              </div>
+            </div>
             <div className="p-3.5 rounded-xl bg-[#F7F8FA] dark:bg-[#22252B] text-xs space-y-1">
               <div className="flex justify-between">
                 <span className="text-[#858B95]">Order Total:</span>
