@@ -1236,12 +1236,15 @@ function AppShell() {
         }}
         title="Command Palette & Global Search"
         maxWidth="max-w-xl"
+        placement="top"
       >
-        <div className="space-y-4">
-          <div className="relative">
+        <div className="flex flex-col flex-1 min-h-0 gap-3.5">
+          <div className="relative shrink-0">
             <Search className="w-4 h-4 text-[#858B95] absolute left-3.5 top-1/2 -translate-y-1/2" />
             <input
               autoFocus
+              type="search"
+              enterKeyHint="search"
               value={globalQuery}
               onChange={(e) => setGlobalQuery(e.target.value)}
               onKeyDown={(e) => {
@@ -1262,11 +1265,21 @@ function AppShell() {
                   ? 'Run a command, jump to section, or search order #, SKU, or shop...'
                   : 'Run a command, jump to section, or search order # or SKU...'
               }
-              className="w-full pl-10 pr-4 py-2.5 text-sm rounded-xl border border-[#E9EBEF] dark:border-[#30333A] bg-white dark:bg-[#101114]"
+              className="w-full pl-10 pr-9 py-2.5 text-base sm:text-sm rounded-xl border border-[#E9EBEF] dark:border-[#30333A] bg-white dark:bg-[#101114]"
             />
+            {globalQuery && (
+              <button
+                type="button"
+                onClick={() => setGlobalQuery('')}
+                aria-label="Clear search query"
+                className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1 rounded-lg text-[#858B95] hover:text-[#17191C] dark:hover:text-white"
+              >
+                <X className="w-3.5 h-3.5" />
+              </button>
+            )}
           </div>
 
-          <div className="space-y-3 max-h-96 overflow-y-auto">
+          <div className="space-y-3 flex-1 min-h-0 overflow-y-auto overscroll-contain pr-0.5">
             {searchResults.actions.length > 0 && (
               <div className="space-y-1">
                 <div className="text-[11px] font-semibold text-[#858B95] uppercase">Quick Actions</div>

@@ -443,26 +443,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const [auditLogs, setAuditLogs] = useState<AuditLog[]>([]);
   const [activeConvSub, setActiveConvSub] = useState<string | null>(null);
 
-  const [cart, setCart] = useState<CartItem[]>(() => {
-    if (typeof window === 'undefined') return [];
-    try {
-      const raw = window.localStorage.getItem('verve_guest_cart');
-      const parsed = raw ? (JSON.parse(raw) as unknown) : [];
-      if (Array.isArray(parsed)) {
-        return parsed.filter(
-          (i): i is CartItem =>
-            typeof i === 'object' &&
-            i !== null &&
-            typeof (i as CartItem).productId === 'string' &&
-            typeof (i as CartItem).quantity === 'number' &&
-            (i as CartItem).quantity > 0
-        );
-      }
-    } catch {
-      // ignore malformed local storage
-    }
-    return [];
-  });
+  const [cart, setCart] = useState<CartItem[]>([]);
   const [toasts, setToasts] = useState<ToastItem[]>([]);
   const [autoBackupState, setAutoBackupState] = useState<DailyAutoBackupState>(() =>
     readAutoBackupState()
@@ -502,6 +483,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     setMessagesByConversation({});
     setNotifications([]);
     setAuditLogs([]);
+    setCart([]);
     setActiveConvSub(null);
   }, []);
 
@@ -524,8 +506,15 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     setTheme((prev) => (prev === 'light' ? 'dark' : 'light'));
   }, []);
 
-  // Startup Firestore connection check & public site settings load
+  // Startup Firestore connection check, purge any legacy guest cart storage, & public site settings load
   useEffect(() => {
+    if (typeof window !== 'undefined') {
+      try {
+        window.localStorage.removeItem('verve_guest_cart');
+      } catch {
+        // ignore storage errors
+      }
+    }
     void testFirestoreConnection();
     getDoc(doc(db, 'settings', 'site'))
       .then((snap) => {
@@ -730,32 +719,12 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     };
   }, [authReady, isSuperAdmin]);
 
-  // Merge any guest cart items into Firestore once a shop user signs in
+  // Clear any temporary guest cart when transitioning into an authenticated session;
+  // only signed-in user/shop data from Firestore is persisted.
   useEffect(() => {
-    if (!authReady || !firebaseUid || !currentUser || isSuperAdmin || pendingVerificationEmail) return;
-    if (typeof window === 'undefined') return;
-    try {
-      const raw = window.localStorage.getItem('verve_guest_cart');
-      if (!raw) return;
-      const guestItems = JSON.parse(raw) as CartItem[];
-      window.localStorage.removeItem('verve_guest_cart');
-      if (!Array.isArray(guestItems) || guestItems.length === 0) return;
-      const now = new Date().toISOString();
-      const batch = writeBatch(db);
-      guestItems.forEach((item) => {
-        if (item.productId && item.quantity > 0) {
-          batch.set(doc(db, 'users', firebaseUid, 'cart', item.productId), {
-            productId: item.productId,
-            quantity: Math.max(1, Math.floor(item.quantity)),
-            updatedAt: now,
-          });
-        }
-      });
-      void batch.commit();
-    } catch {
-      // ignore guest cart parse error
-    }
-  }, [authReady, firebaseUid, currentUser?.uid, isSuperAdmin, pendingVerificationEmail]);
+    if (!authReady || !firebaseUid || !currentUser || pendingVerificationEmail) return;
+    setCart([]);
+  }, [authReady, firebaseUid, currentUser?.uid, pendingVerificationEmail]);
 
   // Live Cloud Firestore Listeners (strictly isolated per-user subcollections)
   useEffect(() => {
@@ -1291,12 +1260,9 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       });
   }, [authReady, isSuperAdmin, currentUser, pendingVerificationEmail, settings]);
 
-  // --- Per-User Persisted Cart (/users/{uid}/cart/{productId}) + Guest Local Cart ---
-  const saveGuestCart = (next: CartItem[]) => {
+  // --- Per-User Persisted Cart (/users/{uid}/cart/{productId}); guest browsing stays strictly unsaved ---
+  const setTemporaryGuestCart = (next: CartItem[]) => {
     setCart(next);
-    if (typeof window !== 'undefined') {
-      window.localStorage.setItem('verve_guest_cart', JSON.stringify(next));
-    }
   };
 
   const addToCart = useCallback(
@@ -1312,8 +1278,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         const nextCart = existing
           ? cartRef.current.map((i) => (i.productId === productId ? { ...i, quantity: nextQty } : i))
           : [...cartRef.current, { productId, quantity: nextQty }];
-        saveGuestCart(nextCart);
-        notifyToast('success', `Added ${prod.name} to cart. Sign in to place your order.`);
+        setTemporaryGuestCart(nextCart);
+        notifyToast('info', `Added ${prod.name} temporarily — sign in to save your data and place orders.`);
         return;
       }
       const now = new Date().toISOString();
@@ -1333,12 +1299,12 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     (productId: string, qty: number) => {
       if (!firebaseUid) {
         if (qty <= 0) {
-          saveGuestCart(cartRef.current.filter((i) => i.productId !== productId));
+          setTemporaryGuestCart(cartRef.current.filter((i) => i.productId !== productId));
           return;
         }
         const prod = productsByIdRef.current[productId];
         const capped = prod ? Math.min(prod.availableStock, qty) : qty;
-        saveGuestCart(
+        setTemporaryGuestCart(
           cartRef.current.map((i) => (i.productId === productId ? { ...i, quantity: capped } : i))
         );
         return;
@@ -1365,7 +1331,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const removeFromCart = useCallback(
     (productId: string) => {
       if (!firebaseUid) {
-        saveGuestCart(cartRef.current.filter((i) => i.productId !== productId));
+        setTemporaryGuestCart(cartRef.current.filter((i) => i.productId !== productId));
         return;
       }
       deleteDoc(doc(db, 'users', firebaseUid, 'cart', productId)).catch((err) =>
@@ -1377,7 +1343,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
 
   const clearCart = useCallback(() => {
     if (!firebaseUid) {
-      saveGuestCart([]);
+      setTemporaryGuestCart([]);
       return;
     }
     if (cartRef.current.length === 0) return;

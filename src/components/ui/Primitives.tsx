@@ -12,6 +12,7 @@ export function Modal({
   subtitle,
   children,
   maxWidth = 'max-w-2xl',
+  placement = 'default',
 }: {
   open: boolean;
   onClose: () => void;
@@ -19,24 +20,82 @@ export function Modal({
   subtitle?: string;
   children: React.ReactNode;
   maxWidth?: string;
+  placement?: 'default' | 'top';
 }) {
+  const [viewportMetrics, setViewportMetrics] = useState<{
+    height: number;
+    offsetTop: number;
+  } | null>(null);
+
+  useEffect(() => {
+    if (!open || placement !== 'top' || typeof window === 'undefined') {
+      setViewportMetrics(null);
+      return;
+    }
+
+    const updateMetrics = () => {
+      const vv = window.visualViewport;
+      if (vv) {
+        setViewportMetrics({
+          height: Math.round(vv.height),
+          offsetTop: Math.max(0, Math.round(vv.offsetTop)),
+        });
+      } else {
+        setViewportMetrics({
+          height: window.innerHeight,
+          offsetTop: 0,
+        });
+      }
+    };
+
+    updateMetrics();
+    const vv = window.visualViewport;
+    vv?.addEventListener('resize', updateMetrics);
+    vv?.addEventListener('scroll', updateMetrics);
+    window.addEventListener('resize', updateMetrics);
+    return () => {
+      vv?.removeEventListener('resize', updateMetrics);
+      vv?.removeEventListener('scroll', updateMetrics);
+      window.removeEventListener('resize', updateMetrics);
+    };
+  }, [open, placement]);
+
+  const isTop = placement === 'top';
+  const topModalMaxHeight =
+    isTop && viewportMetrics ? Math.max(220, viewportMetrics.height - 24) : undefined;
+
   return (
     <AnimatePresence>
       {open && (
         <div
-          className="fixed inset-0 z-50 flex items-end sm:items-center justify-center p-2.5 sm:p-4 bg-black/45 backdrop-blur-xs"
+          style={
+            isTop && viewportMetrics
+              ? {
+                  top: `${viewportMetrics.offsetTop}px`,
+                  height: `${viewportMetrics.height}px`,
+                }
+              : undefined
+          }
+          className={`fixed left-0 right-0 z-50 flex justify-center bg-black/45 backdrop-blur-xs ${
+            isTop
+              ? 'top-0 items-start pt-3 px-2.5 pb-3 sm:pt-12 sm:px-4'
+              : 'inset-0 items-end sm:items-center p-2.5 sm:p-4'
+          }`}
           role="dialog"
           aria-modal="true"
           aria-label={title}
         >
           <motion.div
-            initial={{ opacity: 0, scale: 0.97, y: 12 }}
+            initial={{ opacity: 0, scale: 0.98, y: isTop ? -10 : 12 }}
             animate={{ opacity: 1, scale: 1, y: 0 }}
-            exit={{ opacity: 0, scale: 0.97, y: 12 }}
+            exit={{ opacity: 0, scale: 0.98, y: isTop ? -10 : 12 }}
             transition={{ duration: 0.16 }}
-            className={`w-full ${maxWidth} max-h-[92dvh] flex flex-col bg-white dark:bg-[#191B20] border border-[#E9EBEF] dark:border-[#30333A] rounded-[22px] sm:rounded-[24px] shadow-2xl overflow-hidden`}
+            style={topModalMaxHeight ? { maxHeight: `${topModalMaxHeight}px` } : undefined}
+            className={`w-full ${maxWidth} ${
+              isTop ? 'max-h-[calc(100dvh-24px)]' : 'max-h-[92dvh]'
+            } flex flex-col bg-white dark:bg-[#191B20] border border-[#E9EBEF] dark:border-[#30333A] rounded-[20px] sm:rounded-[24px] shadow-2xl overflow-hidden`}
           >
-            <div className="flex items-start justify-between gap-3 px-4 sm:px-6 py-4 sm:py-5 border-b border-[#E9EBEF] dark:border-[#30333A]">
+            <div className="flex items-start justify-between gap-3 px-4 sm:px-6 py-3.5 sm:py-5 border-b border-[#E9EBEF] dark:border-[#30333A] shrink-0">
               <div className="min-w-0">
                 <h2 className="text-base sm:text-lg font-semibold tracking-tight truncate">{title}</h2>
                 {subtitle && (
@@ -52,7 +111,13 @@ export function Modal({
                 <X className="w-4 h-4" />
               </button>
             </div>
-            <div className="p-4 sm:p-6 overflow-y-auto">{children}</div>
+            <div
+              className={`p-3.5 sm:p-6 ${
+                isTop ? 'flex flex-col flex-1 min-h-0 overflow-hidden' : 'overflow-y-auto'
+              }`}
+            >
+              {children}
+            </div>
           </motion.div>
         </div>
       )}

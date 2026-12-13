@@ -24,7 +24,6 @@ import {
   Package,
   Plus,
   RefreshCw,
-  Search,
   ShoppingCart,
   Trash2,
   Upload,
@@ -394,7 +393,6 @@ export function ShopCatalogView({
 }) {
   const { isSignedIn, products, categories, currentUser, settings, cart, addToCart, notifyToast } = useApp();
   const catalogSectionRef = useRef<HTMLDivElement | null>(null);
-  const [search, setSearch] = useState('');
   const [categoryId, setCategoryId] = useState<string>(initialCategoryId || 'all');
   const [onlyFeatured, setOnlyFeatured] = useState(false);
   const [sortBy, setSortBy] = useState<'default' | 'priceAsc' | 'priceDesc' | 'inStock'>('default');
@@ -427,18 +425,12 @@ export function ShopCatalogView({
   }, [parsedQuickOrder.matched, productsById, currentUser]);
 
   const visibleProducts = useMemo(() => {
-    const q = search.trim().toLowerCase();
     const list = products.filter((p) => {
       if (p.archived || !p.enabled) return false;
       if (!settings.showOutOfStock && p.availableStock <= 0) return false;
       if (categoryId !== 'all' && p.categoryId !== categoryId) return false;
       if (onlyFeatured && !p.featured) return false;
-      if (!q) return true;
-      return (
-        p.name.toLowerCase().includes(q) ||
-        p.sku.toLowerCase().includes(q) ||
-        p.categoryName.toLowerCase().includes(q)
-      );
+      return true;
     });
     if (sortBy === 'priceAsc') {
       return [...list].sort(
@@ -454,7 +446,7 @@ export function ShopCatalogView({
       return [...list].sort((a, b) => b.availableStock - a.availableStock);
     }
     return list;
-  }, [products, settings.showOutOfStock, categoryId, onlyFeatured, search, sortBy, currentUser]);
+  }, [products, settings.showOutOfStock, categoryId, onlyFeatured, sortBy, currentUser]);
 
   const cartItemCount = cart.reduce((s, i) => s + i.quantity, 0);
 
@@ -495,22 +487,12 @@ export function ShopCatalogView({
 
       {/* Filters */}
       <div ref={catalogSectionRef} className="flex flex-col lg:flex-row gap-3 items-stretch lg:items-center justify-between">
-        <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2 flex-1 max-w-xl">
-          <div className="relative flex-1">
-            <Search className="w-4 h-4 text-[#858B95] absolute left-3.5 top-1/2 -translate-y-1/2" />
-            <input
-              type="text"
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-              placeholder="Search products, SKU, or category..."
-              className="w-full pl-10 pr-4 py-2.5 min-h-[42px] text-sm rounded-xl border border-[#E9EBEF] dark:border-[#30333A] bg-white dark:bg-[#191B20]"
-            />
-          </div>
+        <div className="flex items-center gap-2 shrink-0">
           <select
             aria-label="Sort products"
             value={sortBy}
             onChange={(e) => setSortBy(e.target.value as typeof sortBy)}
-            className="px-3 py-2.5 min-h-[42px] text-xs rounded-xl border border-[#E9EBEF] dark:border-[#30333A] bg-white dark:bg-[#191B20]"
+            className="w-full sm:w-auto px-3 py-2.5 min-h-[42px] text-xs rounded-xl border border-[#E9EBEF] dark:border-[#30333A] bg-white dark:bg-[#191B20]"
           >
             <option value="default">Featured Order</option>
             <option value="priceAsc">Price: Low to High</option>
@@ -564,14 +546,14 @@ export function ShopCatalogView({
 
       {visibleProducts.length === 0 ? (
         <EmptyState
-          title={search.trim() || categoryId !== 'all' || onlyFeatured ? 'No products found' : 'Catalog is currently empty'}
+          title={categoryId !== 'all' || onlyFeatured ? 'No products found' : 'Catalog is currently empty'}
           description={
-            search.trim() || categoryId !== 'all' || onlyFeatured
-              ? 'Try clearing your search or category filters.'
+            categoryId !== 'all' || onlyFeatured
+              ? 'Try clearing your category filters.'
               : 'No wholesale products have been published yet. Administrators can sign in to add inventory.'
           }
           action={
-            !isSignedIn && onRequireSignIn && !search.trim() && categoryId === 'all' && !onlyFeatured ? (
+            !isSignedIn && onRequireSignIn && categoryId === 'all' && !onlyFeatured ? (
               <button
                 type="button"
                 onClick={onRequireSignIn}
@@ -1153,7 +1135,7 @@ export function ShopCartView({
           description={
             isSignedIn
               ? 'Add products from the catalog or load one of your saved reorder templates below.'
-              : 'Add products from the catalog to build your order. Sign in is required before placing an order.'
+              : 'Sign in with your user or shop account to save cart items, reorder templates, and place wholesale orders. Guest data is not saved.'
           }
           action={
             !isSignedIn && onRequireSignIn ? (
@@ -1281,10 +1263,10 @@ export function ShopCartView({
               <div className="p-4 rounded-xl bg-[#F7F8FA] dark:bg-[#22252B] border border-[#E9EBEF] dark:border-[#30333A] space-y-1.5 text-xs">
                 <div className="flex items-center gap-2 font-semibold text-[#17191C] dark:text-[#F5F5F5]">
                   <Lock className="w-4 h-4 text-[var(--accent)] shrink-0" />
-                  <span>Sign in required to place an order</span>
+                  <span>Sign in required to save data &amp; place orders</span>
                 </div>
                 <p className="text-[#858B95] leading-relaxed">
-                  You can browse our wholesale catalog and build your cart freely, but ordering requires a registered shop account. Your cart items will be preserved after you sign in.
+                  You are browsing as a guest. Cart items and activity are not saved until you sign in with a registered user or shop account.
                 </p>
               </div>
               <button
