@@ -1,11 +1,27 @@
 import tailwindcss from '@tailwindcss/vite';
 import react from '@vitejs/plugin-react';
+import dotenv from 'dotenv';
 import fs from 'fs';
 import path from 'path';
 import {defineConfig} from 'vite';
 
+function resolveGoogleMapsApiKey(): string {
+  const localEnvPath = path.resolve(__dirname, '.env.local');
+  if (fs.existsSync(localEnvPath)) {
+    const parsed = dotenv.parse(fs.readFileSync(localEnvPath));
+    if (parsed.VITE_GOOGLE_MAPS_API_KEY?.trim()) {
+      return parsed.VITE_GOOGLE_MAPS_API_KEY.trim();
+    }
+  }
+  return (process.env.VITE_GOOGLE_MAPS_API_KEY || '').trim();
+}
+
 export default defineConfig(() => {
+  const googleMapsApiKey = resolveGoogleMapsApiKey();
   return {
+    define: {
+      'import.meta.env.VITE_GOOGLE_MAPS_API_KEY': JSON.stringify(googleMapsApiKey),
+    },
     plugins: [
       react(),
       tailwindcss(),

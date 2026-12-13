@@ -148,15 +148,7 @@ function MapsQuotaBanner() {
       <div className="flex items-center gap-2">
         <AlertTriangle className="w-4 h-4 text-amber-600 dark:text-amber-400 shrink-0" />
         <span>
-          Google Maps Platform demo quota exceeded. To restore live map tiles, Places autocomplete, and Routes API, connect your own billing-enabled API key.{' '}
-          <a
-            href="https://developers.google.com/maps/ai/ai-studio?utm_campaign=gmp_mcp_codeassist_v1_aistudio#quota_exceeded_errors"
-            target="_blank"
-            rel="noopener noreferrer"
-            className="font-semibold underline"
-          >
-            Learn how to resolve quota errors
-          </a>
+          Unable to load Google Maps services right now. Check that Maps JavaScript API, Places API (New), and Routes API are enabled on your Google Cloud project and that HTTP referrer restrictions allow this domain.
         </span>
       </div>
       <button
