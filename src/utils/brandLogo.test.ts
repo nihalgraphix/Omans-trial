@@ -1,6 +1,12 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { getBrandMonogram, MAX_LOGO_DATA_URL_CHARS, validateBrandLogoUrl } from './brandLogo';
+import {
+  getBrandMonogram,
+  MAX_LOGO_DATA_URL_CHARS,
+  parseBrandCache,
+  serializeBrandCache,
+  validateBrandLogoUrl,
+} from './brandLogo';
 
 test('Brand logo utilities', async (t) => {
   await t.test('generates crisp two-letter monograms from brand names', () => {
@@ -23,5 +29,33 @@ test('Brand logo utilities', async (t) => {
     assert.equal(validateBrandLogoUrl('data:text/plain;base64,aGVsbG8=').valid, false);
     const oversized = 'data:image/png;base64,' + 'A'.repeat(MAX_LOGO_DATA_URL_CHARS + 50);
     assert.equal(validateBrandLogoUrl(oversized).valid, false);
+  });
+
+  await t.test('serializes and safely parses cached brand identity for instant loading screens', () => {
+    const raw = serializeBrandCache({
+      logoUrl: 'data:image/png;base64,iVBORw0KGgo=',
+      brandName: 'OMANS Foods',
+      tagline: 'Wholesale Distribution',
+      accentColor: '#1F6FEB',
+    });
+    const parsed = parseBrandCache(raw);
+    assert.deepEqual(parsed, {
+      logoUrl: 'data:image/png;base64,iVBORw0KGgo=',
+      brandName: 'OMANS Foods',
+      tagline: 'Wholesale Distribution',
+      accentColor: '#1F6FEB',
+    });
+
+    // Strips unsafe logo URLs during parse/serialize
+    const tampered = JSON.stringify({
+      logoUrl: 'javascript:alert(1)',
+      brandName: 'OMANS',
+      tagline: 'Foods',
+    });
+    assert.equal(parseBrandCache(tampered)?.logoUrl, '');
+
+    // Handles malformed JSON safely
+    assert.equal(parseBrandCache('{not-json'), null);
+    assert.equal(parseBrandCache(null), null);
   });
 });

@@ -58,6 +58,11 @@ import {
   roundMoney,
 } from '../../utils/accounting';
 import {
+  getLocalDateKey,
+  parseAndValidateBackupJson,
+  type BackupParseResult,
+} from '../../utils/backup';
+import {
   generateBatchOrdersPdf,
   generateDeliveryRoutePdf,
   generateFinancialReportPdf,
@@ -2999,80 +3004,479 @@ export function ActivityLogsView() {
 }
 
 export function BackupExportView() {
-  const { exportFullBackupJson, orders, products, payments, notifyToast } = useApp();
-  const [restoreSummary, setRestoreSummary] = useState<string | null>(null);
+  const {
+    autoBackupState,
+    setAutoBackupEnabled,
+    downloadFullBackupJson,
+    restoreFullBackupJson,
+    users,
+    categories,
+    products,
+    orders,
+    payments,
+    shopLedgers,
+    stockMovements,
+    offlineSales,
+    expenses,
+    deliveryRoutes,
+    conversations,
+    notifications,
+    auditLogs,
+    notifyToast,
+  } = useApp();
 
-  const handleDownloadJson = () => {
-    const json = exportFullBackupJson();
-    const blob = new Blob([json], { type: 'application/json' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `omans-backup-${new Date().toISOString().slice(0, 10)}.json`;
-    a.click();
-    URL.revokeObjectURL(url);
-    notifyToast('success', 'Full JSON backup downloaded.');
+  const [downloading, setDownloading] = useState(false);
+  const [selectedFileName, setSelectedFileName] = useState<string | null>(null);
+  const [parsedResult, setParsedResult] = useState<BackupParseResult | null>(null);
+  const [restoreMode, setRestoreMode] = useState<'merge' | 'replace'>('merge');
+  const [confirmOpen, setConfirmOpen] = useState(false);
+  const [restoring, setRestoring] = useState(false);
+  const [progress, setProgress] = useState<{ completed: number; total: number; stage: string } | null>(null);
+  const [lastRestoreResult, setLastRestoreResult] = useState<{
+    ok: boolean;
+    restoredCount: number;
+    deletedCount: number;
+    error?: string;
+  } | null>(null);
+
+  const liveCounts = useMemo(
+    () => [
+      { label: 'Products', value: products.length },
+      { label: 'Categories', value: categories.length },
+      { label: 'Orders', value: orders.length },
+      { label: 'Payments', value: payments.length },
+      { label: 'Ledger Entries', value: shopLedgers.length },
+      { label: 'Shops & Users', value: users.length },
+      { label: 'Stock Logs', value: stockMovements.length },
+      { label: 'Offline Sales', value: offlineSales.length },
+      { label: 'Expenses', value: expenses.length },
+      { label: 'Routes', value: deliveryRoutes.length },
+      { label: 'Conversations', value: conversations.length },
+      { label: 'Notifications', value: notifications.length },
+      { label: 'Audit Logs', value: auditLogs.length },
+    ],
+    [
+      products.length,
+      categories.length,
+      orders.length,
+      payments.length,
+      shopLedgers.length,
+      users.length,
+      stockMovements.length,
+      offlineSales.length,
+      expenses.length,
+      deliveryRoutes.length,
+      conversations.length,
+      notifications.length,
+      auditLogs.length,
+    ]
+  );
+
+  const totalLiveRecords = useMemo(
+    () => 1 + liveCounts.reduce((sum, item) => sum + item.value, 0),
+    [liveCounts]
+  );
+
+  const todayKey = getLocalDateKey();
+  const backedUpToday = autoBackupState.lastAutoBackupDate === todayKey;
+
+  const handleDownloadJson = async (kind: 'manual' | 'auto' = 'manual') => {
+    setDownloading(true);
+    try {
+      await downloadFullBackupJson(kind);
+    } finally {
+      setDownloading(false);
+    }
   };
 
   const handleFileInspect = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
+    setSelectedFileName(file.name);
+    setLastRestoreResult(null);
     const reader = new FileReader();
     reader.onload = () => {
-      try {
-        const parsed = JSON.parse(String(reader.result));
-        const orderCount = Array.isArray(parsed.orders) ? parsed.orders.length : 0;
-        const prodCount = Array.isArray(parsed.products) ? parsed.products.length : 0;
-        const payCount = Array.isArray(parsed.payments) ? parsed.payments.length : 0;
-        setRestoreSummary(`Validated backup snapshot: ${prodCount} products, ${orderCount} orders, ${payCount} payments.`);
-        notifyToast('success', 'Backup JSON validated cleanly.');
-      } catch {
-        setRestoreSummary('Invalid JSON backup file.');
-        notifyToast('error', 'Could not parse backup JSON.');
+      const result = parseAndValidateBackupJson(String(reader.result || ''));
+      setParsedResult(result);
+      if (result.valid) {
+        notifyToast(
+          'success',
+          `Backup validated (${result.totalRecords} restorable records found).`
+        );
+      } else {
+        notifyToast('error', result.error);
       }
     };
+    reader.onerror = () => {
+      setParsedResult({ valid: false, error: 'Could not read the selected file.' });
+      notifyToast('error', 'Could not read the selected file.');
+    };
     reader.readAsText(file);
+    e.target.value = '';
   };
+
+  const handleConfirmRestore = async () => {
+    if (!parsedResult || !parsedResult.valid) return;
+    setConfirmOpen(false);
+    setRestoring(true);
+    setLastRestoreResult(null);
+    setProgress({ completed: 0, total: Math.max(1, parsedResult.totalRecords), stage: 'Preparing restore...' });
+    try {
+      const res = await restoreFullBackupJson(parsedResult.backup, {
+        mode: restoreMode,
+        onProgress: (p) => setProgress(p),
+      });
+      setLastRestoreResult(res);
+    } finally {
+      setRestoring(false);
+    }
+  };
+
+  const progressPct =
+    progress && progress.total > 0
+      ? Math.min(100, Math.round((progress.completed / progress.total) * 100))
+      : 0;
 
   return (
     <div className="space-y-6">
-      <SectionHeader title="Backup & Data Export" description="Download complete JSON database snapshots or spreadsheet CSV exports for external accounting." />
-      <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-        <div className="card-shell p-6 space-y-4">
-          <div className="flex items-center gap-3">
-            <div className="w-10 h-10 rounded-2xl bg-[var(--accent-soft)] text-[var(--accent)] flex items-center justify-center">
-              <Database className="w-5 h-5" />
-            </div>
-            <div>
-              <h3 className="font-semibold">Full Platform Snapshot (JSON)</h3>
-              <p className="text-xs text-[#858B95]">Includes settings, catalog, orders, ledgers, routes, fleet, and audit logs.</p>
-            </div>
-          </div>
+      <SectionHeader
+        title="Backup & Disaster Recovery"
+        description="Automatically downloads a daily JSON snapshot in this browser and lets you restore all platform data anytime after data loss or corruption."
+        actions={
           <button
             type="button"
-            onClick={handleDownloadJson}
-            className="inline-flex items-center gap-2 px-4 py-2.5 text-sm font-medium rounded-xl bg-[var(--accent)] text-white"
+            disabled={downloading}
+            onClick={() => void handleDownloadJson('manual')}
+            className="inline-flex items-center gap-2 px-4 py-2.5 text-xs sm:text-sm font-semibold rounded-xl bg-[var(--accent)] text-[var(--accent-foreground)] hover:opacity-95 disabled:opacity-50"
           >
             <Download className="w-4 h-4" />
-            Download Full JSON Backup
+            <span>{downloading ? 'Preparing Backup...' : 'Download Full JSON Backup'}</span>
           </button>
-        </div>
+        }
+      />
 
-        <div className="card-shell p-6 space-y-4">
-          <div className="flex items-center gap-3">
-            <div className="w-10 h-10 rounded-2xl bg-[#F7F8FA] dark:bg-[#22252B] text-[#858B95] flex items-center justify-center">
-              <Upload className="w-5 h-5" />
+      {/* Automatic Daily Browser Backup Card */}
+      <div className="card-shell p-5 sm:p-6 space-y-4">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+          <div className="flex items-start gap-3.5">
+            <div className="w-10 h-10 rounded-2xl bg-[var(--accent-soft)] text-[var(--accent)] flex items-center justify-center shrink-0">
+              <Clock className="w-5 h-5" />
             </div>
             <div>
-              <h3 className="font-semibold">Verify Backup Snapshot</h3>
-              <p className="text-xs text-[#858B95]">Upload a previously exported JSON file to verify record counts and schema integrity.</p>
+              <div className="flex flex-wrap items-center gap-2">
+                <h3 className="text-sm sm:text-base font-semibold">
+                  Automatic Daily JSON Backup
+                </h3>
+                <span
+                  className={`text-xs font-semibold ${
+                    autoBackupState.enabled
+                      ? 'text-emerald-600 dark:text-emerald-400'
+                      : 'text-[#858B95]'
+                  }`}
+                >
+                  · {autoBackupState.enabled ? (backedUpToday ? 'Saved Today' : 'Active Daily') : 'Paused'}
+                </span>
+              </div>
+              <p className="text-xs text-[#858B95] dark:text-[#A1A5AE] mt-1 max-w-2xl">
+                Once every calendar day when you open the Executive Admin dashboard in this browser, a complete JSON backup file automatically downloads to your browser Downloads folder.
+              </p>
             </div>
           </div>
-          <input type="file" accept="application/json" onChange={handleFileInspect} className="text-xs" />
-          {restoreSummary && <p className="text-xs font-medium text-[var(--accent)]">{restoreSummary}</p>}
+
+          <div className="flex items-center gap-3 shrink-0">
+            <button
+              type="button"
+              role="switch"
+              aria-checked={autoBackupState.enabled}
+              aria-label="Toggle automatic daily JSON backup"
+              onClick={() => setAutoBackupEnabled(!autoBackupState.enabled)}
+              className={`inline-flex items-center gap-2.5 px-3.5 py-2 rounded-xl border text-xs font-semibold transition-colors ${
+                autoBackupState.enabled
+                  ? 'border-[var(--accent)] bg-[var(--accent-soft)] text-[var(--accent)]'
+                  : 'border-[#E9EBEF] dark:border-[#30333A] bg-white dark:bg-[#191B20] text-[#858B95]'
+              }`}
+            >
+              <span>{autoBackupState.enabled ? 'Auto-Backup ON' : 'Auto-Backup OFF'}</span>
+              <span
+                className={`w-8 h-4 rounded-full p-0.5 flex items-center transition-colors ${
+                  autoBackupState.enabled
+                    ? 'bg-[var(--accent)] justify-end'
+                    : 'bg-[#D3D7DF] dark:bg-[#3A3E48] justify-start'
+                }`}
+              >
+                <span className="w-3 h-3 rounded-full bg-white block" />
+              </span>
+            </button>
+          </div>
+        </div>
+
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 pt-2 border-t border-[#E9EBEF] dark:border-[#30333A] text-xs">
+          <div>
+            <span className="text-[#858B95]">Last Daily Auto-Download</span>
+            <p className="font-medium mt-0.5 font-mono-num">
+              {autoBackupState.lastAutoBackupAt
+                ? new Date(autoBackupState.lastAutoBackupAt).toLocaleString('en-IN')
+                : 'Scheduled on next session'}
+            </p>
+          </div>
+          <div>
+            <span className="text-[#858B95]">Last Manual Download</span>
+            <p className="font-medium mt-0.5 font-mono-num">
+              {autoBackupState.lastManualBackupAt
+                ? new Date(autoBackupState.lastManualBackupAt).toLocaleString('en-IN')
+                : 'Not downloaded manually yet'}
+            </p>
+          </div>
+          <div>
+            <span className="text-[#858B95]">Latest Backup File</span>
+            <p className="font-medium mt-0.5 font-mono-num truncate">
+              {autoBackupState.lastFilename || `omans-daily-backup-${todayKey}.json`}
+            </p>
+          </div>
         </div>
       </div>
 
+      {/* Main Backup & Restore Grid */}
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
+        {/* Left: Full Snapshot Download */}
+        <div className="card-shell p-6 space-y-5 flex flex-col justify-between">
+          <div className="space-y-4">
+            <div className="flex items-center gap-3">
+              <div className="w-10 h-10 rounded-2xl bg-[var(--accent-soft)] text-[var(--accent)] flex items-center justify-center shrink-0">
+                <Database className="w-5 h-5" />
+              </div>
+              <div>
+                <h3 className="font-semibold">Full Platform Backup (JSON)</h3>
+                <p className="text-xs text-[#858B95]">
+                  Exports all {totalLiveRecords.toLocaleString('en-IN')} live records including website logo, settings, catalog, orders, payments, ledgers, messages, and routes.
+                </p>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5">
+              {liveCounts.map((item) => (
+                <div
+                  key={item.label}
+                  className="px-3 py-2 rounded-xl bg-[#F7F8FA] dark:bg-[#14161B] border border-[#E9EBEF] dark:border-[#2B2E36]"
+                >
+                  <div className="text-[11px] text-[#858B95] truncate">{item.label}</div>
+                  <div className="text-sm font-semibold font-mono-num mt-0.5">
+                    {item.value.toLocaleString('en-IN')}
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2.5 pt-2">
+            <button
+              type="button"
+              disabled={downloading}
+              onClick={() => void handleDownloadJson('manual')}
+              className="inline-flex items-center gap-2 px-4 py-2.5 text-sm font-semibold rounded-xl bg-[var(--accent)] text-[var(--accent-foreground)] hover:opacity-95 disabled:opacity-50"
+            >
+              <Download className="w-4 h-4" />
+              <span>{downloading ? 'Exporting JSON...' : 'Download Full JSON Backup'}</span>
+            </button>
+          </div>
+        </div>
+
+        {/* Right: Upload & Restore from Backup */}
+        <div className="card-shell p-6 space-y-4">
+          <div className="flex items-center gap-3">
+            <div className="w-10 h-10 rounded-2xl bg-[#F7F8FA] dark:bg-[#22252B] text-[#17191C] dark:text-white flex items-center justify-center shrink-0">
+              <Upload className="w-5 h-5" />
+            </div>
+            <div>
+              <h3 className="font-semibold">Restore Data from Backup JSON</h3>
+              <p className="text-xs text-[#858B95]">
+                Re-upload any previously downloaded OMANS JSON backup file to recover lost, deleted, or corrupted database records.
+              </p>
+            </div>
+          </div>
+
+          <label className="block rounded-2xl border-2 border-dashed border-[#D8DCE3] dark:border-[#343842] hover:border-[var(--accent)] bg-[#FAFBFD] dark:bg-[#14161B] p-5 text-center cursor-pointer transition-colors">
+            <Upload className="w-6 h-6 mx-auto text-[#858B95]" />
+            <p className="text-sm font-semibold mt-2">
+              {selectedFileName ? selectedFileName : 'Select Backup JSON File'}
+            </p>
+            <p className="text-xs text-[#858B95] mt-1">
+              Click to choose an <span className="font-mono-num">.json</span> backup file exported from this platform
+            </p>
+            <input
+              type="file"
+              accept=".json,application/json"
+              onChange={handleFileInspect}
+              className="hidden"
+            />
+          </label>
+
+          {/* Parse Error */}
+          {parsedResult && !parsedResult.valid && (
+            <div
+              role="alert"
+              className="p-3.5 rounded-xl bg-red-50 dark:bg-red-950/30 border border-red-200 dark:border-red-900/50 text-xs text-red-700 dark:text-red-300 flex items-start gap-2.5"
+            >
+              <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
+              <span>{parsedResult.error}</span>
+            </div>
+          )}
+
+          {/* Validated Preview + Mode Selection + Restore CTA */}
+          {parsedResult && parsedResult.valid && (
+            <div className="space-y-4 rounded-2xl border border-[#E9EBEF] dark:border-[#30333A] p-4 bg-[#FAFBFD] dark:bg-[#14161B]">
+              <div className="flex items-start justify-between gap-3">
+                <div className="flex items-start gap-2.5">
+                  <CheckCircle2 className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0 mt-0.5" />
+                  <div>
+                    <p className="text-xs font-semibold">
+                      Valid Backup Snapshot ({parsedResult.totalRecords.toLocaleString('en-IN')} records)
+                    </p>
+                    <p className="text-[11px] text-[#858B95] mt-0.5 font-mono-num">
+                      Exported {new Date(parsedResult.backup.exportedAt).toLocaleString('en-IN')} · v{parsedResult.backup.backupVersion}
+                    </p>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setParsedResult(null);
+                    setSelectedFileName(null);
+                    setProgress(null);
+                  }}
+                  className="text-xs text-[#858B95] hover:text-[#17191C] dark:hover:text-white"
+                >
+                  Clear
+                </button>
+              </div>
+
+              <div className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-[#5C6370] dark:text-[#A1A5AE]">
+                <span>{parsedResult.counts.products} products</span>
+                <span>· {parsedResult.counts.categories} categories</span>
+                <span>· {parsedResult.counts.orders} orders</span>
+                <span>· {parsedResult.counts.payments} payments</span>
+                <span>· {parsedResult.counts.users} shops</span>
+                <span>· {parsedResult.counts.shopLedgers} ledgers</span>
+                <span>· {parsedResult.counts.offlineSales} offline sales</span>
+                <span>· {parsedResult.counts.expenses} expenses</span>
+                {parsedResult.counts.messages > 0 && (
+                  <span>· {parsedResult.counts.messages} messages</span>
+                )}
+              </div>
+
+              {parsedResult.warnings.length > 0 && (
+                <div className="text-[11px] text-amber-700 dark:text-amber-300 bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-900/40 rounded-lg px-3 py-2 space-y-0.5">
+                  {parsedResult.warnings.map((w) => (
+                    <div key={w}>{w}</div>
+                  ))}
+                </div>
+              )}
+
+              {/* Restore Mode Selector */}
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                <button
+                  type="button"
+                  onClick={() => setRestoreMode('merge')}
+                  className={`p-3 rounded-xl border text-left transition-colors ${
+                    restoreMode === 'merge'
+                      ? 'border-[var(--accent)] bg-[var(--accent-soft)]'
+                      : 'border-[#E9EBEF] dark:border-[#30333A] bg-white dark:bg-[#191B20]'
+                  }`}
+                >
+                  <div className="text-xs font-semibold">Restore & Merge (Safe)</div>
+                  <div className="text-[11px] text-[#858B95] mt-0.5">
+                    Recovers missing or damaged records while keeping newer records intact.
+                  </div>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setRestoreMode('replace')}
+                  className={`p-3 rounded-xl border text-left transition-colors ${
+                    restoreMode === 'replace'
+                      ? 'border-red-500 bg-red-50/70 dark:bg-red-950/25'
+                      : 'border-[#E9EBEF] dark:border-[#30333A] bg-white dark:bg-[#191B20]'
+                  }`}
+                >
+                  <div className="text-xs font-semibold text-red-600 dark:text-red-400">
+                    Full Disaster Replace
+                  </div>
+                  <div className="text-[11px] text-[#858B95] mt-0.5">
+                    Restores snapshot and removes stray/corrupted records not in this backup.
+                  </div>
+                </button>
+              </div>
+
+              {restoring && progress && (
+                <div className="space-y-1.5">
+                  <div className="flex items-center justify-between text-xs">
+                    <span className="font-medium">{progress.stage}...</span>
+                    <span className="font-mono-num text-[#858B95]">{progressPct}%</span>
+                  </div>
+                  <div className="h-2 rounded-full bg-[#E9EBEF] dark:bg-[#2C2F37] overflow-hidden">
+                    <div
+                      className="h-full bg-[var(--accent)] transition-all duration-200"
+                      style={{ width: `${progressPct}%` }}
+                    />
+                  </div>
+                </div>
+              )}
+
+              <button
+                type="button"
+                disabled={restoring}
+                onClick={() => setConfirmOpen(true)}
+                className={`w-full py-2.5 px-4 rounded-xl text-sm font-semibold inline-flex items-center justify-center gap-2 disabled:opacity-50 transition-opacity ${
+                  restoreMode === 'replace'
+                    ? 'bg-red-600 text-white hover:bg-red-700'
+                    : 'bg-[var(--accent)] text-[var(--accent-foreground)] hover:opacity-95'
+                }`}
+              >
+                <RotateCcw className="w-4 h-4" />
+                <span>
+                  {restoring
+                    ? 'Restoring Database...'
+                    : restoreMode === 'replace'
+                    ? 'Replace & Restore Backup Now'
+                    : 'Restore Backup to Database'}
+                </span>
+              </button>
+            </div>
+          )}
+
+          {/* Post-Restore Result Banner */}
+          {lastRestoreResult && (
+            <div
+              role="status"
+              className={`p-3.5 rounded-xl border text-xs flex items-start gap-2.5 ${
+                lastRestoreResult.ok
+                  ? 'bg-emerald-50 dark:bg-emerald-950/30 border-emerald-200 dark:border-emerald-900/50 text-emerald-800 dark:text-emerald-300'
+                  : 'bg-red-50 dark:bg-red-950/30 border-red-200 dark:border-red-900/50 text-red-700 dark:text-red-300'
+              }`}
+            >
+              {lastRestoreResult.ok ? (
+                <CheckCircle2 className="w-4 h-4 shrink-0 mt-0.5" />
+              ) : (
+                <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
+              )}
+              <div>
+                {lastRestoreResult.ok ? (
+                  <span>
+                    Database restore complete: <strong>{lastRestoreResult.restoredCount}</strong> records written
+                    {lastRestoreResult.deletedCount > 0
+                      ? ` and ${lastRestoreResult.deletedCount} stray records removed`
+                      : ''}
+                    . All live views have updated automatically.
+                  </span>
+                ) : (
+                  <span>Restore error: {lastRestoreResult.error}</span>
+                )}
+              </div>
+            </div>
+          )}
+        </div>
+      </div>
+
+      {/* Quick CSV Exports */}
       <div className="card-shell p-6 space-y-3">
         <h3 className="font-semibold text-sm">Quick Spreadsheet Exports (CSV)</h3>
         <div className="flex flex-wrap gap-2.5">
@@ -3117,6 +3521,61 @@ export function BackupExportView() {
           </button>
         </div>
       </div>
+
+      {/* Restore Confirmation Modal */}
+      <Modal
+        open={confirmOpen}
+        onClose={() => setConfirmOpen(false)}
+        title={
+          restoreMode === 'replace'
+            ? 'Confirm Full Disaster Replace'
+            : 'Confirm Backup Restore'
+        }
+        subtitle={selectedFileName || undefined}
+        maxWidth="max-w-md"
+      >
+        <div className="space-y-4">
+          <p className="text-sm text-[#5C6370] dark:text-[#A1A5AE] leading-relaxed">
+            {restoreMode === 'replace' ? (
+              <>
+                This will restore{' '}
+                <strong className="text-[#17191C] dark:text-white">
+                  {parsedResult && parsedResult.valid ? parsedResult.totalRecords : 0} records
+                </strong>{' '}
+                from this backup and remove stray operational records not in the file. Your Super Admin account remains protected.
+              </>
+            ) : (
+              <>
+                This will write{' '}
+                <strong className="text-[#17191C] dark:text-white">
+                  {parsedResult && parsedResult.valid ? parsedResult.totalRecords : 0} records
+                </strong>{' '}
+                from the uploaded JSON backup back into Cloud Firestore, restoring lost or corrupted items without deleting newer records.
+              </>
+            )}
+          </p>
+          <div className="flex items-center justify-end gap-2.5 pt-2">
+            <button
+              type="button"
+              onClick={() => setConfirmOpen(false)}
+              className="px-4 py-2 rounded-xl text-xs font-semibold border border-[#E9EBEF] dark:border-[#30333A] hover:bg-[#F7F8FA] dark:hover:bg-[#22252B]"
+            >
+              Cancel
+            </button>
+            <button
+              type="button"
+              onClick={() => void handleConfirmRestore()}
+              className={`px-4 py-2 rounded-xl text-xs font-semibold text-white ${
+                restoreMode === 'replace'
+                  ? 'bg-red-600 hover:bg-red-700'
+                  : 'bg-[var(--accent)] text-[var(--accent-foreground)] hover:opacity-95'
+              }`}
+            >
+              {restoreMode === 'replace' ? 'Yes, Replace & Restore' : 'Yes, Restore Backup'}
+            </button>
+          </div>
+        </div>
+      </Modal>
     </div>
   );
 }

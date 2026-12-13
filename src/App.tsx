@@ -182,7 +182,7 @@ function AppShell() {
     conversations,
     cart,
     updateSiteSettings,
-    exportFullBackupJson,
+    downloadFullBackupJson,
     logout,
   } = useApp();
 
@@ -413,14 +413,7 @@ function AppShell() {
             label: 'Download Full JSON Backup',
             keywords: 'backup export json snapshot',
             run: () => {
-              const json = exportFullBackupJson();
-              const blob = new Blob([json], { type: 'application/json' });
-              const url = URL.createObjectURL(blob);
-              const a = document.createElement('a');
-              a.href = url;
-              a.download = `omans-backup-${new Date().toISOString().slice(0, 10)}.json`;
-              a.click();
-              URL.revokeObjectURL(url);
+              void downloadFullBackupJson('manual');
             },
           },
         ]
@@ -454,7 +447,7 @@ function AppShell() {
         run: () => toggleTheme(),
       },
     ];
-  }, [isSuperAdmin, theme, toggleTheme, exportFullBackupJson]);
+  }, [isSuperAdmin, theme, toggleTheme, downloadFullBackupJson]);
 
   // Global search results
   const searchResults = useMemo(() => {
@@ -498,13 +491,20 @@ function AppShell() {
 
   if (!authReady) {
     return (
-      <div className="min-h-screen flex items-center justify-center bg-[#F7F8FA] dark:bg-[#101114]">
-        <div className="card-shell px-8 py-6 text-center space-y-3">
+      <div className="min-h-screen flex items-center justify-center bg-[#F7F8FA] dark:bg-[#101114] p-6">
+        <div className="card-shell px-9 py-8 text-center space-y-4 min-w-[240px]">
           <div className="flex justify-center">
-            <BrandLogo src={settings.logoUrl} brandName={settings.brandName} size="lg" />
+            <BrandLogo src={settings.logoUrl} brandName={settings.brandName} size="xl" />
           </div>
-          <div className="w-6 h-6 rounded-full border-2 border-[var(--accent)] border-t-transparent animate-spin mx-auto" />
-          <p className="text-sm font-medium">Loading {settings.brandName}...</p>
+          <div className="space-y-1">
+            <p className="text-sm font-semibold tracking-tight text-[#17191C] dark:text-[#F5F5F5]">
+              Loading {settings.brandName}...
+            </p>
+            {settings.tagline && (
+              <p className="text-xs text-[#858B95] dark:text-[#A1A5AE]">{settings.tagline}</p>
+            )}
+          </div>
+          <div className="w-5 h-5 rounded-full border-2 border-[var(--accent)] border-t-transparent animate-spin mx-auto" />
         </div>
       </div>
     );

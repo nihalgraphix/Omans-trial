@@ -24,8 +24,10 @@ import {
   deleteDoc,
   doc,
   getDoc,
+  getDocs,
   limit,
   onSnapshot,
+  orderBy,
   query,
   runTransaction,
   setDoc,
@@ -72,6 +74,22 @@ import {
   applyAccentTokensToDocument,
   normalizeHexColor,
 } from '../utils/themeColor';
+import {
+  readCachedBrandIdentity,
+  writeCachedBrandIdentity,
+} from '../utils/brandLogo';
+import {
+  buildBackupFilename,
+  buildBackupPayload,
+  chunkArray,
+  DailyAutoBackupState,
+  FullBackupPayload,
+  getLocalDateKey,
+  readAutoBackupState,
+  shouldTriggerDailyAutoBackup,
+  triggerJsonFileDownload,
+  writeAutoBackupState,
+} from '../utils/backup';
 import {
   applyOrderPayment,
   buildPaymentRecordItems,
@@ -369,6 +387,16 @@ export interface AppContextValue {
   updateSiteSettings: (updates: Partial<SiteSettings>) => Promise<void>;
   subscribeToConversation: (shopId: string) => void;
   exportFullBackupJson: () => string;
+  autoBackupState: DailyAutoBackupState;
+  setAutoBackupEnabled: (enabled: boolean) => void;
+  downloadFullBackupJson: (kind?: 'manual' | 'auto') => Promise<{ filename: string; totalRecords: number } | null>;
+  restoreFullBackupJson: (
+    backup: FullBackupPayload,
+    options?: {
+      mode?: 'merge' | 'replace';
+      onProgress?: (progress: { completed: number; total: number; stage: string }) => void;
+    }
+  ) => Promise<{ ok: boolean; restoredCount: number; deletedCount: number; error?: string }>;
   notifyToast: (type: 'success' | 'error' | 'info', message: string) => void;
 }
 
@@ -383,9 +411,17 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   // Live Cloud Firestore state
   const [settings, setSettings] = useState<SiteSettings>(() => {
     if (typeof window !== 'undefined') {
+      const cachedBrand = readCachedBrandIdentity();
       const cachedAccent = window.localStorage.getItem(ACCENT_CACHE_KEY);
-      if (cachedAccent) {
-        return { ...DEFAULT_SITE_SETTINGS, accentColor: normalizeHexColor(cachedAccent) };
+      const accent = cachedAccent || cachedBrand?.accentColor;
+      if (cachedBrand || accent) {
+        return {
+          ...DEFAULT_SITE_SETTINGS,
+          ...(cachedBrand?.brandName ? { brandName: cachedBrand.brandName } : {}),
+          ...(cachedBrand?.tagline ? { tagline: cachedBrand.tagline } : {}),
+          ...(cachedBrand ? { logoUrl: cachedBrand.logoUrl } : {}),
+          ...(accent ? { accentColor: normalizeHexColor(accent) } : {}),
+        };
       }
     }
     return DEFAULT_SITE_SETTINGS;
@@ -428,6 +464,9 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     return [];
   });
   const [toasts, setToasts] = useState<ToastItem[]>([]);
+  const [autoBackupState, setAutoBackupState] = useState<DailyAutoBackupState>(() =>
+    readAutoBackupState()
+  );
   const [theme, setTheme] = useState<'light' | 'dark'>(() => {
     if (typeof window === 'undefined') return 'light';
     const saved = window.localStorage.getItem('verve_theme');
@@ -491,7 +530,24 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     getDoc(doc(db, 'settings', 'site'))
       .then((snap) => {
         if (snap.exists()) {
-          setSettings(snap.data() as SiteSettings);
+          const raw = snap.data() as SiteSettings;
+          const normalizedBrand =
+            !raw.brandName || raw.brandName.trim().toLowerCase() === 'verve wholesale'
+              ? 'OMANS'
+              : raw.brandName;
+          const nextSettings: SiteSettings = {
+            ...DEFAULT_SITE_SETTINGS,
+            ...raw,
+            brandName: normalizedBrand,
+            heroSlides: filterCustomHeroSlides(raw.heroSlides),
+          };
+          setSettings(nextSettings);
+          writeCachedBrandIdentity({
+            logoUrl: nextSettings.logoUrl,
+            brandName: nextSettings.brandName,
+            tagline: nextSettings.tagline,
+            accentColor: nextSettings.accentColor,
+          });
         }
       })
       .catch(() => {
@@ -625,12 +681,19 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
               raw.footerText && /verve wholesale/i.test(raw.footerText)
                 ? raw.footerText.replace(/verve wholesale(\s+distribution)?/gi, 'OMANS Food Products')
                 : raw.footerText || DEFAULT_SITE_SETTINGS.footerText;
-            setSettings({
+            const nextSettings: SiteSettings = {
               ...DEFAULT_SITE_SETTINGS,
               ...raw,
               brandName: normalizedBrand,
               footerText: normalizedFooter,
               heroSlides: filterCustomHeroSlides(raw.heroSlides),
+            };
+            setSettings(nextSettings);
+            writeCachedBrandIdentity({
+              logoUrl: nextSettings.logoUrl,
+              brandName: nextSettings.brandName,
+              tagline: nextSettings.tagline,
+              accentColor: nextSettings.accentColor,
             });
           }
         },
@@ -2539,6 +2602,12 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       try {
         await setDoc(doc(db, 'settings', 'site'), next);
         setSettings(next);
+        writeCachedBrandIdentity({
+          logoUrl: next.logoUrl,
+          brandName: next.brandName,
+          tagline: next.tagline,
+          accentColor: next.accentColor,
+        });
         await appendAudit('SETTINGS_UPDATED', 'Settings', `Updated website configuration (${next.brandName})`);
         notifyToast('success', 'Website customization saved and applied.');
       } catch (err) {
@@ -2549,9 +2618,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   );
 
   const exportFullBackupJson = useCallback(() => {
-    const payload = {
-      exportedAt: new Date().toISOString(),
-      storageArchitecture: 'per-user-subcollections',
+    const payload = buildBackupPayload({
       settings,
       users,
       categories,
@@ -2559,25 +2626,653 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       orders,
       payments,
       shopLedgers,
+      stockMovements,
       offlineSales,
       expenses,
       deliveryRoutes,
+      conversations,
+      messagesByConversation,
+      notifications,
       auditLogs,
-    };
+    });
     return JSON.stringify(payload, null, 2);
   }, [
     settings,
-    auditLogs,
+    users,
     categories,
-    deliveryRoutes,
-    expenses,
-    offlineSales,
+    products,
     orders,
     payments,
-    products,
     shopLedgers,
-    users,
+    stockMovements,
+    offlineSales,
+    expenses,
+    deliveryRoutes,
+    conversations,
+    messagesByConversation,
+    notifications,
+    auditLogs,
   ]);
+
+  const setAutoBackupEnabled = useCallback(
+    (enabled: boolean) => {
+      setAutoBackupState((prev) => {
+        const next: DailyAutoBackupState = { ...prev, enabled };
+        writeAutoBackupState(next);
+        return next;
+      });
+      notifyToast(
+        'info',
+        enabled
+          ? 'Automatic daily JSON backup enabled for this browser.'
+          : 'Automatic daily JSON backup paused.'
+      );
+    },
+    [notifyToast]
+  );
+
+  const backupInFlightRef = useRef(false);
+
+  const downloadFullBackupJson = useCallback(
+    async (kind: 'manual' | 'auto' = 'manual') => {
+      if (!isSuperAdmin || backupInFlightRef.current) return null;
+      backupInFlightRef.current = true;
+      try {
+        // Hydrate any unloaded conversation message threads so the backup is truly complete
+        const allMessages: Record<string, ChatMessage[]> = { ...messagesByConversation };
+        for (const conv of conversations) {
+          if (!allMessages[conv.id]) {
+            try {
+              const snap = await getDocs(
+                query(
+                  collection(db, 'users', conv.id, 'messages'),
+                  orderBy('createdAt', 'asc'),
+                  limit(300)
+                )
+              );
+              const list = snap.docs.map((d) => d.data() as ChatMessage);
+              if (list.length > 0) {
+                allMessages[conv.id] = list;
+              }
+            } catch {
+              // Skip unreadable thread gracefully without blocking backup
+            }
+          }
+        }
+
+        const now = new Date();
+        const payload = buildBackupPayload({
+          settings,
+          users,
+          categories,
+          products,
+          orders,
+          payments,
+          shopLedgers,
+          stockMovements,
+          offlineSales,
+          expenses,
+          deliveryRoutes,
+          conversations,
+          messagesByConversation: allMessages,
+          notifications,
+          auditLogs,
+          exportedAt: now.toISOString(),
+        });
+
+        const json = JSON.stringify(payload, null, 2);
+        const filename = buildBackupFilename(kind, now);
+        triggerJsonFileDownload(json, filename);
+
+        const todayKey = getLocalDateKey(now);
+        const nowIso = now.toISOString();
+        setAutoBackupState((prev) => {
+          const next: DailyAutoBackupState = {
+            ...prev,
+            ...(kind === 'auto'
+              ? { lastAutoBackupDate: todayKey, lastAutoBackupAt: nowIso }
+              : { lastManualBackupAt: nowIso }),
+            lastFilename: filename,
+          };
+          writeAutoBackupState(next);
+          return next;
+        });
+
+        const totalRecords = Object.values(payload.counts).reduce((sum, n) => sum + n, 0);
+        notifyToast(
+          'success',
+          kind === 'auto'
+            ? `Daily automatic backup downloaded (${filename}).`
+            : `Full JSON backup downloaded (${totalRecords} records).`
+        );
+        return { filename, totalRecords };
+      } catch (err) {
+        notifyToast(
+          'error',
+          err instanceof Error ? err.message : 'Failed to generate backup JSON.'
+        );
+        return null;
+      } finally {
+        backupInFlightRef.current = false;
+      }
+    },
+    [
+      isSuperAdmin,
+      messagesByConversation,
+      conversations,
+      settings,
+      users,
+      categories,
+      products,
+      orders,
+      payments,
+      shopLedgers,
+      stockMovements,
+      offlineSales,
+      expenses,
+      deliveryRoutes,
+      notifications,
+      auditLogs,
+      notifyToast,
+    ]
+  );
+
+  // Automatic Daily JSON Backup Download in Executive Admin's Browser
+  const downloadBackupRef = useRef(downloadFullBackupJson);
+  downloadBackupRef.current = downloadFullBackupJson;
+
+  useEffect(() => {
+    if (!authReady || !isSignedIn || !isSuperAdmin || !autoBackupState.enabled) {
+      return;
+    }
+
+    const checkAndRunDailyBackup = () => {
+      const latest = readAutoBackupState();
+      if (!shouldTriggerDailyAutoBackup(latest)) return;
+      void downloadBackupRef.current('auto');
+    };
+
+    // Wait briefly after Super Admin login so Firestore subscriptions hydrate before downloading
+    const initialTimer = window.setTimeout(checkAndRunDailyBackup, 4000);
+    // Periodic local clock check (zero Firestore reads unless a new calendar day has begun)
+    const intervalId = window.setInterval(checkAndRunDailyBackup, 15 * 60 * 1000);
+    const onVisible = () => {
+      if (document.visibilityState === 'visible') {
+        checkAndRunDailyBackup();
+      }
+    };
+    document.addEventListener('visibilitychange', onVisible);
+
+    return () => {
+      window.clearTimeout(initialTimer);
+      window.clearInterval(intervalId);
+      document.removeEventListener('visibilitychange', onVisible);
+    };
+  }, [authReady, isSignedIn, isSuperAdmin, autoBackupState.enabled]);
+
+  const restoreFullBackupJson = useCallback(
+    async (
+      backup: FullBackupPayload,
+      options?: {
+        mode?: 'merge' | 'replace';
+        onProgress?: (progress: { completed: number; total: number; stage: string }) => void;
+      }
+    ): Promise<{ ok: boolean; restoredCount: number; deletedCount: number; error?: string }> => {
+      if (!isSuperAdmin || !currentUser) {
+        return {
+          ok: false,
+          restoredCount: 0,
+          deletedCount: 0,
+          error: 'Only the Executive Admin can restore database backups.',
+        };
+      }
+
+      const mode = options?.mode ?? 'merge';
+      type BatchOp =
+        | { type: 'set'; ref: ReturnType<typeof doc>; data: Record<string, unknown>; stage: string }
+        | { type: 'delete'; ref: ReturnType<typeof doc>; stage: string };
+
+      const ops: BatchOp[] = [];
+      let deletedCount = 0;
+
+      try {
+        // 1. Site Settings & Brand Identity
+        if (backup.settings) {
+          const restoredSettings: SiteSettings = {
+            ...DEFAULT_SITE_SETTINGS,
+            ...backup.settings,
+            accentColor: normalizeHexColor(
+              backup.settings.accentColor || DEFAULT_SITE_SETTINGS.accentColor
+            ),
+            updatedAt: new Date().toISOString(),
+          };
+          ops.push({
+            type: 'set',
+            ref: doc(db, 'settings', 'site'),
+            data: stripUndefined(restoredSettings as unknown as Record<string, unknown>),
+            stage: 'Website settings & logo',
+          });
+        }
+
+        // 2. Users / Shop Accounts (never overwrite Super Admin's own email/role with non-admin)
+        const allowedUserKeys = new Set([
+          'uid', 'email', 'fullName', 'role', 'businessTitle', 'accountStatus',
+          'profileComplete', 'shopName', 'ownerName', 'phone', 'contactPerson',
+          'shopAddress', 'deliveryAddress', 'deliveryLat', 'deliveryLng',
+          'gstNumber', 'businessReg', 'creditLimit', 'avatarUrl',
+          'notifyOrders', 'notifyPayments', 'notifyChat',
+          'customPrices', 'roleHistory', 'savedLists', 'createdAt', 'updatedAt',
+        ]);
+        for (const u of backup.users) {
+          if (!u.uid) continue;
+          const isSelfAdmin = u.uid === currentUser.uid;
+          const cleanUser: Record<string, unknown> = {};
+          for (const [k, v] of Object.entries(u as unknown as Record<string, unknown>)) {
+            if (allowedUserKeys.has(k) && v !== undefined) {
+              cleanUser[k] = v;
+            }
+          }
+          if (isSelfAdmin) {
+            cleanUser.role = 'super_admin';
+            cleanUser.email = SUPER_ADMIN_EMAIL;
+          } else if (cleanUser.role === 'super_admin' && cleanUser.email !== SUPER_ADMIN_EMAIL) {
+            cleanUser.role = 'shop';
+          }
+          if (typeof cleanUser.createdAt !== 'string') cleanUser.createdAt = new Date().toISOString();
+          if (typeof cleanUser.updatedAt !== 'string') cleanUser.updatedAt = new Date().toISOString();
+          if (typeof cleanUser.profileComplete !== 'boolean') cleanUser.profileComplete = true;
+          if (typeof cleanUser.accountStatus !== 'string') cleanUser.accountStatus = 'active';
+          if (typeof cleanUser.businessTitle !== 'string') cleanUser.businessTitle = 'Shop Owner';
+          if (typeof cleanUser.fullName !== 'string') cleanUser.fullName = 'Shop Account';
+          if (typeof cleanUser.email !== 'string') cleanUser.email = '';
+
+          ops.push({
+            type: 'set',
+            ref: doc(db, 'users', u.uid),
+            data: cleanUser,
+            stage: 'Shop accounts',
+          });
+        }
+
+        // 3. Categories
+        const allowedCategoryKeys = new Set([
+          'id', 'name', 'slug', 'description', 'imageUrl', 'active', 'createdAt', 'updatedAt',
+        ]);
+        for (const cat of backup.categories) {
+          if (!cat.id) continue;
+          const cleanCat: Record<string, unknown> = {};
+          for (const [k, v] of Object.entries(cat as unknown as Record<string, unknown>)) {
+            if (allowedCategoryKeys.has(k) && v !== undefined) {
+              cleanCat[k] = v;
+            }
+          }
+          if (typeof cleanCat.active !== 'boolean') cleanCat.active = true;
+          if (typeof cleanCat.slug !== 'string') {
+            cleanCat.slug = String(cleanCat.name || cat.id).toLowerCase().replace(/[^a-z0-9]+/g, '-');
+          }
+          if (typeof cleanCat.createdAt !== 'string') cleanCat.createdAt = new Date().toISOString();
+          if (typeof cleanCat.updatedAt !== 'string') cleanCat.updatedAt = new Date().toISOString();
+          ops.push({
+            type: 'set',
+            ref: doc(db, 'categories', cat.id),
+            data: cleanCat,
+            stage: 'Categories',
+          });
+        }
+
+        // 4. Products
+        for (const prod of backup.products) {
+          if (!prod.id) continue;
+          ops.push({
+            type: 'set',
+            ref: doc(db, 'products', prod.id),
+            data: stripUndefined(prod as unknown as Record<string, unknown>),
+            stage: 'Products & inventory',
+          });
+        }
+
+        // 5. Orders (restored to BOTH users/{shopId}/orders/{id} AND adminOrders/{id})
+        for (const ord of backup.orders) {
+          if (!ord.id || !ord.shopId || !Array.isArray(ord.items) || ord.items.length === 0) continue;
+          const cleanOrder = stripUndefined(ord as unknown as Record<string, unknown>);
+          ops.push({
+            type: 'set',
+            ref: doc(db, 'users', ord.shopId, 'orders', ord.id),
+            data: cleanOrder,
+            stage: 'Orders',
+          });
+          ops.push({
+            type: 'set',
+            ref: doc(db, 'adminOrders', ord.id),
+            data: cleanOrder,
+            stage: 'Orders',
+          });
+        }
+
+        // 6. Payments
+        const allowedPaymentKeys = new Set([
+          'id', 'receiptNumber', 'shopId', 'shopName', 'orderId', 'orderNumber',
+          'items', 'orderTotal', 'cumulativeCashReceived', 'remainingBalance', 'collectionStatus',
+          'amount', 'method', 'source', 'collectedBy', 'notes', 'idempotencyKey', 'createdAt',
+        ]);
+        for (const pay of backup.payments) {
+          if (!pay.id || !pay.shopId || typeof pay.amount !== 'number' || pay.amount <= 0) continue;
+          const cleanPay: Record<string, unknown> = {};
+          for (const [k, v] of Object.entries(pay as unknown as Record<string, unknown>)) {
+            if (allowedPaymentKeys.has(k) && v !== undefined) {
+              cleanPay[k] = v;
+            }
+          }
+          if (typeof cleanPay.idempotencyKey !== 'string') cleanPay.idempotencyKey = `restore-${pay.id}`;
+          if (typeof cleanPay.source !== 'string') cleanPay.source = 'online';
+          if (typeof cleanPay.method !== 'string') cleanPay.method = 'Cash Collection';
+          ops.push({
+            type: 'set',
+            ref: doc(db, 'users', pay.shopId, 'payments', pay.id),
+            data: cleanPay,
+            stage: 'Payments & collections',
+          });
+        }
+
+        // 7. Shop Ledgers
+        for (const entry of backup.shopLedgers) {
+          if (!entry.id || !entry.shopId) continue;
+          ops.push({
+            type: 'set',
+            ref: doc(db, 'users', entry.shopId, 'ledgers', entry.id),
+            data: stripUndefined(entry as unknown as Record<string, unknown>),
+            stage: 'Shop ledgers',
+          });
+        }
+
+        // 8. Stock Movements
+        for (const mv of backup.stockMovements) {
+          if (!mv.id || !mv.productId) continue;
+          ops.push({
+            type: 'set',
+            ref: doc(db, 'stockMovements', mv.id),
+            data: stripUndefined(mv as unknown as Record<string, unknown>),
+            stage: 'Stock movements',
+          });
+        }
+
+        // 9. Offline Sales
+        for (const sale of backup.offlineSales) {
+          if (!sale.id) continue;
+          const cleanSale = stripUndefined({
+            ...sale,
+            reversed: Boolean(sale.reversed),
+          } as unknown as Record<string, unknown>);
+          ops.push({
+            type: 'set',
+            ref: doc(db, 'offlineSales', sale.id),
+            data: cleanSale,
+            stage: 'Offline sales',
+          });
+        }
+
+        // 10. Expenses
+        for (const exp of backup.expenses) {
+          if (!exp.id || typeof exp.amount !== 'number' || exp.amount <= 0) continue;
+          ops.push({
+            type: 'set',
+            ref: doc(db, 'expenses', exp.id),
+            data: stripUndefined(exp as unknown as Record<string, unknown>),
+            stage: 'Expenses',
+          });
+        }
+
+        // 11. Delivery Routes
+        for (const rt of backup.deliveryRoutes) {
+          if (!rt.id) continue;
+          ops.push({
+            type: 'set',
+            ref: doc(db, 'deliveryRoutes', rt.id),
+            data: stripUndefined(rt as unknown as Record<string, unknown>),
+            stage: 'Delivery routes',
+          });
+        }
+
+        // 12. Conversations
+        const allowedConvKeys = new Set([
+          'id', 'shopId', 'shopName', 'lastMessage', 'unreadByAdmin', 'unreadByShop', 'updatedAt',
+        ]);
+        for (const conv of backup.conversations) {
+          const sid = conv.shopId || conv.id;
+          if (!sid) continue;
+          const cleanConv: Record<string, unknown> = {
+            id: sid,
+            shopId: sid,
+            shopName: conv.shopName || 'Shop',
+            lastMessage: conv.lastMessage || '',
+            unreadByAdmin: typeof conv.unreadByAdmin === 'number' ? conv.unreadByAdmin : 0,
+            unreadByShop: typeof conv.unreadByShop === 'number' ? conv.unreadByShop : 0,
+            updatedAt: conv.updatedAt || new Date().toISOString(),
+          };
+          for (const k of Object.keys(cleanConv)) {
+            if (!allowedConvKeys.has(k)) delete cleanConv[k];
+          }
+          ops.push({
+            type: 'set',
+            ref: doc(db, 'users', sid, 'conversations', sid),
+            data: cleanConv,
+            stage: 'Conversations',
+          });
+        }
+
+        // 13. Chat Messages (only create missing messages to respect strict update rules)
+        const allowedMsgKeys = new Set([
+          'id', 'senderUid', 'senderRole', 'senderName', 'text', 'orderNumber',
+          'attachmentName', 'attachmentType', 'attachmentUrl',
+          'replyToId', 'replyToSender', 'replyToText',
+          'pinned', 'reactions', 'editedAt', 'read', 'createdAt',
+        ]);
+        for (const [shopId, msgList] of Object.entries(backup.messagesByConversation || {})) {
+          if (!shopId || !Array.isArray(msgList)) continue;
+          const existingIds = new Set((messagesByConversation[shopId] || []).map((m) => m.id));
+          for (const msg of msgList) {
+            if (!msg.id || !msg.text || existingIds.has(msg.id)) continue;
+            const cleanMsg: Record<string, unknown> = {};
+            for (const [k, v] of Object.entries(msg as unknown as Record<string, unknown>)) {
+              if (allowedMsgKeys.has(k) && v !== undefined) {
+                cleanMsg[k] = v;
+              }
+            }
+            if (typeof cleanMsg.read !== 'boolean') cleanMsg.read = true;
+            if (typeof cleanMsg.text === 'string' && cleanMsg.text.length > 2000) {
+              cleanMsg.text = cleanMsg.text.slice(0, 2000);
+            }
+            ops.push({
+              type: 'set',
+              ref: doc(db, 'users', shopId, 'messages', msg.id),
+              data: cleanMsg,
+              stage: 'Messages',
+            });
+          }
+        }
+
+        // 14. Admin Notifications (skip already-existing docs to avoid strict update-only-read rule)
+        const existingNotifIds = new Set(notifications.map((n) => n.id));
+        for (const notif of backup.notifications) {
+          if (!notif.id || notif.recipientRole !== 'super_admin' || existingNotifIds.has(notif.id)) {
+            continue;
+          }
+          ops.push({
+            type: 'set',
+            ref: doc(db, 'adminNotifications', notif.id),
+            data: stripUndefined({
+              ...notif,
+              read: Boolean(notif.read),
+            } as unknown as Record<string, unknown>),
+            stage: 'Notifications',
+          });
+        }
+
+        // 15. Audit Logs (append-only: only create logs not already present)
+        const existingLogIds = new Set(auditLogs.map((l) => l.id));
+        for (const log of backup.auditLogs) {
+          if (!log.id || existingLogIds.has(log.id)) continue;
+          ops.push({
+            type: 'set',
+            ref: doc(db, 'auditLogs', log.id),
+            data: stripUndefined(log as unknown as Record<string, unknown>),
+            stage: 'Audit logs',
+          });
+        }
+
+        // Optional Replace Mode: remove stray/corrupted operational records not present in the backup
+        if (mode === 'replace') {
+          const backupCatIds = new Set(backup.categories.map((c) => c.id));
+          categories.forEach((c) => {
+            if (!backupCatIds.has(c.id)) {
+              ops.push({ type: 'delete', ref: doc(db, 'categories', c.id), stage: 'Cleaning stray categories' });
+              deletedCount++;
+            }
+          });
+
+          const backupProdIds = new Set(backup.products.map((p) => p.id));
+          products.forEach((p) => {
+            if (!backupProdIds.has(p.id)) {
+              ops.push({ type: 'delete', ref: doc(db, 'products', p.id), stage: 'Cleaning stray products' });
+              deletedCount++;
+            }
+          });
+
+          const backupOrderIds = new Set(backup.orders.map((o) => o.id));
+          orders.forEach((o) => {
+            if (!backupOrderIds.has(o.id)) {
+              ops.push({ type: 'delete', ref: doc(db, 'adminOrders', o.id), stage: 'Cleaning stray orders' });
+              ops.push({ type: 'delete', ref: doc(db, 'users', o.shopId, 'orders', o.id), stage: 'Cleaning stray orders' });
+              deletedCount++;
+            }
+          });
+
+          const backupPayIds = new Set(backup.payments.map((p) => p.id));
+          payments.forEach((p) => {
+            if (!backupPayIds.has(p.id)) {
+              ops.push({ type: 'delete', ref: doc(db, 'users', p.shopId, 'payments', p.id), stage: 'Cleaning stray payments' });
+              deletedCount++;
+            }
+          });
+
+          const backupLedgerIds = new Set(backup.shopLedgers.map((l) => l.id));
+          shopLedgers.forEach((l) => {
+            if (!backupLedgerIds.has(l.id)) {
+              ops.push({ type: 'delete', ref: doc(db, 'users', l.shopId, 'ledgers', l.id), stage: 'Cleaning stray ledgers' });
+              deletedCount++;
+            }
+          });
+
+          const backupMoveIds = new Set(backup.stockMovements.map((m) => m.id));
+          stockMovements.forEach((m) => {
+            if (!backupMoveIds.has(m.id)) {
+              ops.push({ type: 'delete', ref: doc(db, 'stockMovements', m.id), stage: 'Cleaning stray stock logs' });
+              deletedCount++;
+            }
+          });
+
+          const backupOfflineIds = new Set(backup.offlineSales.map((s) => s.id));
+          offlineSales.forEach((s) => {
+            if (!backupOfflineIds.has(s.id)) {
+              ops.push({ type: 'delete', ref: doc(db, 'offlineSales', s.id), stage: 'Cleaning stray offline sales' });
+              deletedCount++;
+            }
+          });
+
+          const backupExpIds = new Set(backup.expenses.map((e) => e.id));
+          expenses.forEach((e) => {
+            if (!backupExpIds.has(e.id)) {
+              ops.push({ type: 'delete', ref: doc(db, 'expenses', e.id), stage: 'Cleaning stray expenses' });
+              deletedCount++;
+            }
+          });
+
+          const backupRouteIds = new Set(backup.deliveryRoutes.map((r) => r.id));
+          deliveryRoutes.forEach((r) => {
+            if (!backupRouteIds.has(r.id)) {
+              ops.push({ type: 'delete', ref: doc(db, 'deliveryRoutes', r.id), stage: 'Cleaning stray routes' });
+              deletedCount++;
+            }
+          });
+        }
+
+        const totalOps = ops.length;
+        const batches = chunkArray(ops, 300);
+        let completed = 0;
+
+        for (const chunk of batches) {
+          const batch = writeBatch(db);
+          for (const op of chunk) {
+            if (op.type === 'set') {
+              batch.set(op.ref, op.data);
+            } else {
+              batch.delete(op.ref);
+            }
+          }
+          await batch.commit();
+          completed += chunk.length;
+          options?.onProgress?.({
+            completed,
+            total: totalOps,
+            stage: chunk[chunk.length - 1]?.stage || 'Restoring data',
+          });
+        }
+
+        // Immediately sync local brand cache if settings were restored
+        if (backup.settings) {
+          const nextSettings: SiteSettings = {
+            ...DEFAULT_SITE_SETTINGS,
+            ...backup.settings,
+            accentColor: normalizeHexColor(
+              backup.settings.accentColor || DEFAULT_SITE_SETTINGS.accentColor
+            ),
+            updatedAt: new Date().toISOString(),
+          };
+          setSettings(nextSettings);
+          writeCachedBrandIdentity({
+            logoUrl: nextSettings.logoUrl,
+            brandName: nextSettings.brandName,
+            tagline: nextSettings.tagline,
+            accentColor: nextSettings.accentColor,
+          });
+        }
+
+        const restoredCount = ops.filter((o) => o.type === 'set').length;
+        await appendAudit(
+          'BACKUP_RESTORED',
+          'Backup',
+          `Restored ${restoredCount} records from backup (${mode} mode${deletedCount > 0 ? `, cleared ${deletedCount} stray records` : ''})`
+        );
+        notifyToast(
+          'success',
+          `Backup restored cleanly (${restoredCount} records written${deletedCount > 0 ? `, ${deletedCount} removed` : ''}).`
+        );
+        return { ok: true, restoredCount, deletedCount };
+      } catch (err) {
+        const message = err instanceof Error ? err.message : 'Backup restore failed.';
+        notifyToast('error', `Restore failed: ${message}`);
+        return { ok: false, restoredCount: 0, deletedCount: 0, error: message };
+      }
+    },
+    [
+      isSuperAdmin,
+      currentUser,
+      messagesByConversation,
+      notifications,
+      auditLogs,
+      categories,
+      products,
+      orders,
+      payments,
+      shopLedgers,
+      stockMovements,
+      offlineSales,
+      expenses,
+      deliveryRoutes,
+      appendAudit,
+      notifyToast,
+    ]
+  );
 
   // --- Comprehensive Edit & Delete Operations Across All Saved Collections ---
   const adminEditOrder = useCallback(
@@ -3251,6 +3946,10 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     updateSiteSettings,
     subscribeToConversation,
     exportFullBackupJson,
+    autoBackupState,
+    setAutoBackupEnabled,
+    downloadFullBackupJson,
+    restoreFullBackupJson,
     notifyToast,
   };
 

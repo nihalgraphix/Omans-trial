@@ -24,6 +24,110 @@
   </head>
   <body class="bg-[#F7F8FA] text-[#17191C] dark:bg-[#101114] dark:text-[#F5F5F5] antialiased selection:bg-[var(--accent)]/15">
     <div id="root"></div>
+    <script>
+      (function () {
+        try {
+          var isDark = window.localStorage.getItem('verve_theme') === 'dark';
+          if (isDark) document.documentElement.classList.add('dark');
+
+          var rawBrand = window.localStorage.getItem('omans_brand_cache_v1');
+          var brand = rawBrand ? JSON.parse(rawBrand) : null;
+          var brandName = (brand && typeof brand.brandName === 'string' && brand.brandName.trim()) || 'OMANS';
+          var tagline = (brand && typeof brand.tagline === 'string' && brand.tagline.trim()) || 'Food Products';
+          var accent =
+            window.localStorage.getItem('verve_accent_color') ||
+            (brand && typeof brand.accentColor === 'string' && brand.accentColor) ||
+            '#1F6FEB';
+          var logoUrl = (brand && typeof brand.logoUrl === 'string' && brand.logoUrl.trim()) || '';
+
+          var isSafeLogo =
+            logoUrl &&
+            (/^data:image\/(png|jpeg|jpg|webp|gif|svg\+xml);base64,/i.test(logoUrl) ||
+              /^https?:\/\//i.test(logoUrl) ||
+              logoUrl.charAt(0) === '/');
+
+          if (isSafeLogo) {
+            var icon = document.querySelector("link[rel='icon']");
+            if (!icon) {
+              icon = document.createElement('link');
+              icon.rel = 'icon';
+              document.head.appendChild(icon);
+            }
+            icon.href = logoUrl;
+          }
+
+          var root = document.getElementById('root');
+          if (!root) return;
+
+          var wrap = document.createElement('div');
+          wrap.id = 'initial-boot-loader';
+          wrap.style.cssText =
+            'min-height:100vh;display:flex;align-items:center;justify-content:center;padding:24px;font-family:"DM Sans",system-ui,sans-serif;background:' +
+            (isDark ? '#101114' : '#F7F8FA') +
+            ';color:' +
+            (isDark ? '#F5F5F5' : '#17191C') +
+            ';';
+
+          var card = document.createElement('div');
+          card.style.cssText =
+            'min-width:240px;padding:32px 36px;border-radius:20px;text-align:center;background:' +
+            (isDark ? '#191B20' : '#FFFFFF') +
+            ';border:1px solid ' +
+            (isDark ? '#30333A' : '#E9EBEF') +
+            ';box-shadow:0 8px 30px rgba(16,17,20,0.06);';
+
+          var logoWrap = document.createElement('div');
+          logoWrap.style.cssText = 'display:flex;justify-content:center;margin-bottom:16px;';
+
+          if (isSafeLogo) {
+            var badge = document.createElement('span');
+            badge.style.cssText =
+              'width:64px;height:64px;border-radius:16px;display:inline-flex;align-items:center;justify-content:center;overflow:hidden;padding:4px;background:' +
+              (isDark ? '#191B20' : '#FFFFFF') +
+              ';border:1px solid ' +
+              (isDark ? '#30333A' : '#E9EBEF') +
+              ';';
+            var img = document.createElement('img');
+            img.src = logoUrl;
+            img.alt = brandName + ' logo';
+            img.referrerPolicy = 'no-referrer';
+            img.style.cssText = 'width:100%;height:100%;object-fit:contain;';
+            badge.appendChild(img);
+            logoWrap.appendChild(badge);
+          } else {
+            var parts = brandName.split(/\s+/).filter(Boolean);
+            var monogram =
+              parts.length >= 2
+                ? (parts[0][0] + parts[1][0]).toUpperCase()
+                : brandName.slice(0, 2).toUpperCase();
+            var fallback = document.createElement('span');
+            fallback.textContent = monogram || 'OM';
+            fallback.style.cssText =
+              'width:64px;height:64px;border-radius:16px;display:inline-flex;align-items:center;justify-content:center;font-weight:700;font-size:18px;color:#FFFFFF;background:' +
+              accent +
+              ';';
+            logoWrap.appendChild(fallback);
+          }
+
+          var title = document.createElement('p');
+          title.textContent = 'Loading ' + brandName + '...';
+          title.style.cssText = 'margin:0;font-size:14px;font-weight:600;letter-spacing:-0.01em;';
+
+          var sub = document.createElement('p');
+          sub.textContent = tagline;
+          sub.style.cssText =
+            'margin:4px 0 0;font-size:12px;color:' + (isDark ? '#A1A5AE' : '#858B95') + ';';
+
+          card.appendChild(logoWrap);
+          card.appendChild(title);
+          if (tagline) card.appendChild(sub);
+          wrap.appendChild(card);
+          root.appendChild(wrap);
+        } catch (_e) {
+          // Safe fallback if localStorage is unavailable
+        }
+      })();
+    </script>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>

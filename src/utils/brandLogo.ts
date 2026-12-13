@@ -1,9 +1,17 @@
 export const MAX_LOGO_DATA_URL_CHARS = 140_000;
+export const BRAND_CACHE_KEY = 'omans_brand_cache_v1';
 
 export interface LogoValidationResult {
   valid: boolean;
   normalized: string;
   error?: string;
+}
+
+export interface CachedBrandIdentity {
+  logoUrl: string;
+  brandName: string;
+  tagline: string;
+  accentColor?: string;
 }
 
 export function getBrandMonogram(brandName?: string): string {
@@ -14,6 +22,63 @@ export function getBrandMonogram(brandName?: string): string {
     return `${parts[0][0]}${parts[1][0]}`.toUpperCase();
   }
   return clean.slice(0, 2).toUpperCase();
+}
+
+export function serializeBrandCache(input: {
+  logoUrl?: string;
+  brandName?: string;
+  tagline?: string;
+  accentColor?: string;
+}): string {
+  const logoCheck = validateBrandLogoUrl(input.logoUrl);
+  const payload: CachedBrandIdentity = {
+    logoUrl: logoCheck.valid ? logoCheck.normalized : '',
+    brandName: (input.brandName || '').trim().slice(0, 80),
+    tagline: (input.tagline || '').trim().slice(0, 140),
+    ...(input.accentColor ? { accentColor: input.accentColor.trim().slice(0, 16) } : {}),
+  };
+  return JSON.stringify(payload);
+}
+
+export function parseBrandCache(raw: string | null | undefined): CachedBrandIdentity | null {
+  if (!raw) return null;
+  try {
+    const parsed = JSON.parse(raw) as Partial<CachedBrandIdentity> | null;
+    if (!parsed || typeof parsed !== 'object') return null;
+    const logoCheck = validateBrandLogoUrl(typeof parsed.logoUrl === 'string' ? parsed.logoUrl : '');
+    return {
+      logoUrl: logoCheck.valid ? logoCheck.normalized : '',
+      brandName: typeof parsed.brandName === 'string' ? parsed.brandName.trim().slice(0, 80) : '',
+      tagline: typeof parsed.tagline === 'string' ? parsed.tagline.trim().slice(0, 140) : '',
+      accentColor:
+        typeof parsed.accentColor === 'string' ? parsed.accentColor.trim().slice(0, 16) : undefined,
+    };
+  } catch {
+    return null;
+  }
+}
+
+export function readCachedBrandIdentity(): CachedBrandIdentity | null {
+  if (typeof window === 'undefined') return null;
+  try {
+    return parseBrandCache(window.localStorage.getItem(BRAND_CACHE_KEY));
+  } catch {
+    return null;
+  }
+}
+
+export function writeCachedBrandIdentity(input: {
+  logoUrl?: string;
+  brandName?: string;
+  tagline?: string;
+  accentColor?: string;
+}): void {
+  if (typeof window === 'undefined') return;
+  try {
+    window.localStorage.setItem(BRAND_CACHE_KEY, serializeBrandCache(input));
+  } catch {
+    // Ignore storage quota or private-mode errors
+  }
 }
 
 export function validateBrandLogoUrl(raw: string | undefined | null): LogoValidationResult {

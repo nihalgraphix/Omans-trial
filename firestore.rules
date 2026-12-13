@@ -40,11 +40,11 @@ service cloud.firestore {
         && request.resource.data.fullName is string
         && request.resource.data.profileComplete is bool
         && (
-          (isSuperAdmin() && request.resource.data.role == 'super_admin' && request.resource.data.email == 'nihal.graphix@gmail.com') ||
+          (isSuperAdmin() && (request.resource.data.role != 'super_admin' || request.resource.data.email == 'nihal.graphix@gmail.com')) ||
           (isOwner() && request.resource.data.role == 'shop' && request.resource.data.accountStatus == 'active' && request.resource.data.get('creditLimit', 0) == 0)
         );
       allow update: if request.resource.data.uid == resource.data.uid
-        && request.resource.data.createdAt == resource.data.createdAt
+        && (isSuperAdmin() || request.resource.data.createdAt == resource.data.createdAt)
         && request.resource.data.keys().hasOnly([
           'uid', 'email', 'fullName', 'role', 'businessTitle', 'accountStatus',
           'profileComplete', 'shopName', 'ownerName', 'phone', 'contactPerson',
@@ -108,8 +108,7 @@ service cloud.firestore {
           );
         allow update: if request.resource.data.shopId == userId
           && request.resource.data.shopId == resource.data.shopId
-          && request.resource.data.orderNumber == resource.data.orderNumber
-          && request.resource.data.createdAt == resource.data.createdAt
+          && (isSuperAdmin() || (request.resource.data.orderNumber == resource.data.orderNumber && request.resource.data.createdAt == resource.data.createdAt))
           && (
             isSuperAdmin() ||
             (
@@ -155,7 +154,6 @@ service cloud.firestore {
         allow update: if isSuperAdmin()
           && request.resource.data.id == resource.data.id
           && request.resource.data.shopId == resource.data.shopId
-          && request.resource.data.createdAt == resource.data.createdAt
           && request.resource.data.amount is number && request.resource.data.amount > 0
           && request.resource.data.get('collectionStatus', 'Completed') in ['Not Completed', 'Pending Payment', 'Completed']
           && request.resource.data.method in ['Cash on Delivery', 'Cash Collection', 'Cash Settlement'];
@@ -174,7 +172,6 @@ service cloud.firestore {
         allow update: if isSuperAdmin()
           && request.resource.data.id == resource.data.id
           && request.resource.data.shopId == resource.data.shopId
-          && request.resource.data.createdAt == resource.data.createdAt
           && request.resource.data.debit is number && request.resource.data.debit >= 0
           && request.resource.data.credit is number && request.resource.data.credit >= 0;
         allow delete: if isSuperAdmin();
@@ -217,12 +214,11 @@ service cloud.firestore {
             'pinned', 'reactions', 'editedAt', 'read', 'createdAt'
           ])
           && request.resource.data.id == messageId
-          && request.resource.data.senderUid == request.auth.uid
           && request.resource.data.text is string && request.resource.data.text.size() >= 1 && request.resource.data.text.size() <= 2000
           && request.resource.data.read is bool
           && (
-            (isSuperAdmin() && request.resource.data.senderRole == 'super_admin') ||
-            (isOwner() && request.resource.data.senderRole == 'shop')
+            (isSuperAdmin() && request.resource.data.senderRole in ['super_admin', 'shop']) ||
+            (isOwner() && request.resource.data.senderUid == request.auth.uid && request.resource.data.senderRole == 'shop')
           );
         allow update: if (
           (isOwner() || isSuperAdmin())
@@ -281,8 +277,7 @@ service cloud.firestore {
         );
       allow update: if request.resource.data.id == orderId
         && request.resource.data.shopId == resource.data.shopId
-        && request.resource.data.orderNumber == resource.data.orderNumber
-        && request.resource.data.createdAt == resource.data.createdAt
+        && (isSuperAdmin() || (request.resource.data.orderNumber == resource.data.orderNumber && request.resource.data.createdAt == resource.data.createdAt))
         && (
           isSuperAdmin() ||
           (
@@ -343,7 +338,7 @@ service cloud.firestore {
           'enabled', 'featured', 'archived', 'createdAt', 'updatedAt'
         ]);
       allow update: if request.resource.data.id == resource.data.id
-        && request.resource.data.createdAt == resource.data.createdAt
+        && (isSuperAdmin() || request.resource.data.createdAt == resource.data.createdAt)
         && (
           isSuperAdmin() ||
           (
@@ -368,8 +363,7 @@ service cloud.firestore {
         );
       allow update: if isSuperAdmin()
         && request.resource.data.id == resource.data.id
-        && request.resource.data.productId == resource.data.productId
-        && request.resource.data.createdAt == resource.data.createdAt;
+        && request.resource.data.productId == resource.data.productId;
       allow delete: if isSuperAdmin();
     }
 
@@ -401,7 +395,7 @@ service cloud.firestore {
     match /auditLogs/{logId} {
       allow read: if isSuperAdmin();
       allow create: if request.auth != null
-        && request.resource.data.actorUid == request.auth.uid
+        && (isSuperAdmin() || request.resource.data.actorUid == request.auth.uid)
         && request.resource.data.keys().hasAll(['id', 'actorUid', 'actorName', 'action', 'entityType', 'details', 'createdAt']);
       allow update, delete: if false;
     }
