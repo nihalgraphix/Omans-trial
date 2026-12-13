@@ -46,6 +46,7 @@ import {
   StatusText,
   UserAvatar,
 } from '../../components/ui/Primitives';
+import { OrderProductsPopup } from '../../components/admin/OrderProductsPopup';
 
 const UNIT_TYPES: UnitType[] = [
   'Piece',
@@ -73,6 +74,7 @@ export function AdminOrdersView() {
   const {
     settings,
     orders,
+    products,
     users,
     adminUpdateOrderStatus,
     recordCashPayment,
@@ -83,10 +85,10 @@ export function AdminOrdersView() {
   const [search, setSearch] = useState('');
   const [viewMode, setViewMode] = useState<'table' | 'pipeline'>('table');
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
-  const [expandedOrderIds, setExpandedOrderIds] = useState<Set<string>>(new Set());
   const [bulkBusy, setBulkBusy] = useState(false);
 
   const [selectedOrder, setSelectedOrder] = useState<Order | null>(null);
+  const [productsPopupOrder, setProductsPopupOrder] = useState<Order | null>(null);
   const [actionNote, setActionNote] = useState('');
   const [driverName, setDriverName] = useState('');
   const [recipientName, setRecipientName] = useState('');
@@ -97,15 +99,6 @@ export function AdminOrdersView() {
   const [payNotes, setPayNotes] = useState('');
 
   const sym = settings.currencySymbol;
-
-  const toggleExpandOrder = (orderId: string) => {
-    setExpandedOrderIds((prev) => {
-      const next = new Set(prev);
-      if (next.has(orderId)) next.delete(orderId);
-      else next.add(orderId);
-      return next;
-    });
-  };
 
   const filteredOrders = useMemo(() => {
     return orders.filter((o) => {
@@ -128,6 +121,9 @@ export function AdminOrdersView() {
   }, [orders, statusFilter, search]);
 
   const liveSelected = selectedOrder ? orders.find((o) => o.id === selectedOrder.id) ?? selectedOrder : null;
+  const liveProductsPopupOrder = productsPopupOrder
+    ? orders.find((o) => o.id === productsPopupOrder.id) ?? productsPopupOrder
+    : null;
 
   const selectedOrdersList = useMemo(
     () => filteredOrders.filter((o) => selectedIds.has(o.id)),
@@ -449,7 +445,12 @@ export function AdminOrdersView() {
                             <Eye className="w-3.5 h-3.5" />
                           </button>
                         </div>
-                        <div className="pt-1.5 border-t border-[#E9EBEF]/70 dark:border-[#30333A]/70 space-y-1">
+                        <button
+                          type="button"
+                          onClick={() => setProductsPopupOrder(ord)}
+                          aria-label={`View ordered products and quantities for ${ord.orderNumber}`}
+                          className="w-full text-left pt-1.5 pb-1 px-1.5 -mx-1.5 rounded-lg border-t border-[#E9EBEF]/70 dark:border-[#30333A]/70 space-y-1 hover:bg-white/80 dark:hover:bg-[#191B20]/80 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)] transition-colors group cursor-pointer"
+                        >
                           {summary.visibleItems.map((it) => (
                             <div
                               key={it.productId}
@@ -463,16 +464,12 @@ export function AdminOrdersView() {
                               </span>
                             </div>
                           ))}
-                          {summary.hiddenCount > 0 && (
-                            <button
-                              type="button"
-                              onClick={() => setSelectedOrder(ord)}
-                              className="text-[10px] font-semibold text-[var(--accent)] hover:underline"
-                            >
-                              +{summary.hiddenCount} more product{summary.hiddenCount === 1 ? '' : 's'}
-                            </button>
-                          )}
-                        </div>
+                          <div className="text-[10px] font-semibold text-[var(--accent)] group-hover:underline">
+                            {summary.hiddenCount > 0
+                              ? `+${summary.hiddenCount} more product${summary.hiddenCount === 1 ? '' : 's'} · View all`
+                              : 'View products & qty'}
+                          </div>
+                        </button>
                         <div className="flex items-center justify-between text-[11px] font-mono-num pt-1 border-t border-[#E9EBEF]/70 dark:border-[#30333A]/70">
                           <span className="font-semibold">{formatCurrency(ord.grandTotal, sym)}</span>
                           <span className="text-[#858B95]">
@@ -535,9 +532,7 @@ export function AdminOrdersView() {
                   {filteredOrders.map((o) => {
                     const shop = users.find((u) => u.uid === o.shopId);
                     const checked = selectedIds.has(o.id);
-                    const expanded = expandedOrderIds.has(o.id);
                     const summary = summarizeOrderItems(o.items, 3);
-                    const shownItems = expanded ? o.items : summary.visibleItems;
                     return (
                       <tr
                         key={o.id}
@@ -579,9 +574,14 @@ export function AdminOrdersView() {
                             </div>
                           </div>
                         </td>
-                        <td className="py-3.5 px-4 min-w-[230px] max-w-[300px]">
-                          <div className="space-y-1">
-                            {shownItems.map((item) => (
+                        <td className="py-2.5 px-3 min-w-[230px] max-w-[300px]">
+                          <button
+                            type="button"
+                            onClick={() => setProductsPopupOrder(o)}
+                            aria-label={`View ordered products and quantities for ${o.orderNumber}`}
+                            className="w-full text-left rounded-xl p-2 transition-colors hover:bg-[#F1F3F7] dark:hover:bg-[#262A32] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)] group cursor-pointer space-y-1"
+                          >
+                            {summary.visibleItems.map((item) => (
                               <div
                                 key={`${o.id}-${item.productId}`}
                                 className="flex items-baseline justify-between gap-3 text-xs"
@@ -598,17 +598,11 @@ export function AdminOrdersView() {
                               <span>
                                 {summary.itemCount} product{summary.itemCount === 1 ? '' : 's'} · {summary.totalQuantity} total qty
                               </span>
-                              {summary.hiddenCount > 0 && (
-                                <button
-                                  type="button"
-                                  onClick={() => toggleExpandOrder(o.id)}
-                                  className="font-sans font-semibold text-[var(--accent)] hover:underline whitespace-nowrap"
-                                >
-                                  {expanded ? 'Show less' : `+${summary.hiddenCount} more`}
-                                </button>
-                              )}
+                              <span className="font-sans font-semibold text-[var(--accent)] group-hover:underline whitespace-nowrap">
+                                {summary.hiddenCount > 0 ? `+${summary.hiddenCount} more` : 'View all'}
+                              </span>
                             </div>
-                          </div>
+                          </button>
                         </td>
                         <td className="py-3.5 px-4">
                           <StatusText status={o.status} />
@@ -975,6 +969,16 @@ export function AdminOrdersView() {
           </form>
         )}
       </Modal>
+
+      {/* Ordered Products & Quantities Popup */}
+      <OrderProductsPopup
+        order={liveProductsPopupOrder}
+        shop={liveProductsPopupOrder ? users.find((u) => u.uid === liveProductsPopupOrder.shopId) : undefined}
+        products={products}
+        currencySymbol={sym}
+        onClose={() => setProductsPopupOrder(null)}
+        onManageOrder={(ord) => setSelectedOrder(ord)}
+      />
     </div>
   );
 }

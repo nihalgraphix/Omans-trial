@@ -32,7 +32,7 @@ import {
   XCircle,
 } from 'lucide-react';
 import { useApp } from '../../contexts/AppContext';
-import type { DateRangePreset, ExpenseCategory } from '../../types';
+import type { DateRangePreset, ExpenseCategory, Order } from '../../types';
 import {
   computeCombinedMetrics,
   computeOfflineMetrics,
@@ -53,6 +53,7 @@ import {
   StatusText,
   UserAvatar,
 } from '../../components/ui/Primitives';
+import { OrderProductsPopup } from '../../components/admin/OrderProductsPopup';
 
 const CHART_COLORS = ['#2563EB', '#16A34A', '#D97706', '#64748B', '#DC2626', '#7C3AED'];
 
@@ -84,6 +85,10 @@ export function AdminOverview({ onNavigate }: { onNavigate: (tab: string) => voi
   const [customStart, setCustomStart] = useState('');
   const [customEnd, setCustomEnd] = useState('');
   const [processingOrderId, setProcessingOrderId] = useState<string | null>(null);
+  const [productsPopupOrder, setProductsPopupOrder] = useState<Order | null>(null);
+  const liveProductsPopupOrder = productsPopupOrder
+    ? orders.find((o) => o.id === productsPopupOrder.id) ?? productsPopupOrder
+    : null;
 
   const bounds = useMemo(
     () => getDateRangeBounds(preset, customStart, customEnd),
@@ -637,8 +642,13 @@ export function AdminOverview({ onNavigate }: { onNavigate: (tab: string) => voi
                         <span className="truncate max-w-[130px]">{o.shopName}</span>
                       </div>
                     </td>
-                    <td className="py-3 pr-2 text-xs min-w-[160px]">
-                      <div className="space-y-0.5">
+                    <td className="py-2 pr-2 text-xs min-w-[175px]">
+                      <button
+                        type="button"
+                        onClick={() => setProductsPopupOrder(o)}
+                        aria-label={`View ordered products and quantities for ${o.orderNumber}`}
+                        className="w-full text-left rounded-xl p-1.5 -m-1.5 transition-colors hover:bg-[#F1F3F7] dark:hover:bg-[#262A32] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)] group cursor-pointer space-y-0.5"
+                      >
                         {summary.visibleItems.map((it) => (
                           <div key={it.productId} className="flex items-baseline justify-between gap-2">
                             <span className="truncate max-w-[130px] font-medium">{it.productName}</span>
@@ -647,12 +657,13 @@ export function AdminOverview({ onNavigate }: { onNavigate: (tab: string) => voi
                             </span>
                           </div>
                         ))}
-                        {summary.hiddenCount > 0 && (
-                          <div className="text-[11px] text-[#858B95]">
-                            +{summary.hiddenCount} more · {summary.totalQuantity} total qty
-                          </div>
-                        )}
-                      </div>
+                        <div className="flex items-center justify-between gap-2 text-[11px] text-[#858B95]">
+                          <span className="font-mono-num">{summary.totalQuantity} total qty</span>
+                          <span className="font-semibold text-[var(--accent)] group-hover:underline whitespace-nowrap">
+                            {summary.hiddenCount > 0 ? `+${summary.hiddenCount} more` : 'View all'}
+                          </span>
+                        </div>
+                      </button>
                     </td>
                     <td className="py-3 pr-2">
                       <StatusText status={o.status} />
@@ -705,15 +716,27 @@ export function AdminOverview({ onNavigate }: { onNavigate: (tab: string) => voi
           </div>
         </div>
       </div>
+      <OrderProductsPopup
+        order={liveProductsPopupOrder}
+        shop={liveProductsPopupOrder ? usersByUid[liveProductsPopupOrder.shopId] : undefined}
+        products={products}
+        currencySymbol={sym}
+        onClose={() => setProductsPopupOrder(null)}
+        onManageOrder={() => onNavigate('orders')}
+      />
     </div>
   );
 }
 
 export function OnlineBusinessView({ onNavigate }: { onNavigate: (tab: string) => void }) {
-  const { settings, orders, expenses } = useApp();
+  const { settings, orders, expenses, products, users } = useApp();
   const [preset, setPreset] = useState<DateRangePreset>('all');
   const [customStart, setCustomStart] = useState('');
   const [customEnd, setCustomEnd] = useState('');
+  const [productsPopupOrder, setProductsPopupOrder] = useState<Order | null>(null);
+  const liveProductsPopupOrder = productsPopupOrder
+    ? orders.find((o) => o.id === productsPopupOrder.id) ?? productsPopupOrder
+    : null;
 
   const bounds = useMemo(() => getDateRangeBounds(preset, customStart, customEnd), [preset, customStart, customEnd]);
   const metrics = useMemo(() => computeOnlineMetrics(orders, expenses, bounds), [orders, expenses, bounds]);
@@ -799,8 +822,13 @@ export function OnlineBusinessView({ onNavigate }: { onNavigate: (tab: string) =
                 <tr key={o.id} className="align-top">
                   <td className="py-3 font-mono-num text-xs font-semibold pr-2">{o.orderNumber}</td>
                   <td className="py-3 pr-2">{o.shopName}</td>
-                  <td className="py-3 pr-3 text-xs min-w-[190px]">
-                    <div className="space-y-0.5">
+                  <td className="py-2 pr-3 text-xs min-w-[200px]">
+                    <button
+                      type="button"
+                      onClick={() => setProductsPopupOrder(o)}
+                      aria-label={`View ordered products and quantities for ${o.orderNumber}`}
+                      className="w-full text-left rounded-xl p-1.5 -m-1.5 transition-colors hover:bg-[#F1F3F7] dark:hover:bg-[#262A32] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)] group cursor-pointer space-y-0.5"
+                    >
                       {summary.visibleItems.map((it) => (
                         <div key={it.productId} className="flex items-baseline justify-between gap-2">
                           <span className="truncate max-w-[150px] font-medium">{it.productName}</span>
@@ -809,12 +837,13 @@ export function OnlineBusinessView({ onNavigate }: { onNavigate: (tab: string) =
                           </span>
                         </div>
                       ))}
-                      {summary.hiddenCount > 0 && (
-                        <div className="text-[11px] text-[#858B95] font-mono-num">
-                          +{summary.hiddenCount} more · {summary.totalQuantity} total qty
-                        </div>
-                      )}
-                    </div>
+                      <div className="flex items-center justify-between gap-2 text-[11px] text-[#858B95]">
+                        <span className="font-mono-num">{summary.totalQuantity} total qty</span>
+                        <span className="font-semibold text-[var(--accent)] group-hover:underline whitespace-nowrap">
+                          {summary.hiddenCount > 0 ? `+${summary.hiddenCount} more` : 'View all'}
+                        </span>
+                      </div>
+                    </button>
                   </td>
                   <td className="py-3 pr-2">
                     <StatusText status={o.status} />
@@ -834,6 +863,15 @@ export function OnlineBusinessView({ onNavigate }: { onNavigate: (tab: string) =
           </table>
         </div>
       </div>
+
+      <OrderProductsPopup
+        order={liveProductsPopupOrder}
+        shop={liveProductsPopupOrder ? users.find((u) => u.uid === liveProductsPopupOrder.shopId) : undefined}
+        products={products}
+        currencySymbol={sym}
+        onClose={() => setProductsPopupOrder(null)}
+        onManageOrder={() => onNavigate('orders')}
+      />
     </div>
   );
 }
