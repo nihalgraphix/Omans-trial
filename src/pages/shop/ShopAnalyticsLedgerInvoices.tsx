@@ -13,8 +13,9 @@ import {
 } from 'recharts';
 import { Download, Eye } from 'lucide-react';
 import { useApp } from '../../contexts/AppContext';
-import { buildChronologicalLedger, formatCurrency } from '../../utils/accounting';
-import { generateOrderInvoicePdf, generateShopLedgerPdf } from '../../utils/pdf';
+import { formatCurrency } from '../../utils/accounting';
+import { generateOrderInvoicePdf } from '../../utils/pdf';
+import { ShopMyLedgerWorkspace } from '../../components/ledger/LedgerStatementWorkspace';
 import { UserProfileHub } from '../../components/profile/UserProfileHub';
 import { EmptyState, Modal, SectionHeader, StatCard, StatusText } from '../../components/ui/Primitives';
 
@@ -116,92 +117,7 @@ export function ShopAnalyticsView() {
 }
 
 export function ShopLedgerView() {
-  const { currentUser, shopLedgers, settings } = useApp();
-  const ledger = useMemo(
-    () => (currentUser ? buildChronologicalLedger(shopLedgers, currentUser.uid) : { rows: [], totalDebit: 0, totalCredit: 0, closingBalance: 0 }),
-    [shopLedgers, currentUser]
-  );
-
-  return (
-    <div className="space-y-6">
-      <SectionHeader
-        title="My Account Ledger"
-        description="Real-time statement of all approved wholesale orders, cash payments, and credits."
-        actions={
-          <button
-            type="button"
-            onClick={() =>
-              currentUser &&
-              generateShopLedgerPdf(
-                currentUser.shopName || currentUser.fullName,
-                ledger.rows,
-                ledger.closingBalance,
-                settings
-              )
-            }
-            className="inline-flex items-center gap-2 px-4 py-2.5 text-sm font-medium rounded-xl bg-[var(--accent)] text-white"
-          >
-            <Download className="w-4 h-4" />
-            Download Statement PDF
-          </button>
-        }
-      />
-
-      <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-        <StatCard label="Total Billed (Debits)" value={formatCurrency(ledger.totalDebit, settings.currencySymbol)} />
-        <StatCard label="Total Paid (Credits)" value={formatCurrency(ledger.totalCredit, settings.currencySymbol)} tone="positive" />
-        <StatCard
-          label="Closing Balance Due"
-          value={formatCurrency(ledger.closingBalance, settings.currencySymbol)}
-          tone={ledger.closingBalance > 0 ? 'warning' : 'positive'}
-        />
-      </div>
-
-      <div className="card-shell p-5 overflow-x-auto">
-        {ledger.rows.length === 0 ? (
-          <EmptyState title="No ledger transactions yet" description="Approved orders and cash receipts will appear chronologically here." />
-        ) : (
-          <table className="w-full text-sm">
-            <thead>
-              <tr className="border-b border-[#E9EBEF] dark:border-[#30333A] text-left text-xs text-[#858B95]">
-                <th className="pb-3 font-medium">Date</th>
-                <th className="pb-3 font-medium">Entry</th>
-                <th className="pb-3 font-medium text-right">Opening</th>
-                <th className="pb-3 font-medium text-right">Debit</th>
-                <th className="pb-3 font-medium text-right">Credit</th>
-                <th className="pb-3 font-medium text-right">Closing</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-[#E9EBEF] dark:divide-[#30333A]">
-              {ledger.rows.map((r) => (
-                <tr key={r.id}>
-                  <td className="py-3 pr-4 text-xs text-[#858B95] whitespace-nowrap">
-                    {new Date(r.createdAt).toLocaleDateString('en-IN')}
-                  </td>
-                  <td className="py-3 pr-4">
-                    <div className="font-medium text-xs">{r.description}</div>
-                    <div className="text-[11px] text-[#858B95] capitalize">{r.entryType.replace(/_/g, ' ')}</div>
-                  </td>
-                  <td className="py-3 pr-4 text-right font-mono-num text-xs text-[#858B95]">
-                    {formatCurrency(r.openingBalance, settings.currencySymbol)}
-                  </td>
-                  <td className="py-3 pr-4 text-right font-mono-num text-amber-600 dark:text-amber-400">
-                    {r.debit > 0 ? formatCurrency(r.debit, settings.currencySymbol) : '—'}
-                  </td>
-                  <td className="py-3 pr-4 text-right font-mono-num text-emerald-600 dark:text-emerald-400">
-                    {r.credit > 0 ? formatCurrency(r.credit, settings.currencySymbol) : '—'}
-                  </td>
-                  <td className="py-3 text-right font-mono-num font-semibold">
-                    {formatCurrency(r.closingBalance, settings.currencySymbol)}
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        )}
-      </div>
-    </div>
-  );
+  return <ShopMyLedgerWorkspace />;
 }
 
 export function ShopInvoicesView() {

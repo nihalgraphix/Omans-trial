@@ -86,6 +86,7 @@ export function AdminOrdersView() {
   const [viewMode, setViewMode] = useState<'table' | 'pipeline'>('table');
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
   const [bulkBusy, setBulkBusy] = useState(false);
+  const [busyOrderId, setBusyOrderId] = useState<string | null>(null);
 
   const [selectedOrder, setSelectedOrder] = useState<Order | null>(null);
   const [productsPopupOrder, setProductsPopupOrder] = useState<Order | null>(null);
@@ -254,14 +255,33 @@ export function AdminOrdersView() {
     );
   };
 
+  const handleQuickStatusUpdate = async (
+    order: Order,
+    nextStatus: OrderStatus,
+    note: string,
+    extra?: { driverName?: string; routeId?: string; recipientName?: string }
+  ) => {
+    setBusyOrderId(order.id);
+    try {
+      await adminUpdateOrderStatus(order.id, nextStatus, note, extra);
+    } finally {
+      setBusyOrderId(null);
+    }
+  };
+
   const handleTransition = async (order: Order, nextStatus: OrderStatus) => {
-    await adminUpdateOrderStatus(order.id, nextStatus, actionNote || undefined, {
-      driverName: driverName.trim() || undefined,
-      recipientName: nextStatus === 'Delivered' ? recipientName || order.shopName : undefined,
-    });
-    setActionNote('');
-    setDriverName('');
-    setRecipientName('');
+    setBusyOrderId(order.id);
+    try {
+      await adminUpdateOrderStatus(order.id, nextStatus, actionNote || undefined, {
+        driverName: driverName.trim() || undefined,
+        recipientName: nextStatus === 'Delivered' ? recipientName || order.shopName : undefined,
+      });
+      setActionNote('');
+      setDriverName('');
+      setRecipientName('');
+    } finally {
+      setBusyOrderId(null);
+    }
   };
 
   const handleRecordCash = async (e: React.FormEvent) => {
@@ -507,16 +527,20 @@ export function AdminOrdersView() {
                         {stage.next && (
                           <button
                             type="button"
+                            disabled={busyOrderId === ord.id}
                             onClick={() =>
-                              void adminUpdateOrderStatus(
-                                ord.id,
+                              void handleQuickStatusUpdate(
+                                ord,
                                 stage.next!,
-                                `Advanced to ${stage.next} from pipeline`
+                                stage.next === 'Delivered'
+                                  ? 'Delivery confirmed from pipeline'
+                                  : `Advanced to ${stage.next} from pipeline`,
+                                stage.next === 'Delivered' ? { recipientName: ord.shopName } : undefined
                               )
                             }
-                            className="w-full py-1.5 rounded-lg text-[11px] font-semibold bg-[var(--accent)] text-white hover:opacity-95 inline-flex items-center justify-center gap-1"
+                            className="w-full py-1.5 rounded-lg text-[11px] font-semibold bg-[var(--accent)] text-white hover:opacity-95 disabled:opacity-60 inline-flex items-center justify-center gap-1"
                           >
-                            <span>{stage.nextLabel}</span>
+                            <span>{busyOrderId === ord.id ? 'Updating...' : stage.nextLabel}</span>
                             <ArrowRight className="w-3 h-3" />
                           </button>
                         )}
@@ -650,23 +674,30 @@ export function AdminOrdersView() {
                             {o.status === 'Pending' && (
                               <button
                                 type="button"
-                                onClick={() => void adminUpdateOrderStatus(o.id, 'Approved', 'Order approved for delivery')}
-                                className="px-2.5 py-1.5 rounded-lg text-xs font-semibold text-white bg-[var(--accent)] hover:opacity-95"
+                                disabled={busyOrderId === o.id}
+                                onClick={() =>
+                                  void handleQuickStatusUpdate(o, 'Approved', 'Order approved for delivery')
+                                }
+                                className="px-2.5 py-1.5 rounded-lg text-xs font-semibold text-white bg-[var(--accent)] hover:opacity-95 disabled:opacity-60"
                               >
-                                Approve
+                                {busyOrderId === o.id ? 'Approving...' : 'Approve'}
                               </button>
                             )}
                             {o.status === 'Approved' && (
                               <button
                                 type="button"
+                                disabled={busyOrderId === o.id}
                                 onClick={() =>
-                                  void adminUpdateOrderStatus(o.id, 'Delivered', 'Delivery confirmed by executive', {
-                                    recipientName: o.shopName,
-                                  })
+                                  void handleQuickStatusUpdate(
+                                    o,
+                                    'Delivered',
+                                    'Delivery confirmed by executive',
+                                    { recipientName: o.shopName }
+                                  )
                                 }
-                                className="px-2.5 py-1.5 rounded-lg text-xs font-semibold text-white bg-emerald-600 hover:bg-emerald-700 whitespace-nowrap"
+                                className="px-2.5 py-1.5 rounded-lg text-xs font-semibold text-white bg-emerald-600 hover:bg-emerald-700 disabled:opacity-60 whitespace-nowrap"
                               >
-                                Confirm Delivery
+                                {busyOrderId === o.id ? 'Confirming...' : 'Confirm Delivery'}
                               </button>
                             )}
                             {o.outstandingBalance > 0 && !['Pending', 'Rejected', 'Cancelled', 'Returned'].includes(o.status) && (
@@ -879,14 +910,21 @@ export function AdminOrdersView() {
                     <button
                       key={nextSt}
                       type="button"
+                      disabled={busyOrderId === liveSelected.id}
                       onClick={() => void handleTransition(liveSelected, nextSt)}
-                      className={`px-3.5 py-2 rounded-xl text-xs font-semibold transition-opacity ${
+                      className={`px-3.5 py-2 rounded-xl text-xs font-semibold transition-opacity disabled:opacity-60 ${
                         nextSt === 'Rejected' || nextSt === 'Cancelled' || nextSt === 'Returned'
                           ? 'border border-red-200 dark:border-red-500/30 text-red-600 dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-500/10'
+                          : nextSt === 'Delivered'
+                          ? 'bg-emerald-600 text-white hover:bg-emerald-700'
                           : 'bg-[var(--accent)] text-white hover:opacity-95'
                       }`}
                     >
-                      Mark as {nextSt}
+                      {busyOrderId === liveSelected.id
+                        ? 'Updating...'
+                        : nextSt === 'Delivered'
+                        ? 'Confirm Delivery'
+                        : `Mark as ${nextSt}`}
                     </button>
                   ))}
                 </div>
@@ -1611,7 +1649,6 @@ export function AdminProductsView() {
                 <div className="space-y-1">
                   <div className="flex items-center justify-between text-xs text-[#858B95]">
                     <span>{p.categoryName} · {p.sku}</span>
-                    {p.featured && <span className="font-semibold text-[var(--accent)]">Featured</span>}
                   </div>
                   <h3 className="text-sm font-semibold leading-snug line-clamp-2">{p.name}</h3>
                 </div>
@@ -1995,10 +2032,6 @@ export function AdminProductsView() {
                 <label className="inline-flex items-center gap-2 cursor-pointer">
                   <input type="checkbox" checked={editing.enabled ?? true} onChange={(e) => setEditing({ ...editing, enabled: e.target.checked })} />
                   <span>Active on Food Products Catalog</span>
-                </label>
-                <label className="inline-flex items-center gap-2 cursor-pointer">
-                  <input type="checkbox" checked={editing.featured ?? false} onChange={(e) => setEditing({ ...editing, featured: e.target.checked })} />
-                  <span>Featured Product</span>
                 </label>
               </div>
             </div>

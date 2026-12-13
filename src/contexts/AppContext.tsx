@@ -1689,8 +1689,12 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         driverName: extra?.driverName ?? order.driverName,
         routeId: extra?.routeId ?? order.routeId,
         deliveryProof:
-          nextStatus === 'Delivered' && extra?.recipientName
-            ? stripUndefined({ recipientName: extra.recipientName, deliveredAt: now, remarks: note })
+          nextStatus === 'Delivered'
+            ? stripUndefined({
+                recipientName: extra?.recipientName?.trim() || order.shopName,
+                deliveredAt: now,
+                remarks: note,
+              })
             : order.deliveryProof,
         statusHistory: nextHistory,
         updatedAt: now,
@@ -1734,28 +1738,88 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
             credit: order.grandTotal,
             createdAt: now,
           }
+        : wasRecognized && isNowRejectedOrCancelled
+        ? {
+            id: makeId('led'),
+            shopId: order.shopId,
+            shopName: order.shopName,
+            entryType: 'return_adjustment',
+            referenceId: order.orderNumber,
+            description: `Cancelled Order Reversal ${order.orderNumber}`,
+            debit: 0,
+            credit: order.grandTotal,
+            createdAt: now,
+          }
         : null;
 
       try {
         await runTransaction(db, async (tx) => {
+          // Firestore requires ALL reads to execute BEFORE ANY writes in a transaction.
+          const productUpdates: {
+            ref: ReturnType<typeof doc>;
+            availableStock: number;
+            reservedStock: number;
+            returnedStock: number;
+          }[] = [];
+
           if (isNowRejectedOrCancelled || isNowDelivered || isNowReturned) {
+            // Aggregate quantities per productId in case an order has duplicate product lines
+            const qtyByProductId = new Map<string, number>();
             for (const line of order.items) {
-              const pRef = doc(db, 'products', line.productId);
-              const snap = await tx.get(pRef);
+              const qty = Math.max(0, Number(line.quantity) || 0);
+              if (!line.productId || qty <= 0) continue;
+              qtyByProductId.set(line.productId, (qtyByProductId.get(line.productId) || 0) + qty);
+            }
+
+            // 1. Read all product documents first
+            const reads = await Promise.all(
+              Array.from(qtyByProductId.entries()).map(async ([productId, qty]) => {
+                const pRef = doc(db, 'products', productId);
+                const snap = await tx.get(pRef);
+                return { pRef, snap, qty };
+              })
+            );
+
+            // 2. Compute safe stock transitions in memory
+            for (const { pRef, snap, qty } of reads) {
               if (!snap.exists()) continue;
               const prod = snap.data() as Product;
               let updatedProd = prod;
-              if (isNowRejectedOrCancelled) updatedProd = releaseReservedStock(prod, line.quantity);
-              else if (isNowDelivered) updatedProd = deductReservedStock(prod, line.quantity);
-              else if (isNowReturned) updatedProd = applyReturnToStock(prod, line.quantity, true);
-              tx.update(pRef, {
-                availableStock: updatedProd.availableStock,
-                reservedStock: updatedProd.reservedStock,
-                returnedStock: updatedProd.returnedStock ?? 0,
-                updatedAt: now,
+              if (isNowRejectedOrCancelled) {
+                updatedProd = releaseReservedStock(prod, qty);
+              } else if (isNowDelivered) {
+                if (prod.reservedStock >= qty) {
+                  updatedProd = deductReservedStock(prod, qty);
+                } else {
+                  const shortfall = qty - Math.max(0, prod.reservedStock);
+                  updatedProd = {
+                    ...prod,
+                    reservedStock: 0,
+                    availableStock: Math.max(0, prod.availableStock - shortfall),
+                  };
+                }
+              } else if (isNowReturned) {
+                updatedProd = applyReturnToStock(prod, qty, true);
+              }
+              productUpdates.push({
+                ref: pRef,
+                availableStock: Math.max(0, updatedProd.availableStock),
+                reservedStock: Math.max(0, updatedProd.reservedStock),
+                returnedStock: Math.max(0, updatedProd.returnedStock ?? 0),
               });
             }
           }
+
+          // 3. Perform all writes only after all reads have completed
+          for (const upd of productUpdates) {
+            tx.update(upd.ref, {
+              availableStock: upd.availableStock,
+              reservedStock: upd.reservedStock,
+              returnedStock: upd.returnedStock,
+              updatedAt: now,
+            });
+          }
+
           tx.set(doc(db, 'users', order.shopId, 'orders', orderId), nextOrder);
           tx.set(doc(db, 'adminOrders', orderId), nextOrder);
           if (ledgerEntry) {
@@ -1765,6 +1829,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         });
       } catch (err) {
         handleFirestoreError(err, OperationType.UPDATE, `users/${order.shopId}/orders/${orderId}`);
+        return;
       }
 
       await appendAudit(`ORDER_${nextStatus.toUpperCase()}`, 'Order', `${order.orderNumber} -> ${nextStatus}`, orderId);
@@ -3313,6 +3378,36 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         const batch = writeBatch(db);
         batch.set(doc(db, 'users', order.shopId, 'orders', order.id), updatedOrder);
         batch.set(doc(db, 'adminOrders', order.id), updatedOrder);
+
+        // Keep the linked shop ledger order_debit entry synchronized with order edits
+        const isNextRecognized = ['Approved', 'Delivered', 'Completed'].includes(nextStatus);
+        const existingOrderDebit = shopLedgers.find(
+          (l) => l.shopId === order.shopId && l.entryType === 'order_debit' && l.referenceId === order.orderNumber
+        );
+        if (existingOrderDebit) {
+          if (['Cancelled', 'Rejected'].includes(nextStatus)) {
+            batch.delete(doc(db, 'users', order.shopId, 'ledgers', existingOrderDebit.id));
+          } else if (Math.abs(existingOrderDebit.debit - totals.grandTotal) >= 0.01) {
+            batch.set(doc(db, 'users', order.shopId, 'ledgers', existingOrderDebit.id), {
+              ...existingOrderDebit,
+              debit: totals.grandTotal,
+            });
+          }
+        } else if (isNextRecognized) {
+          const newLedgerId = makeId('led');
+          batch.set(doc(db, 'users', order.shopId, 'ledgers', newLedgerId), {
+            id: newLedgerId,
+            shopId: order.shopId,
+            shopName: order.shopName,
+            entryType: 'order_debit',
+            referenceId: order.orderNumber,
+            description: `Approved Wholesale Order ${order.orderNumber}`,
+            debit: totals.grandTotal,
+            credit: 0,
+            createdAt: now,
+          });
+        }
+
         await batch.commit();
         await appendAudit(
           'ORDER_EDITED',
@@ -3325,7 +3420,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         handleFirestoreError(err, OperationType.UPDATE, `users/${order.shopId}/orders/${order.id}`);
       }
     },
-    [appendAudit, currentUser, isSuperAdmin, notifyToast, orders, settings.currencySymbol]
+    [appendAudit, currentUser, isSuperAdmin, notifyToast, orders, settings.currencySymbol, shopLedgers]
   );
 
   const adminDeleteOrder = useCallback(
@@ -3338,6 +3433,12 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         const batch = writeBatch(db);
         batch.delete(doc(db, 'users', order.shopId, 'orders', order.id));
         batch.delete(doc(db, 'adminOrders', order.id));
+        // Remove linked order_debit ledger entry so deleted orders never leave ghost debt
+        shopLedgers
+          .filter((l) => l.shopId === order.shopId && l.referenceId === order.orderNumber && l.entryType === 'order_debit')
+          .forEach((l) => {
+            batch.delete(doc(db, 'users', order.shopId, 'ledgers', l.id));
+          });
         if (order.status === 'Pending') {
           order.items.forEach((line) => {
             const prod = products.find((p) => p.id === line.productId);
@@ -3358,7 +3459,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         handleFirestoreError(err, OperationType.DELETE, `users/${order.shopId}/orders/${order.id}`);
       }
     },
-    [appendAudit, isSuperAdmin, notifyToast, orders, products]
+    [appendAudit, isSuperAdmin, notifyToast, orders, products, shopLedgers]
   );
 
   const updatePaymentRecord = useCallback(
@@ -3419,6 +3520,16 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         }
 
         batch.set(doc(db, 'users', shopId, 'payments', paymentId), updatedPayment);
+        // Sync linked cash_credit ledger entry
+        const linkedLedger = shopLedgers.find(
+          (l) => l.shopId === shopId && l.entryType === 'cash_credit' && l.referenceId === existing.receiptNumber
+        );
+        if (linkedLedger) {
+          batch.set(doc(db, 'users', shopId, 'ledgers', linkedLedger.id), {
+            ...linkedLedger,
+            credit: cleanAmount,
+          });
+        }
         await batch.commit();
         await appendAudit(
           'PAYMENT_EDITED',
@@ -3431,7 +3542,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         handleFirestoreError(err, OperationType.UPDATE, `users/${shopId}/payments/${paymentId}`);
       }
     },
-    [appendAudit, isSuperAdmin, notifyToast, orders, payments, settings.currencySymbol]
+    [appendAudit, isSuperAdmin, notifyToast, orders, payments, settings.currencySymbol, shopLedgers]
   );
 
   const deletePaymentRecord = useCallback(
@@ -3445,6 +3556,12 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       try {
         const batch = writeBatch(db);
         batch.delete(doc(db, 'users', shopId, 'payments', paymentId));
+        // Remove linked cash_credit ledger entry so deleted payments do not keep phantom credit
+        shopLedgers
+          .filter((l) => l.shopId === shopId && l.entryType === 'cash_credit' && l.referenceId === existing.receiptNumber)
+          .forEach((l) => {
+            batch.delete(doc(db, 'users', shopId, 'ledgers', l.id));
+          });
         if (linkedOrder) {
           const remaining = payments
             .filter((p) => p.orderId === linkedOrder.id && p.id !== paymentId)
@@ -3472,7 +3589,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         handleFirestoreError(err, OperationType.DELETE, `users/${shopId}/payments/${paymentId}`);
       }
     },
-    [appendAudit, isSuperAdmin, notifyToast, orders, payments, settings.currencySymbol]
+    [appendAudit, isSuperAdmin, notifyToast, orders, payments, settings.currencySymbol, shopLedgers]
   );
 
   const updateLedgerEntry = useCallback(

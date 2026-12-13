@@ -11,6 +11,7 @@ import type {
 } from '../types';
 import type { CombinedFinancialMetrics, ComputedLedgerRow } from './accounting';
 import { formatDisplayDate, formatLongDisplayDate, type DailyDeliveryPlan } from './deliveryDayPlan';
+import { classifyBalanceStatus, getLedgerEntryMeta } from './ledgerEngine';
 
 function fmt(amount: number, symbol = 'Rs.'): string {
   const safeSymbol = symbol === '₹' ? 'Rs.' : symbol;
@@ -552,35 +553,109 @@ export function generateShopLedgerPdf(
   shopName: string,
   rows: ComputedLedgerRow[],
   closingBalance: number,
-  settings: SiteSettings
+  settings: SiteSettings,
+  options?: {
+    periodLabel?: string;
+    openingBroughtForward?: number;
+    hasOpeningBroughtForward?: boolean;
+    totalBilled?: number;
+    totalPaid?: number;
+  }
 ): void {
-  const doc = new jsPDF();
-  addHeader(doc, settings, 'SHOP ACCOUNT LEDGER', `Account: ${shopName}`);
+  const doc = new jsPDF({ orientation: 'portrait', unit: 'mm', format: 'a4' });
+  const periodLabel = options?.periodLabel || 'All Time';
+  const statusInfo = classifyBalanceStatus(closingBalance);
+  addHeader(
+    doc,
+    settings,
+    'ACCOUNT LEDGER STATEMENT',
+    `Shop: ${shopName} | Period: ${periodLabel}`
+  );
 
-  autoTable(doc, {
-    startY: 40,
-    head: [['Date', 'Type', 'Description', 'Opening', 'Debit', 'Credit', 'Closing']],
-    body: rows.map((r) => [
+  const totalBilled =
+    options?.totalBilled ?? rows.reduce((sum, r) => sum + (Number(r.debit) || 0), 0);
+  const totalPaid =
+    options?.totalPaid ?? rows.reduce((sum, r) => sum + (Number(r.credit) || 0), 0);
+
+  // Executive summary box
+  doc.setDrawColor(218, 222, 230);
+  doc.setFillColor(247, 248, 250);
+  doc.roundedRect(14, 37, 182, 18, 3, 3, 'FD');
+
+  doc.setFontSize(8.5);
+  doc.setFont('helvetica', 'bold');
+  doc.setTextColor(23, 25, 28);
+  doc.text(`Account: ${shopName}`, 18, 43.5);
+  doc.text(`Status: ${statusInfo.adminLabel.toUpperCase()}`, 192, 43.5, { align: 'right' });
+
+  doc.setFont('helvetica', 'normal');
+  doc.setTextColor(80, 86, 98);
+  const openingSnippet = options?.hasOpeningBroughtForward
+    ? `Opening B/F: ${fmt(options.openingBroughtForward || 0, settings.currencySymbol)}   |   `
+    : '';
+  doc.text(
+    `${openingSnippet}Billed (+): ${fmt(totalBilled, settings.currencySymbol)}   |   Paid / Credit (-): ${fmt(totalPaid, settings.currencySymbol)}   |   Closing: ${fmt(closingBalance, settings.currencySymbol)}`,
+    18,
+    50.5
+  );
+  doc.setTextColor(23, 25, 28);
+
+  const tableBody: string[][] = [];
+  if (options?.hasOpeningBroughtForward) {
+    tableBody.push([
+      '—',
+      'Opening B/F',
+      `Opening Balance Brought Forward (${periodLabel})`,
+      '-',
+      '-',
+      fmt(options.openingBroughtForward || 0, settings.currencySymbol),
+    ]);
+  }
+
+  for (const r of rows) {
+    const meta = getLedgerEntryMeta(r.entryType);
+    const desc = r.referenceId ? `${r.description}\nRef: ${r.referenceId}` : r.description;
+    tableBody.push([
       new Date(r.createdAt).toLocaleDateString('en-IN'),
-      r.entryType.replace(/_/g, ' '),
-      r.description,
-      fmt(r.openingBalance, settings.currencySymbol),
+      meta.label,
+      desc,
       r.debit > 0 ? fmt(r.debit, settings.currencySymbol) : '-',
       r.credit > 0 ? fmt(r.credit, settings.currencySymbol) : '-',
       fmt(r.closingBalance, settings.currencySymbol),
-    ]),
+    ]);
+  }
+
+  autoTable(doc, {
+    startY: 60,
+    margin: { left: 14, right: 14 },
+    head: [['Date', 'Type', 'Description', 'Billed (+)', 'Paid / Credit (-)', 'Balance']],
+    body: tableBody.length > 0 ? tableBody : [['—', '—', 'No transactions in selected period', '-', '-', fmt(closingBalance, settings.currencySymbol)]],
     theme: 'grid',
-    headStyles: { fillColor: [23, 25, 28], fontSize: 8 },
-    bodyStyles: { fontSize: 8 },
+    headStyles: { fillColor: [23, 25, 28], textColor: 255, fontSize: 8, fontStyle: 'bold' },
+    bodyStyles: { fontSize: 8, textColor: [23, 25, 28], valign: 'middle' },
+    alternateRowStyles: { fillColor: [250, 251, 253] },
+    columnStyles: {
+      0: { cellWidth: 22 },
+      1: { cellWidth: 32 },
+      2: { cellWidth: 56 },
+      3: { cellWidth: 24, halign: 'right' },
+      4: { cellWidth: 24, halign: 'right' },
+      5: { cellWidth: 24, halign: 'right', fontStyle: 'bold' },
+    },
   });
 
   const finalY = (doc as unknown as { lastAutoTable?: { finalY: number } }).lastAutoTable?.finalY ?? 150;
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(10.5);
-  doc.text(`Closing Outstanding Balance: ${fmt(closingBalance, settings.currencySymbol)}`, 196, finalY + 12, {
-    align: 'right',
-  });
+  doc.text(
+    `${statusInfo.adminLabel}: ${fmt(Math.abs(closingBalance), settings.currencySymbol)}${
+      closingBalance < -0.01 ? ' (Credit)' : ''
+    }`,
+    196,
+    finalY + 11,
+    { align: 'right' }
+  );
 
   addFooter(doc, settings);
-  doc.save(`Ledger-${shopName.replace(/\s+/g, '-')}.pdf`);
+  doc.save(`Ledger-${shopName.replace(/\s+/g, '-')}-${new Date().toISOString().slice(0, 10)}.pdf`);
 }

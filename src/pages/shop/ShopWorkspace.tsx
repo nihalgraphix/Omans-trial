@@ -391,7 +391,6 @@ export function ShopCatalogView({
   const { isSignedIn, products, categories, currentUser, settings, cart, addToCart, notifyToast } = useApp();
   const catalogSectionRef = useRef<HTMLDivElement | null>(null);
   const [categoryId, setCategoryId] = useState<string>(initialCategoryId || 'all');
-  const [onlyFeatured, setOnlyFeatured] = useState(false);
   const [sortBy, setSortBy] = useState<'default' | 'priceAsc' | 'priceDesc' | 'inStock'>('default');
   const [qtyDraft, setQtyDraft] = useState<Record<string, number>>({});
 
@@ -426,7 +425,6 @@ export function ShopCatalogView({
       if (p.archived || !p.enabled) return false;
       if (!settings.showOutOfStock && p.availableStock <= 0) return false;
       if (categoryId !== 'all' && p.categoryId !== categoryId) return false;
-      if (onlyFeatured && !p.featured) return false;
       return true;
     });
     if (sortBy === 'priceAsc') {
@@ -443,7 +441,7 @@ export function ShopCatalogView({
       return [...list].sort((a, b) => b.availableStock - a.availableStock);
     }
     return list;
-  }, [products, settings.showOutOfStock, categoryId, onlyFeatured, sortBy, currentUser]);
+  }, [products, settings.showOutOfStock, categoryId, sortBy, currentUser]);
 
   const cartItemCount = cart.reduce((s, i) => s + i.quantity, 0);
 
@@ -491,7 +489,7 @@ export function ShopCatalogView({
             onChange={(e) => setSortBy(e.target.value as typeof sortBy)}
             className="w-full sm:w-auto px-3 py-2.5 min-h-[42px] text-xs rounded-xl border border-[#E9EBEF] dark:border-[#30333A] bg-white dark:bg-[#191B20]"
           >
-            <option value="default">Featured Order</option>
+            <option value="default">Default Order</option>
             <option value="priceAsc">Price: Low to High</option>
             <option value="priceDesc">Price: High to Low</option>
             <option value="inStock">Highest Stock</option>
@@ -527,30 +525,19 @@ export function ShopCatalogView({
                 <span>{cat.name}</span>
               </button>
             ))}
-          <button
-            type="button"
-            onClick={() => setOnlyFeatured((v) => !v)}
-            className={`px-3.5 py-2 text-xs font-medium rounded-xl whitespace-nowrap shrink-0 ${
-              onlyFeatured
-                ? 'bg-[var(--accent)] text-white'
-                : 'bg-white dark:bg-[#191B20] border border-[#E9EBEF] dark:border-[#30333A] text-[#858B95]'
-            }`}
-          >
-            Featured
-          </button>
         </div>
       </div>
 
       {visibleProducts.length === 0 ? (
         <EmptyState
-          title={categoryId !== 'all' || onlyFeatured ? 'No products found' : 'Catalog is currently empty'}
+          title={categoryId !== 'all' ? 'No products found' : 'Catalog is currently empty'}
           description={
-            categoryId !== 'all' || onlyFeatured
+            categoryId !== 'all'
               ? 'Try clearing your category filters.'
               : 'No wholesale products have been published yet. Administrators can sign in to add inventory.'
           }
           action={
-            !isSignedIn && onRequireSignIn && categoryId === 'all' && !onlyFeatured ? (
+            !isSignedIn && onRequireSignIn && categoryId === 'all' ? (
               <button
                 type="button"
                 onClick={onRequireSignIn}

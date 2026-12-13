@@ -871,7 +871,7 @@ export function UserProfileHub({ onNavigate }: UserProfileHubProps) {
                 {
                   title: 'Food Products Catalog',
                   metric: `${activeProductsCount} active SKUs`,
-                  desc: 'Update wholesale pricing, stock levels, and featured products.',
+                  desc: 'Update wholesale pricing, stock levels, and catalog products.',
                   icon: Package,
                   tab: 'products',
                 },
