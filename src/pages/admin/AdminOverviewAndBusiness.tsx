@@ -133,7 +133,7 @@ export function AdminOverview({ onNavigate }: { onNavigate: (tab: string) => voi
     orders
       .filter(
         (o) =>
-          ['Approved', 'Processing', 'Packed', 'Dispatched', 'Delivered', 'Completed'].includes(o.status) &&
+          ['Approved', 'Delivered', 'Completed'].includes(o.status) &&
           isWithinBounds(o.createdAt, bounds)
       )
       .forEach((o) => {
@@ -180,7 +180,7 @@ export function AdminOverview({ onNavigate }: { onNavigate: (tab: string) => voi
     orders
       .filter(
         (o) =>
-          ['Approved', 'Processing', 'Packed', 'Dispatched', 'Delivered', 'Completed'].includes(o.status) &&
+          ['Approved', 'Delivered', 'Completed'].includes(o.status) &&
           isWithinBounds(o.createdAt, bounds)
       )
       .forEach((o) =>
@@ -210,7 +210,7 @@ export function AdminOverview({ onNavigate }: { onNavigate: (tab: string) => voi
     orders
       .filter(
         (o) =>
-          ['Approved', 'Processing', 'Packed', 'Dispatched', 'Delivered', 'Completed'].includes(o.status) &&
+          ['Approved', 'Delivered', 'Completed'].includes(o.status) &&
           isWithinBounds(o.createdAt, bounds)
       )
       .forEach((o) => {

@@ -20,6 +20,7 @@ import { buildChronologicalLedger, formatCurrency, roundMoney } from '../../util
 import { calculateDriverSettlement, groupOrdersIntoStops, optimizeStopSequence } from '../../utils/routing';
 import { generateDeliveryRoutePdf } from '../../utils/pdf';
 import { DeliveryRouteMap } from '../../components/maps/GoogleMapsWidgets';
+import { DailyDeliveryPlanPanel } from '../../components/admin/DailyDeliveryPlanPanel';
 import { EmptyState, Modal, SectionHeader, StatCard, StatusText, UserAvatar } from '../../components/ui/Primitives';
 import { ConfirmDeleteModal } from '../../components/ui/ConfirmDeleteModal';
 
@@ -509,6 +510,7 @@ export function AdminDeliveryRoutesView() {
     orders,
     deliveryRoutes,
     settings,
+    adminUpdateOrderStatus,
     saveDeliveryRoute,
     deleteDeliveryRoute,
     updateRouteSettlement,
@@ -525,16 +527,14 @@ export function AdminDeliveryRoutesView() {
 
   const dispatchableOrders = useMemo(
     () =>
-      orders.filter((o) =>
-        ['Approved', 'Processing', 'Packed', 'Dispatched'].includes(o.status)
-      ),
+      orders.filter((o) => o.status === 'Approved' || o.status === 'Delivery Failed'),
     [orders]
   );
 
   const [selectedOrderIds, setSelectedOrderIds] = useState<string[]>(() =>
     dispatchableOrders.slice(0, 3).map((o) => o.id)
   );
-  const [routeName, setRouteName] = useState(`Metro Dispatch ${new Date().toLocaleDateString('en-IN')}`);
+  const [routeName, setRouteName] = useState(`Delivery Route ${new Date().toLocaleDateString('en-IN')}`);
   const [driverName, setDriverName] = useState('');
   const [stops, setStops] = useState<DeliveryStop[]>(() => {
     const initial = groupOrdersIntoStops(dispatchableOrders.slice(0, 3));
@@ -559,7 +559,7 @@ export function AdminDeliveryRoutesView() {
   const [editingRoute, setEditingRoute] = useState<DeliveryRoute | null>(null);
   const [editRouteName, setEditRouteName] = useState('');
   const [editDriverName, setEditDriverName] = useState('');
-  const [editRouteStatus, setEditRouteStatus] = useState<DeliveryRoute['status']>('dispatched');
+  const [editRouteStatus, setEditRouteStatus] = useState<DeliveryRoute['status']>('in_progress');
   const [editRouteNotes, setEditRouteNotes] = useState('');
   const [savingEditRoute, setSavingEditRoute] = useState(false);
   const [deletingRoute, setDeletingRoute] = useState<DeliveryRoute | null>(null);
@@ -613,7 +613,7 @@ export function AdminDeliveryRoutesView() {
         id: `rt-${Date.now().toString(36)}`,
         routeName: routeName.trim() || 'Wholesale Delivery Route',
         driverName: driverName.trim() || 'Assigned Driver',
-        status: 'dispatched',
+        status: 'in_progress',
         stops,
         estimatedDistanceKm: routeMetrics.distanceKm,
         estimatedDurationMin: routeMetrics.durationMin,
@@ -653,7 +653,9 @@ export function AdminDeliveryRoutesView() {
     setEditingRoute(route);
     setEditRouteName(route.routeName);
     setEditDriverName(route.driverName);
-    setEditRouteStatus(route.status);
+    setEditRouteStatus(
+      (route.status as string) === 'dispatched' ? 'in_progress' : route.status
+    );
     setEditRouteNotes(route.settlementNotes ?? '');
   };
 
@@ -684,7 +686,7 @@ export function AdminDeliveryRoutesView() {
     <div className="space-y-6">
       <SectionHeader
         title="Delivery & Route Optimization"
-        description="Group wholesale orders by shop, compute Google Maps multi-stop routes, assign drivers, and reconcile driver cash settlements."
+        description="Access daily delivery day plan PDFs with calendar history, group approved orders by shop, optimize Google Maps multi-stop routes, and reconcile driver cash settlements."
         actions={
           <button
             type="button"
@@ -696,6 +698,17 @@ export function AdminDeliveryRoutesView() {
             Optimize Sequence
           </button>
         }
+      />
+
+      <DailyDeliveryPlanPanel
+        orders={orders}
+        usersByUid={usersByUid}
+        settings={settings}
+        onConfirmDelivery={async (order) => {
+          await adminUpdateOrderStatus(order.id, 'Delivered', 'Delivery confirmed from Daily Delivery Day Plan', {
+            recipientName: order.shopName,
+          });
+        }}
       />
 
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
@@ -783,7 +796,7 @@ export function AdminDeliveryRoutesView() {
 
         <div className="lg:col-span-5 space-y-4">
           <div className="card-shell p-5 space-y-4">
-            <h3 className="text-sm font-semibold">Dispatch Configuration</h3>
+            <h3 className="text-sm font-semibold">Route Configuration</h3>
             <div className="space-y-3">
               <div>
                 <label className="block text-xs font-medium text-[#858B95] mb-1">Route Name</label>
@@ -808,7 +821,7 @@ export function AdminDeliveryRoutesView() {
 
             <div className="space-y-2">
               <div className="flex items-center justify-between text-xs">
-                <span className="font-medium text-[#858B95]">Orders Ready for Dispatch</span>
+                <span className="font-medium text-[#858B95]">Approved Orders for Route</span>
                 <span className="font-mono-num">{selectedOrderIds.length} selected</span>
               </div>
               <div className="max-h-56 overflow-y-auto space-y-1.5 pr-1">
@@ -844,7 +857,7 @@ export function AdminDeliveryRoutesView() {
                   );
                 })}
                 {dispatchableOrders.length === 0 && (
-                  <p className="text-xs text-[#858B95] py-3">No approved or packed orders awaiting dispatch.</p>
+                  <p className="text-xs text-[#858B95] py-3">No approved orders awaiting delivery.</p>
                 )}
               </div>
             </div>
@@ -855,7 +868,7 @@ export function AdminDeliveryRoutesView() {
               disabled={savingRoute || stops.length === 0}
               className="w-full py-2.5 text-sm font-medium rounded-xl bg-[var(--accent)] text-white hover:opacity-95 disabled:opacity-50"
             >
-              {savingRoute ? 'Dispatching Route...' : 'Save & Dispatch Delivery Route'}
+              {savingRoute ? 'Saving Route...' : 'Save Delivery Route'}
             </button>
           </div>
         </div>
@@ -1114,7 +1127,6 @@ export function AdminDeliveryRoutesView() {
                   className="w-full px-3.5 py-2.5 text-sm rounded-xl border border-[#E9EBEF] dark:border-[#30333A] bg-white dark:bg-[#101114]"
                 >
                   <option value="planned">Planned</option>
-                  <option value="dispatched">Dispatched</option>
                   <option value="in_progress">In Progress</option>
                   <option value="completed">Completed</option>
                 </select>

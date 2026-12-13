@@ -64,10 +64,7 @@ const UNIT_TYPES: UnitType[] = [
 
 const PIPELINE_STAGES: { status: OrderStatus; label: string; next?: OrderStatus; nextLabel?: string }[] = [
   { status: 'Pending', label: 'Pending', next: 'Approved', nextLabel: 'Approve' },
-  { status: 'Approved', label: 'Approved', next: 'Processing', nextLabel: 'Process' },
-  { status: 'Processing', label: 'Processing', next: 'Packed', nextLabel: 'Pack' },
-  { status: 'Packed', label: 'Packed', next: 'Dispatched', nextLabel: 'Dispatch' },
-  { status: 'Dispatched', label: 'Dispatched', next: 'Delivered', nextLabel: 'Deliver' },
+  { status: 'Approved', label: 'Approved', next: 'Delivered', nextLabel: 'Confirm Delivery' },
   { status: 'Delivered', label: 'Delivered', next: 'Completed', nextLabel: 'Complete' },
 ];
 
@@ -200,9 +197,8 @@ export function AdminOrdersView() {
   const handleBulkAdvance = async () => {
     const nextMap: Partial<Record<OrderStatus, OrderStatus>> = {
       Pending: 'Approved',
-      Approved: 'Processing',
-      Processing: 'Packed',
-      Packed: 'Dispatched',
+      Approved: 'Delivered',
+      Delivered: 'Completed',
     };
     const eligible = selectedOrdersList.filter((o) => Boolean(nextMap[o.status]));
     if (eligible.length === 0) {
@@ -344,7 +340,7 @@ export function AdminOrdersView() {
       <div className="flex flex-wrap items-center justify-between gap-3">
         {viewMode === 'table' ? (
           <div className="inline-flex flex-wrap p-1 rounded-xl bg-white dark:bg-[#191B20] border border-[#E9EBEF] dark:border-[#30333A] gap-1">
-            {['All', 'Pending', 'Approved', 'Processing', 'Packed', 'Dispatched', 'Delivered', 'Completed', 'Amendment Requested', 'Cancelled'].map(
+            {['All', 'Pending', 'Approved', 'Delivered', 'Completed', 'Amendment Requested', 'Delivery Failed', 'Cancelled'].map(
               (st) => (
                 <button
                   key={st}
@@ -416,7 +412,7 @@ export function AdminOrdersView() {
       )}
 
       {viewMode === 'pipeline' ? (
-        <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-6 gap-4">
+        <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
           {PIPELINE_STAGES.map((stage) => {
             const stageOrders = orders.filter((o) => {
               if (o.status !== stage.status) return false;
@@ -654,10 +650,23 @@ export function AdminOrdersView() {
                             {o.status === 'Pending' && (
                               <button
                                 type="button"
-                                onClick={() => void adminUpdateOrderStatus(o.id, 'Approved', 'Order approved for fulfillment')}
+                                onClick={() => void adminUpdateOrderStatus(o.id, 'Approved', 'Order approved for delivery')}
                                 className="px-2.5 py-1.5 rounded-lg text-xs font-semibold text-white bg-[var(--accent)] hover:opacity-95"
                               >
                                 Approve
+                              </button>
+                            )}
+                            {o.status === 'Approved' && (
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  void adminUpdateOrderStatus(o.id, 'Delivered', 'Delivery confirmed by executive', {
+                                    recipientName: o.shopName,
+                                  })
+                                }
+                                className="px-2.5 py-1.5 rounded-lg text-xs font-semibold text-white bg-emerald-600 hover:bg-emerald-700 whitespace-nowrap"
+                              >
+                                Confirm Delivery
                               </button>
                             )}
                             {o.outstandingBalance > 0 && !['Pending', 'Rejected', 'Cancelled', 'Returned'].includes(o.status) && (
@@ -856,12 +865,12 @@ export function AdminOrdersView() {
                     className="px-3 py-2 text-xs rounded-xl border border-[#E9EBEF] dark:border-[#30333A] bg-white dark:bg-[#191B20]"
                   />
                 </div>
-                {liveSelected.status === 'Dispatched' && (
+                {(liveSelected.status === 'Approved' || liveSelected.status === 'Delivery Failed') && (
                   <input
                     type="text"
                     value={recipientName}
                     onChange={(e) => setRecipientName(e.target.value)}
-                    placeholder="Delivery Proof: Recipient full name"
+                    placeholder="Delivery Proof: Recipient full name (optional)"
                     className="w-full px-3 py-2 text-xs rounded-xl border border-[#E9EBEF] dark:border-[#30333A] bg-white dark:bg-[#191B20]"
                   />
                 )}
@@ -1049,7 +1058,7 @@ export function AdminOrdersView() {
                   onChange={(e) => setEditStatus(e.target.value as OrderStatus)}
                   className="w-full px-3 py-2 text-xs rounded-xl border border-[#E9EBEF] dark:border-[#30333A] bg-white dark:bg-[#191B20]"
                 >
-                  {['Pending', 'Approved', 'Processing', 'Packed', 'Dispatched', 'Delivered', 'Completed', 'Amendment Requested', 'Cancelled', 'Rejected', 'Returned'].map((st) => (
+                  {['Pending', 'Approved', 'Delivered', 'Completed', 'Amendment Requested', 'Delivery Failed', 'Cancelled', 'Rejected', 'Returned'].map((st) => (
                     <option key={st} value={st}>{st}</option>
                   ))}
                 </select>

@@ -49,14 +49,11 @@ import { HeroSlider } from '../../components/shop/HeroSlider';
 const ORDER_PROGRESS_STEPS: { status: OrderStatus; label: string }[] = [
   { status: 'Pending', label: 'Submitted' },
   { status: 'Approved', label: 'Approved' },
-  { status: 'Processing', label: 'Processing' },
-  { status: 'Packed', label: 'Packed' },
-  { status: 'Dispatched', label: 'Dispatched' },
   { status: 'Delivered', label: 'Delivered' },
 ];
 
 function getOrderStepIndex(status: OrderStatus): number {
-  if (status === 'Completed') return 5;
+  if (status === 'Completed') return 2;
   if (status === 'Amendment Requested') return 1;
   return ORDER_PROGRESS_STEPS.findIndex((s) => s.status === status);
 }

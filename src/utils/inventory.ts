@@ -179,12 +179,9 @@ export function computeInventoryValuation(products: Product[]): {
 
 export const ALLOWED_ADMIN_TRANSITIONS: Record<OrderStatus, OrderStatus[]> = {
   Pending: ['Approved', 'Rejected', 'Cancelled'],
-  'Amendment Requested': ['Approved', 'Processing', 'Rejected', 'Cancelled'],
-  Approved: ['Processing', 'Packed', 'Dispatched', 'Cancelled'],
-  Processing: ['Packed', 'Dispatched', 'Cancelled'],
-  Packed: ['Dispatched', 'Cancelled'],
-  Dispatched: ['Delivered', 'Delivery Failed', 'Returned'],
-  'Delivery Failed': ['Dispatched', 'Returned', 'Cancelled'],
+  'Amendment Requested': ['Approved', 'Rejected', 'Cancelled'],
+  Approved: ['Delivered', 'Delivery Failed', 'Cancelled'],
+  'Delivery Failed': ['Approved', 'Delivered', 'Returned', 'Cancelled'],
   Delivered: ['Completed', 'Returned'],
   Completed: ['Returned'],
   Rejected: [],
@@ -197,7 +194,7 @@ export function canShopEditOrCancelOrder(status: OrderStatus): boolean {
 }
 
 export function canShopRequestAmendment(status: OrderStatus): boolean {
-  return status === 'Approved' || status === 'Processing' || status === 'Packed';
+  return status === 'Approved';
 }
 
 export function isValidAdminTransition(from: OrderStatus, to: OrderStatus): boolean {

@@ -766,7 +766,15 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
           }
         });
         setOrders(
-          Array.from(merged.values()).sort((a, b) => b.createdAt.localeCompare(a.createdAt))
+          Array.from(merged.values())
+            .map((ord) => {
+              const rawStatus = ord.status as string;
+              if (rawStatus === 'Processing' || rawStatus === 'Packed' || rawStatus === 'Dispatched') {
+                return { ...ord, status: 'Approved' as OrderStatus };
+              }
+              return ord;
+            })
+            .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
         );
       };
 
@@ -938,7 +946,14 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
           (snap) =>
             setOrders(
               snap.docs
-                .map((d) => d.data() as Order)
+                .map((d) => {
+                  const ord = d.data() as Order;
+                  const rawStatus = ord.status as string;
+                  if (rawStatus === 'Processing' || rawStatus === 'Packed' || rawStatus === 'Dispatched') {
+                    return { ...ord, status: 'Approved' as OrderStatus };
+                  }
+                  return ord;
+                })
                 .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
             ),
           (err) => handleFirestoreError(err, OperationType.LIST, `users/${firebaseUid}/orders`)
@@ -1647,9 +1662,15 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       if (!order) return;
 
       const now = new Date().toISOString();
-      const wasRecognized = ['Approved', 'Processing', 'Packed', 'Dispatched', 'Delivered', 'Completed'].includes(order.status);
+      const wasRecognized = ['Approved', 'Delivered', 'Completed'].includes(order.status);
       const isNowApproved = nextStatus === 'Approved' && !wasRecognized;
-      const isNowDispatched = nextStatus === 'Dispatched' && order.status !== 'Dispatched';
+      const hadLegacyDispatchDeduction = order.statusHistory.some(
+        (ev) => (ev.status as string) === 'Dispatched'
+      );
+      const wasStockDeducted =
+        order.status === 'Delivered' || order.status === 'Completed' || hadLegacyDispatchDeduction;
+      const isNowDelivered =
+        (nextStatus === 'Delivered' || nextStatus === 'Completed') && !wasStockDeducted;
       const isNowRejectedOrCancelled =
         (nextStatus === 'Rejected' || nextStatus === 'Cancelled') &&
         !['Rejected', 'Cancelled'].includes(order.status);
@@ -1717,7 +1738,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
 
       try {
         await runTransaction(db, async (tx) => {
-          if (isNowRejectedOrCancelled || isNowDispatched || isNowReturned) {
+          if (isNowRejectedOrCancelled || isNowDelivered || isNowReturned) {
             for (const line of order.items) {
               const pRef = doc(db, 'products', line.productId);
               const snap = await tx.get(pRef);
@@ -1725,7 +1746,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
               const prod = snap.data() as Product;
               let updatedProd = prod;
               if (isNowRejectedOrCancelled) updatedProd = releaseReservedStock(prod, line.quantity);
-              else if (isNowDispatched) updatedProd = deductReservedStock(prod, line.quantity);
+              else if (isNowDelivered) updatedProd = deductReservedStock(prod, line.quantity);
               else if (isNowReturned) updatedProd = applyReturnToStock(prod, line.quantity, true);
               tx.update(pRef, {
                 availableStock: updatedProd.availableStock,

@@ -5,9 +5,6 @@ export type AccountStatus = 'pending' | 'active' | 'suspended' | 'deactivated';
 export type OrderStatus =
   | 'Pending'
   | 'Approved'
-  | 'Processing'
-  | 'Packed'
-  | 'Dispatched'
   | 'Delivered'
   | 'Completed'
   | 'Rejected'
@@ -334,7 +331,7 @@ export interface DeliveryRoute {
   id: string;
   routeName: string;
   driverName: string;
-  status: 'planned' | 'dispatched' | 'in_progress' | 'completed';
+  status: 'planned' | 'in_progress' | 'completed';
   stops: DeliveryStop[];
   estimatedDistanceKm: number;
   estimatedDurationMin: number;

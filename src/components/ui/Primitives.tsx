@@ -268,7 +268,7 @@ export function StatusText({ status }: { status: string }) {
     color = 'text-emerald-600 dark:text-emerald-400';
   } else if (['pending', 'pending payment', 'partial', 'amendment requested', 'planned', 'on_route', 'ordered'].includes(s)) {
     color = 'text-amber-600 dark:text-amber-400';
-  } else if (['approved', 'processing', 'packed', 'dispatched', 'in_progress'].includes(s)) {
+  } else if (['approved', 'in_progress'].includes(s)) {
     color = 'text-[var(--accent)]';
   } else if (['not completed', 'rejected', 'cancelled', 'delivery failed', 'returned', 'suspended', 'deactivated', 'unpaid', 'maintenance'].includes(s)) {
     color = 'text-red-600 dark:text-red-400';

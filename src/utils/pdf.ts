@@ -10,6 +10,7 @@ import type {
   UserProfile,
 } from '../types';
 import type { CombinedFinancialMetrics, ComputedLedgerRow } from './accounting';
+import { formatDisplayDate, formatLongDisplayDate, type DailyDeliveryPlan } from './deliveryDayPlan';
 
 function fmt(amount: number, symbol = 'Rs.'): string {
   const safeSymbol = symbol === '₹' ? 'Rs.' : symbol;
@@ -234,6 +235,234 @@ export function generateDeliveryRoutePdf(
 
   addFooter(doc, settings);
   doc.save(`Route-${route.routeName.replace(/\s+/g, '-')}.pdf`);
+}
+
+export function generateDailyDeliveryPlanPdf(
+  plan: DailyDeliveryPlan,
+  settings: SiteSettings
+): void {
+  const doc = new jsPDF({ orientation: 'portrait', unit: 'mm', format: 'a4' });
+  const longDate = formatLongDisplayDate(plan.dateKey);
+  addHeader(
+    doc,
+    settings,
+    'DAILY DELIVERY DAY PLAN',
+    `${longDate} | ${plan.totalOrders} Orders | ${plan.totalQuantity} Total Qty`
+  );
+
+  // Compact executive summary box
+  doc.setDrawColor(218, 222, 230);
+  doc.setFillColor(247, 248, 250);
+  doc.roundedRect(14, 37, 182, 18, 3, 3, 'FD');
+
+  doc.setFontSize(8.5);
+  doc.setFont('helvetica', 'bold');
+  doc.setTextColor(23, 25, 28);
+  doc.text(`Plan Date: ${longDate}`, 18, 43.5);
+  doc.text(`Expected COD: ${fmt(plan.expectedCashTotal, settings.currencySymbol)}`, 192, 43.5, {
+    align: 'right',
+  });
+
+  doc.setFont('helvetica', 'normal');
+  doc.setTextColor(80, 86, 98);
+  doc.text(
+    `Total Orders: ${plan.totalOrders}   |   Carry-Over (Unconfirmed): ${plan.carryOverCount}   |   Pending Delivery: ${plan.pendingDeliveryCount}   |   Confirmed Delivered: ${plan.confirmedDeliveredCount}   |   Total Units: ${plan.totalQuantity}`,
+    18,
+    50.5
+  );
+  doc.setTextColor(23, 25, 28);
+
+  if (plan.entries.length === 0) {
+    doc.setFontSize(10);
+    doc.setFont('helvetica', 'normal');
+    doc.text('No approved delivery orders scheduled for this date.', 14, 68);
+    addFooter(doc, settings);
+    doc.save(`Delivery-Day-Plan-${plan.dateKey}.pdf`);
+    return;
+  }
+
+  autoTable(doc, {
+    startY: 60,
+    margin: { left: 14, right: 14 },
+    head: [
+      [
+        '#',
+        'Order # & Ordered Date',
+        'Delivering Shop Name',
+        'Products & Quantity',
+        'Total Qty',
+        'Status',
+        'Tick',
+      ],
+    ],
+    body: plan.entries.map((entry, idx) => {
+      const orderMeta = [
+        entry.order.orderNumber,
+        `Ordered: ${formatDisplayDate(entry.orderedDateKey)}`,
+        entry.isCarryOver ? `Carry-Over (${entry.carryOverDays}d)` : 'Same-Day Order',
+      ].join('\n');
+
+      const shopLines = [
+        entry.order.shopName,
+        entry.order.deliveryAddress,
+        entry.order.shopPhone ? `Ph: ${entry.order.shopPhone}` : '',
+      ]
+        .filter(Boolean)
+        .join('\n');
+
+      const statusText = entry.confirmedOnThisDate
+        ? 'Delivered'
+        : entry.confirmedLaterDateKey
+        ? `Pending on day\n(Deliv. ${formatDisplayDate(entry.confirmedLaterDateKey)})`
+        : entry.dayStatus;
+
+      return [
+        String(idx + 1),
+        orderMeta,
+        shopLines,
+        entry.itemsSummaryText,
+        String(entry.totalQuantity),
+        statusText,
+        '',
+      ];
+    }),
+    theme: 'grid',
+    headStyles: {
+      fillColor: [23, 25, 28],
+      textColor: 255,
+      fontSize: 8,
+      fontStyle: 'bold',
+      halign: 'left',
+      cellPadding: 2.5,
+    },
+    bodyStyles: {
+      fontSize: 7.8,
+      textColor: [23, 25, 28],
+      valign: 'middle',
+      cellPadding: 2.5,
+      lineColor: [215, 219, 226],
+      lineWidth: 0.25,
+    },
+    alternateRowStyles: {
+      fillColor: [250, 251, 253],
+    },
+    columnStyles: {
+      0: { cellWidth: 8, halign: 'center' },
+      1: { cellWidth: 32 },
+      2: { cellWidth: 44 },
+      3: { cellWidth: 49 },
+      4: { cellWidth: 14, halign: 'center', fontStyle: 'bold' },
+      5: { cellWidth: 21, halign: 'center' },
+      6: { cellWidth: 14, halign: 'center' },
+    },
+    didDrawCell: (data) => {
+      // Draw a crisp printable checkbox square in the Executive Tick column
+      if (data.section === 'body' && data.column.index === 6) {
+        const boxSize = 5.2;
+        const x = data.cell.x + (data.cell.width - boxSize) / 2;
+        const y = data.cell.y + (data.cell.height - boxSize) / 2;
+        doc.setFillColor(255, 255, 255);
+        doc.setDrawColor(55, 62, 74);
+        doc.setLineWidth(0.35);
+        doc.rect(x, y, boxSize, boxSize, 'FD');
+      }
+    },
+  });
+
+  // Consolidated Product Loading Summary
+  let afterTableY =
+    (doc as unknown as { lastAutoTable?: { finalY: number } }).lastAutoTable?.finalY ?? 150;
+
+  if (plan.productTotals.length > 0) {
+    if (afterTableY > 225) {
+      doc.addPage();
+      afterTableY = 20;
+    } else {
+      afterTableY += 10;
+    }
+
+    doc.setFontSize(9.5);
+    doc.setFont('helvetica', 'bold');
+    doc.setTextColor(23, 25, 28);
+    doc.text('CONSOLIDATED PRODUCT LOAD SUMMARY (TOTAL QUANTITIES FOR THE DAY)', 14, afterTableY);
+
+    autoTable(doc, {
+      startY: afterTableY + 4,
+      margin: { left: 14, right: 14 },
+      head: [['#', 'SKU', 'Product Name', 'Unit', 'Orders', 'Total Qty', 'Tick']],
+      body: plan.productTotals.map((p, idx) => [
+        String(idx + 1),
+        p.sku,
+        p.productName,
+        p.unitType,
+        String(p.orderCount),
+        String(p.totalQuantity),
+        '',
+      ]),
+      theme: 'grid',
+      headStyles: {
+        fillColor: [44, 49, 58],
+        textColor: 255,
+        fontSize: 8,
+        fontStyle: 'bold',
+        cellPadding: 2.2,
+      },
+      bodyStyles: {
+        fontSize: 8,
+        textColor: [23, 25, 28],
+        valign: 'middle',
+        cellPadding: 2.2,
+      },
+      columnStyles: {
+        0: { cellWidth: 10, halign: 'center' },
+        1: { cellWidth: 28 },
+        2: { cellWidth: 74 },
+        3: { cellWidth: 22, halign: 'center' },
+        4: { cellWidth: 16, halign: 'center' },
+        5: { cellWidth: 18, halign: 'center', fontStyle: 'bold' },
+        6: { cellWidth: 14, halign: 'center' },
+      },
+      didDrawCell: (data) => {
+        if (data.section === 'body' && data.column.index === 6) {
+          const boxSize = 4.6;
+          const x = data.cell.x + (data.cell.width - boxSize) / 2;
+          const y = data.cell.y + (data.cell.height - boxSize) / 2;
+          doc.setFillColor(255, 255, 255);
+          doc.setDrawColor(55, 62, 74);
+          doc.setLineWidth(0.35);
+          doc.rect(x, y, boxSize, boxSize, 'FD');
+        }
+      },
+    });
+
+    afterTableY =
+      (doc as unknown as { lastAutoTable?: { finalY: number } }).lastAutoTable?.finalY ?? afterTableY + 30;
+  }
+
+  // Executive Sign-Off Footer Block
+  if (afterTableY > 258) {
+    doc.addPage();
+    afterTableY = 24;
+  } else {
+    afterTableY += 12;
+  }
+
+  doc.setFontSize(8.5);
+  doc.setFont('helvetica', 'normal');
+  doc.setTextColor(55, 62, 74);
+  doc.text(
+    'Executive Signature: _____________________________    Date: _______________',
+    14,
+    afterTableY
+  );
+  doc.text(
+    'Driver / Vehicle No.: _____________________________    Verified By: _______________________',
+    14,
+    afterTableY + 8
+  );
+
+  addFooter(doc, settings);
+  doc.save(`Delivery-Day-Plan-${plan.dateKey}.pdf`);
 }
 
 export function generateFinancialReportPdf(

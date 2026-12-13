@@ -125,7 +125,7 @@ service cloud.firestore {
             ) ||
             (
               isOwner()
-              && resource.data.status in ['Approved', 'Processing', 'Packed']
+              && resource.data.status == 'Approved'
               && request.resource.data.status == 'Amendment Requested'
               && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'amendmentNote', 'statusHistory', 'updatedAt'])
             )
@@ -296,7 +296,7 @@ service cloud.firestore {
           (
             request.auth != null
             && resource.data.shopId == request.auth.uid
-            && resource.data.status in ['Approved', 'Processing', 'Packed']
+            && resource.data.status == 'Approved'
             && request.resource.data.status == 'Amendment Requested'
             && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'amendmentNote', 'statusHistory', 'updatedAt'])
           )

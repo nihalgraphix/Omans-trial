@@ -81,6 +81,8 @@ test('enforces shop order edit/cancel rules and inventory valuation', () => {
   assert.equal(canShopRequestAmendment('Approved'), true);
   assert.equal(canShopRequestAmendment('Completed'), false);
   assert.equal(isValidAdminTransition('Pending', 'Approved'), true);
+  assert.equal(isValidAdminTransition('Approved', 'Delivered'), true);
+  assert.equal(isValidAdminTransition('Approved', 'Delivery Failed'), true);
   assert.equal(isValidAdminTransition('Cancelled', 'Approved'), false);
 
   const val = computeInventoryValuation([

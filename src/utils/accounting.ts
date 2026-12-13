@@ -13,9 +13,6 @@ import type {
 
 export const RECOGNIZED_REVENUE_STATUSES: ReadonlySet<OrderStatus> = new Set([
   'Approved',
-  'Processing',
-  'Packed',
-  'Dispatched',
   'Delivered',
   'Completed',
 ]);
