@@ -27,8 +27,10 @@ import {
   Upload,
   X,
 } from 'lucide-react';
+import { motion } from 'motion/react';
 import { useApp } from '../../contexts/AppContext';
 import type { Category, Order, OrderItem, OrderStatus, Product, StockMovement, UnitType } from '../../types';
+import { LIQUID_SPRING } from '../../utils/liquidMotion';
 import { exportRowsToCsv, formatCurrency } from '../../utils/accounting';
 import { ALLOWED_ADMIN_TRANSITIONS, computeInventoryValuation } from '../../utils/inventory';
 import { parseBulkProductsCsv } from '../../utils/intelligence';
@@ -381,20 +383,30 @@ export function AdminOrdersView() {
         {viewMode === 'table' ? (
           <div className="inline-flex flex-wrap p-1 rounded-xl bg-white dark:bg-[#191B20] border border-[#E9EBEF] dark:border-[#30333A] gap-1">
             {['All', 'Pending', 'Approved', 'Delivered', 'Completed', 'Amendment Requested', 'Delivery Failed', 'Cancelled'].map(
-              (st) => (
-                <button
-                  key={st}
-                  type="button"
-                  onClick={() => setStatusFilter(st)}
-                  className={`px-3 py-1.5 text-xs font-medium rounded-lg whitespace-nowrap ${
-                    statusFilter === st
-                      ? 'bg-[#17191C] text-white dark:bg-white dark:text-[#101114]'
-                      : 'text-[#858B95]'
-                  }`}
-                >
-                  {st}
-                </button>
-              )
+              (st) => {
+                const isActive = statusFilter === st;
+                return (
+                  <button
+                    key={st}
+                    type="button"
+                    onClick={() => setStatusFilter(st)}
+                    className={`relative px-3 py-1.5 text-xs font-medium rounded-lg whitespace-nowrap transition-colors ${
+                      isActive
+                        ? 'text-white dark:text-[#101114]'
+                        : 'text-[#858B95] hover:text-[#17191C] dark:hover:text-white'
+                    }`}
+                  >
+                    {isActive && (
+                      <motion.span
+                        layoutId="orders-status-filter-pill"
+                        transition={LIQUID_SPRING}
+                        className="absolute inset-0 rounded-lg bg-[#17191C] dark:bg-white shadow-sm"
+                      />
+                    )}
+                    <span className="relative z-10">{st}</span>
+                  </button>
+                );
+              }
             )}
           </div>
         ) : (

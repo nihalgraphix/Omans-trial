@@ -77,6 +77,7 @@ import { BrandLogo, DateFilterBar, EmptyState, Modal, SectionHeader, StatCard, S
 import { ConfirmDeleteModal } from '../../components/ui/ConfirmDeleteModal';
 import { DeliveryLocationPicker } from '../../components/maps/GoogleMapsWidgets';
 import { DangerZoneResetPanel } from '../../components/admin/DangerZoneResetPanel';
+import { ClearCacheControl } from '../../components/ui/ClearCacheControl';
 import { HeroSlideManager } from '../../components/admin/HeroSlideManager';
 import { UserProfileHub } from '../../components/profile/UserProfileHub';
 import { filterCustomHeroSlides, sanitizeHeroSlides } from '../../utils/heroSlides';
@@ -2660,6 +2661,8 @@ export function SystemSettingsView() {
             {!stockEnforced ? 'Always Visible' : settings.showOutOfStock ? 'Visible' : 'Hidden'}
           </button>
         </div>
+
+        <ClearCacheControl />
 
         <div className="pt-4 border-t border-[#E9EBEF] dark:border-[#30333A] text-xs text-[#858B95] flex items-start gap-2.5">
           <Sliders className="w-4 h-4 shrink-0 mt-0.5" />

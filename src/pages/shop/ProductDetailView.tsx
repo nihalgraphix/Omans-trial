@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
+import { AnimatePresence, motion } from 'motion/react';
 import {
   ArrowLeft,
   Check,
@@ -22,6 +23,7 @@ import {
   getProductGalleryImages,
   getRelatedProducts,
 } from '../../utils/productCatalog';
+import { LIQUID_EASE } from '../../utils/liquidMotion';
 
 interface ProductDetailViewProps {
   productId: string | null;
@@ -172,11 +174,21 @@ export function ProductDetailView({
         {/* Left: Product Gallery */}
         <div className="lg:col-span-6 lg:sticky lg:top-20 space-y-3">
           <div className="card-shell p-3 sm:p-4 overflow-hidden">
-            <ProductImage
-              src={activeImage}
-              alt={product.name}
-              className="w-full aspect-square sm:aspect-[4/3]"
-            />
+            <AnimatePresence mode="wait">
+              <motion.div
+                key={activeImage || 'fallback'}
+                initial={{ opacity: 0, scale: 0.985 }}
+                animate={{ opacity: 1, scale: 1 }}
+                exit={{ opacity: 0, scale: 1.01 }}
+                transition={{ duration: 0.22, ease: LIQUID_EASE }}
+              >
+                <ProductImage
+                  src={activeImage}
+                  alt={product.name}
+                  className="w-full aspect-square sm:aspect-[4/3]"
+                />
+              </motion.div>
+            </AnimatePresence>
           </div>
 
           {gallery.length > 1 && (

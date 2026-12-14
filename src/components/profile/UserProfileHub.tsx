@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { AnimatePresence, motion } from 'motion/react';
 import {
   BarChart3,
   BookOpen,
@@ -40,7 +41,9 @@ import {
   validateAvatarUrl,
 } from '../../utils/profileUtils';
 import { DeliveryLocationPicker } from '../maps/GoogleMapsWidgets';
+import { ClearCacheControl } from '../ui/ClearCacheControl';
 import { StatusText, UserAvatar } from '../ui/Primitives';
+import { LIQUID_SPRING, TAB_PANEL_TRANSITION } from '../../utils/liquidMotion';
 
 type ProfileTab = 'overview' | 'map' | 'edit' | 'account';
 
@@ -653,7 +656,12 @@ export function UserProfileHub({ onNavigate }: UserProfileHubProps) {
                     </span>
                   )}
                   {active && (
-                    <span className="absolute left-0 right-0 bottom-0 h-[2px] rounded-full bg-[#17191C] dark:bg-white" />
+                    <motion.span
+                      layoutId="profile-active-tab-underline"
+                      transition={LIQUID_SPRING}
+                      aria-hidden="true"
+                      className="absolute left-0 right-0 bottom-0 h-[2px] rounded-full bg-[#17191C] dark:bg-white"
+                    />
                   )}
                 </button>
               );
@@ -662,6 +670,13 @@ export function UserProfileHub({ onNavigate }: UserProfileHubProps) {
         </div>
       </div>
 
+      <AnimatePresence mode="wait">
+        <motion.div
+          key={activeTab}
+          initial={TAB_PANEL_TRANSITION.initial}
+          animate={TAB_PANEL_TRANSITION.animate}
+          exit={TAB_PANEL_TRANSITION.exit}
+        >
       {/* TAB 1: OVERVIEW (3-Column Showcase Grid connected to the entire OMANS system) */}
       {activeTab === 'overview' && (
         <div className="space-y-6">
@@ -1390,9 +1405,12 @@ export function UserProfileHub({ onNavigate }: UserProfileHubProps) {
                 <p className="text-[#858B95]">{completion.missing.join(' · ')}</p>
               </div>
             )}
+            <ClearCacheControl compact />
           </div>
         </div>
       )}
+        </motion.div>
+      </AnimatePresence>
     </div>
   );
 }

@@ -1,4 +1,5 @@
 import React, { useMemo, useState } from 'react';
+import { AnimatePresence, motion } from 'motion/react';
 import {
   Bar,
   BarChart,
@@ -30,6 +31,7 @@ import {
   type StockRiskLevel,
 } from '../../utils/intelligence';
 import { EmptyState, Modal, SectionHeader, StatCard } from '../../components/ui/Primitives';
+import { LIQUID_SPRING, TAB_PANEL_TRANSITION } from '../../utils/liquidMotion';
 
 const RISK_TEXT_CLASS: Record<StockRiskLevel, string> = {
   Critical: 'text-red-600 dark:text-red-400 font-semibold',
@@ -181,24 +183,42 @@ export function AdminIntelligenceView({
               { id: 'forecast' as const, label: 'Reorder Forecast' },
               { id: 'aging' as const, label: 'Receivables Aging' },
               { id: 'profitability' as const, label: 'ABC Profitability' },
-            ].map((tab) => (
-              <button
-                key={tab.id}
-                type="button"
-                onClick={() => setActiveSubTab(tab.id)}
-                className={`px-3.5 py-1.5 text-xs font-semibold rounded-lg whitespace-nowrap shrink-0 transition-colors ${
-                  activeSubTab === tab.id
-                    ? 'bg-[#17191C] text-white dark:bg-[#F5F5F5] dark:text-[#101114]'
-                    : 'text-[#858B95] hover:text-[#17191C] dark:hover:text-white'
-                }`}
-              >
-                {tab.label}
-              </button>
-            ))}
+            ].map((tab) => {
+              const isActive = activeSubTab === tab.id;
+              return (
+                <button
+                  key={tab.id}
+                  type="button"
+                  onClick={() => setActiveSubTab(tab.id)}
+                  className={`relative px-3.5 py-1.5 text-xs font-semibold rounded-lg whitespace-nowrap shrink-0 transition-colors ${
+                    isActive
+                      ? 'text-white dark:text-[#101114]'
+                      : 'text-[#858B95] hover:text-[#17191C] dark:hover:text-white'
+                  }`}
+                >
+                  {isActive && (
+                    <motion.span
+                      layoutId="intel-subtab-pill"
+                      transition={LIQUID_SPRING}
+                      aria-hidden="true"
+                      className="pointer-events-none absolute inset-0 rounded-lg bg-[#17191C] dark:bg-[#F5F5F5]"
+                    />
+                  )}
+                  <span className="relative z-10">{tab.label}</span>
+                </button>
+              );
+            })}
           </div>
         }
       />
 
+      <AnimatePresence mode="wait">
+        <motion.div
+          key={activeSubTab}
+          initial={TAB_PANEL_TRANSITION.initial}
+          animate={TAB_PANEL_TRANSITION.animate}
+          exit={TAB_PANEL_TRANSITION.exit}
+        >
       {activeSubTab === 'forecast' && (
         <div className="space-y-5">
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
@@ -233,20 +253,31 @@ export function AdminIntelligenceView({
 
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div className="inline-flex flex-wrap p-1 rounded-xl bg-white dark:bg-[#191B20] border border-[#E9EBEF] dark:border-[#30333A] gap-1">
-              {(['All', 'Critical', 'Watch', 'Healthy', 'Overstock'] as const).map((lvl) => (
-                <button
-                  key={lvl}
-                  type="button"
-                  onClick={() => setRiskFilter(lvl)}
-                  className={`px-3 py-1.5 text-xs font-medium rounded-lg whitespace-nowrap ${
-                    riskFilter === lvl
-                      ? 'bg-[#17191C] text-white dark:bg-white dark:text-[#101114]'
-                      : 'text-[#858B95]'
-                  }`}
-                >
-                  {lvl}
-                </button>
-              ))}
+              {(['All', 'Critical', 'Watch', 'Healthy', 'Overstock'] as const).map((lvl) => {
+                const isActive = riskFilter === lvl;
+                return (
+                  <button
+                    key={lvl}
+                    type="button"
+                    onClick={() => setRiskFilter(lvl)}
+                    className={`relative px-3 py-1.5 text-xs font-medium rounded-lg whitespace-nowrap transition-colors ${
+                      isActive
+                        ? 'text-white dark:text-[#101114]'
+                        : 'text-[#858B95] hover:text-[#17191C] dark:hover:text-white'
+                    }`}
+                  >
+                    {isActive && (
+                      <motion.span
+                        layoutId="intel-risk-pill"
+                        transition={LIQUID_SPRING}
+                        aria-hidden="true"
+                        className="pointer-events-none absolute inset-0 rounded-lg bg-[#17191C] dark:bg-white"
+                      />
+                    )}
+                    <span className="relative z-10">{lvl}</span>
+                  </button>
+                );
+              })}
             </div>
 
             <div className="flex flex-wrap items-center gap-2">
@@ -625,6 +656,8 @@ export function AdminIntelligenceView({
           </div>
         </div>
       )}
+        </motion.div>
+      </AnimatePresence>
 
       {/* Quick Restock Modal */}
       <Modal

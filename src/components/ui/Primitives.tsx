@@ -157,7 +157,11 @@ export function StatCard({
   }[tone];
 
   return (
-    <div className="card-shell liquid-card-hover p-4 sm:p-5 flex flex-col justify-between gap-2.5 sm:gap-3 min-w-0">
+    <motion.div
+      whileHover={{ y: -2.5 }}
+      transition={LIQUID_SPRING}
+      className="card-shell liquid-card-hover p-4 sm:p-5 flex flex-col justify-between gap-2.5 sm:gap-3 min-w-0"
+    >
       <div className="flex items-center justify-between gap-2">
         <span className="text-xs font-medium text-[#858B95] dark:text-[#A1A5AE] truncate">{label}</span>
         {icon && (
@@ -174,7 +178,7 @@ export function StatCard({
           <p className="text-xs text-[#858B95] dark:text-[#A1A5AE] mt-1 line-clamp-2">{subtext}</p>
         )}
       </div>
-    </div>
+    </motion.div>
   );
 }
 
@@ -311,14 +315,19 @@ export function EmptyState({
   action?: React.ReactNode;
 }) {
   return (
-    <div className="card-shell p-6 sm:p-10 text-center flex flex-col items-center justify-center gap-3">
+    <motion.div
+      initial={{ opacity: 0, y: 8 }}
+      animate={{ opacity: 1, y: 0 }}
+      transition={{ duration: 0.24, ease: LIQUID_EASE }}
+      className="card-shell p-6 sm:p-10 text-center flex flex-col items-center justify-center gap-3"
+    >
       <div className="w-11 h-11 rounded-2xl bg-[#F7F8FA] dark:bg-[#22252B] text-[#858B95] flex items-center justify-center">
         <Package className="w-5 h-5" />
       </div>
       <h3 className="text-base font-semibold">{title}</h3>
       <p className="text-xs sm:text-sm text-[#858B95] dark:text-[#A1A5AE] max-w-md">{description}</p>
       {action && <div className="mt-2">{action}</div>}
-    </div>
+    </motion.div>
   );
 }
 
@@ -334,9 +343,11 @@ export function ProductImage({
   compact?: boolean;
 }) {
   const [failed, setFailed] = useState(false);
+  const [loaded, setLoaded] = useState(false);
 
   useEffect(() => {
     setFailed(false);
+    setLoaded(false);
   }, [src]);
 
   const cleanSrc = (src || '').trim();
@@ -357,8 +368,11 @@ export function ProductImage({
       src={cleanSrc}
       alt={alt}
       referrerPolicy="no-referrer"
+      onLoad={() => setLoaded(true)}
       onError={() => setFailed(true)}
-      className={`${className} ${compact ? 'rounded-xl' : 'rounded-2xl'} object-cover bg-[#F7F8FA] dark:bg-[#22252B]`}
+      className={`${className} ${compact ? 'rounded-xl' : 'rounded-2xl'} object-cover bg-[#F7F8FA] dark:bg-[#22252B] transition-opacity duration-300 ${
+        loaded ? 'opacity-100' : 'opacity-80'
+      }`}
     />
   );
 }

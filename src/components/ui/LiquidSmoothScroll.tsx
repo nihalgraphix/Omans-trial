@@ -15,13 +15,13 @@ let activeLenisInstance: Lenis | null = null;
  * Smoothly glides the viewport back to the top using Lenis when active,
  * falling back to native smooth scrolling when reduced motion is preferred.
  */
-export function smoothScrollToTop(immediate = false): void {
+export function smoothScrollToTop(immediate = false, duration = 0.72): void {
   if (typeof window === 'undefined') return;
   const reduced = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
   if (activeLenisInstance && !reduced) {
     activeLenisInstance.scrollTo(0, {
       immediate,
-      duration: immediate ? 0 : 0.85,
+      duration: immediate ? 0 : duration,
       easing: liquidScrollEase,
     });
     return;
@@ -34,8 +34,9 @@ export function smoothScrollToTop(immediate = false): void {
 
 /**
  * Global Lenis inertial smooth-scroll controller.
- * Keeps desktop wheel scrolling buttery and liquid while preserving native touch
- * momentum and automatically yielding to inner scrollable panes (modals, sidebars, chat).
+ * Keeps desktop wheel scrolling velvety and liquid while preserving native touch
+ * momentum, resizing automatically when any section expands/collapses, and yielding
+ * cleanly to inner scrollable panes, modals, and interactive Google Maps canvases.
  */
 export function LiquidSmoothScroll({ scrollKey }: { scrollKey: string }) {
   const prevKeyRef = useRef<string>(scrollKey);
@@ -61,6 +62,7 @@ export function LiquidSmoothScroll({ scrollKey }: { scrollKey: string }) {
             shouldPreventSmoothScrollNode({
               getAttribute: (name) => el?.getAttribute(name) ?? null,
               tagName: el.tagName,
+              className: typeof el.className === 'string' ? el.className : '',
               overflowY: style.overflowY,
               scrollHeight: el.scrollHeight,
               clientHeight: el.clientHeight,
@@ -83,8 +85,23 @@ export function LiquidSmoothScroll({ scrollKey }: { scrollKey: string }) {
     };
     rafId = window.requestAnimationFrame(raf);
 
+    // Keep Lenis scroll bounds seamlessly synced when any section resizes dynamically
+    let resizeRaf = 0;
+    let observer: ResizeObserver | null = null;
+    if (typeof ResizeObserver !== 'undefined' && document.body) {
+      observer = new ResizeObserver(() => {
+        if (resizeRaf) window.cancelAnimationFrame(resizeRaf);
+        resizeRaf = window.requestAnimationFrame(() => {
+          lenis.resize();
+        });
+      });
+      observer.observe(document.body);
+    }
+
     const handleMotionPrefChange = (e: MediaQueryListEvent) => {
       if (e.matches) {
+        observer?.disconnect();
+        if (resizeRaf) window.cancelAnimationFrame(resizeRaf);
         window.cancelAnimationFrame(rafId);
         lenis.destroy();
         if (activeLenisInstance === lenis) activeLenisInstance = null;
@@ -94,17 +111,23 @@ export function LiquidSmoothScroll({ scrollKey }: { scrollKey: string }) {
 
     return () => {
       motionMedia?.removeEventListener?.('change', handleMotionPrefChange);
+      observer?.disconnect();
+      if (resizeRaf) window.cancelAnimationFrame(resizeRaf);
       window.cancelAnimationFrame(rafId);
       lenis.destroy();
       if (activeLenisInstance === lenis) activeLenisInstance = null;
     };
   }, []);
 
-  // Glide smoothly to top when switching sections
+  // Glide smoothly to top and refresh bounds when switching sections
   useEffect(() => {
     if (prevKeyRef.current !== scrollKey) {
       prevKeyRef.current = scrollKey;
-      smoothScrollToTop(false);
+      smoothScrollToTop(false, 0.58);
+      if (activeLenisInstance) {
+        const id = window.requestAnimationFrame(() => activeLenisInstance?.resize());
+        return () => window.cancelAnimationFrame(id);
+      }
     }
   }, [scrollKey]);
 
@@ -117,8 +140,8 @@ export function LiquidSmoothScroll({ scrollKey }: { scrollKey: string }) {
 export function LiquidScrollProgress() {
   const { scrollYProgress } = useScroll();
   const smoothScaleX = useSpring(scrollYProgress, {
-    stiffness: 220,
-    damping: 32,
+    stiffness: 200,
+    damping: 30,
     restDelta: 0.001,
   });
   const [visible, setVisible] = useState(false);
@@ -172,7 +195,7 @@ export function LiquidBackToTop() {
           type="button"
           aria-label="Scroll back to top"
           title="Back to top"
-          onClick={() => smoothScrollToTop(false)}
+          onClick={() => smoothScrollToTop(false, 0.78)}
           initial={{ opacity: 0, scale: 0.82, y: 16 }}
           animate={{ opacity: 1, scale: 1, y: 0 }}
           exit={{ opacity: 0, scale: 0.82, y: 16 }}

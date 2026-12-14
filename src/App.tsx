@@ -1167,10 +1167,13 @@ function AppShell() {
         <main className="flex-1 p-3.5 sm:p-6 lg:p-8 pb-24 md:pb-8 max-w-[1600px] w-full mx-auto min-w-0">
           <AnimatePresence mode="wait">
             <motion.div
-              key={`${isSuperAdmin ? 'admin' : 'shop'}-${activeTab}`}
+              key={`${isSuperAdmin ? 'admin' : 'shop'}-${activeTab}-${
+                activeTab === 'shop-product-detail' ? selectedProductId || '' : ''
+              }`}
               initial={PAGE_TRANSITION.initial}
               animate={PAGE_TRANSITION.animate}
               exit={PAGE_TRANSITION.exit}
+              className="liquid-page-stage"
             >
               {renderContent()}
             </motion.div>

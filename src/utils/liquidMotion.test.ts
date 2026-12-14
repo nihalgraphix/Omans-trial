@@ -1,7 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  computeSectionStaggerMs,
   computeStaggerDelay,
+  getLiquidTransitionPreset,
   liquidScrollEase,
   shouldPreventSmoothScrollNode,
 } from './liquidMotion';
@@ -23,15 +25,29 @@ test('Liquid Motion & Smooth Scroll utilities', async (t) => {
     assert.ok(liquidScrollEase(0.5) > 0.95);
   });
 
-  await t.test('computeStaggerDelay caps long list animations to keep responsiveness crisp', () => {
+  await t.test('computeStaggerDelay and computeSectionStaggerMs cap long lists to stay snappy', () => {
     assert.equal(computeStaggerDelay(-1), 0);
     assert.equal(computeStaggerDelay(0), 0);
     assert.equal(computeStaggerDelay(1, 0.03, 0.2), 0.03);
     assert.equal(computeStaggerDelay(5, 0.03, 0.2), 0.15);
     assert.equal(computeStaggerDelay(50, 0.03, 0.2), 0.2);
+
+    assert.equal(computeSectionStaggerMs(-2), 0);
+    assert.equal(computeSectionStaggerMs(0), 0);
+    assert.equal(computeSectionStaggerMs(3, 32, 192), 96);
+    assert.equal(computeSectionStaggerMs(20, 32, 192), 192);
   });
 
-  await t.test('shouldPreventSmoothScrollNode protects modals, inputs, and scrollable inner panes', () => {
+  await t.test('getLiquidTransitionPreset returns fast, compositor-friendly timings across all layers', () => {
+    for (const kind of ['page', 'tab', 'card', 'modal'] as const) {
+      const preset = getLiquidTransitionPreset(kind);
+      assert.ok(preset.durationMs > 0 && preset.durationMs <= 300, `${kind} duration within 300ms`);
+      assert.ok(preset.offsetY >= 0 && preset.offsetY <= 20, `${kind} offset restrained`);
+      assert.ok(preset.scaleFrom >= 0.95 && preset.scaleFrom <= 1, `${kind} scale subtle`);
+    }
+  });
+
+  await t.test('shouldPreventSmoothScrollNode protects modals, inputs, Google Maps, and scrollable inner panes', () => {
     assert.equal(shouldPreventSmoothScrollNode(null), false);
     assert.equal(
       shouldPreventSmoothScrollNode({
@@ -42,6 +58,19 @@ test('Liquid Motion & Smooth Scroll utilities', async (t) => {
     assert.equal(
       shouldPreventSmoothScrollNode({
         getAttribute: (name) => (name === 'role' ? 'dialog' : null),
+      }),
+      true
+    );
+    assert.equal(
+      shouldPreventSmoothScrollNode({
+        getAttribute: (name) => (name === 'role' ? 'application' : null),
+      }),
+      true
+    );
+    assert.equal(
+      shouldPreventSmoothScrollNode({
+        tagName: 'DIV',
+        className: 'gm-style custom-map-layer',
       }),
       true
     );

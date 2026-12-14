@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { motion } from 'motion/react';
-import { computeStaggerDelay, LIQUID_EASE } from '../../utils/liquidMotion';
+import { computeStaggerDelay, LIQUID_EASE, LIQUID_SPRING } from '../../utils/liquidMotion';
 import {
   Area,
   AreaChart,
@@ -521,31 +521,52 @@ export function ShopCatalogView({
           <button
             type="button"
             onClick={() => setCategoryId('all')}
-            className={`px-3.5 py-2 text-xs font-medium rounded-xl whitespace-nowrap shrink-0 ${
+            className={`relative px-3.5 py-2 text-xs font-medium rounded-xl whitespace-nowrap shrink-0 transition-colors ${
               categoryId === 'all'
-                ? 'bg-[#17191C] text-white dark:bg-[#F5F5F5] dark:text-[#101114]'
-                : 'bg-white dark:bg-[#191B20] border border-[#E9EBEF] dark:border-[#30333A] text-[#858B95]'
+                ? 'text-white dark:text-[#101114]'
+                : 'bg-white dark:bg-[#191B20] border border-[#E9EBEF] dark:border-[#30333A] text-[#858B95] hover:text-[#17191C] dark:hover:text-white'
             }`}
           >
-            All Categories
+            {categoryId === 'all' && (
+              <motion.span
+                layoutId="shop-catalog-category-pill"
+                transition={LIQUID_SPRING}
+                aria-hidden="true"
+                className="pointer-events-none absolute inset-0 rounded-xl bg-[#17191C] dark:bg-[#F5F5F5]"
+              />
+            )}
+            <span className="relative z-10">All Categories</span>
           </button>
           {categories
             .filter((c) => c.active)
-            .map((cat) => (
-              <button
-                key={cat.id}
-                type="button"
-                onClick={() => setCategoryId(cat.id)}
-                className={`px-3.5 py-2 text-xs font-medium rounded-xl inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 ${
-                  categoryId === cat.id
-                    ? 'bg-[#17191C] text-white dark:bg-[#F5F5F5] dark:text-[#101114]'
-                    : 'bg-white dark:bg-[#191B20] border border-[#E9EBEF] dark:border-[#30333A] text-[#858B95]'
-                }`}
-              >
-                {cat.imageUrl && <CategoryIcon src={cat.imageUrl} name={cat.name} size="xs" />}
-                <span>{cat.name}</span>
-              </button>
-            ))}
+            .map((cat) => {
+              const isActive = categoryId === cat.id;
+              return (
+                <button
+                  key={cat.id}
+                  type="button"
+                  onClick={() => setCategoryId(cat.id)}
+                  className={`relative px-3.5 py-2 text-xs font-medium rounded-xl inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-colors ${
+                    isActive
+                      ? 'text-white dark:text-[#101114]'
+                      : 'bg-white dark:bg-[#191B20] border border-[#E9EBEF] dark:border-[#30333A] text-[#858B95] hover:text-[#17191C] dark:hover:text-white'
+                  }`}
+                >
+                  {isActive && (
+                    <motion.span
+                      layoutId="shop-catalog-category-pill"
+                      transition={LIQUID_SPRING}
+                      aria-hidden="true"
+                      className="pointer-events-none absolute inset-0 rounded-xl bg-[#17191C] dark:bg-[#F5F5F5]"
+                    />
+                  )}
+                  <span className="relative z-10 inline-flex items-center gap-1.5">
+                    {cat.imageUrl && <CategoryIcon src={cat.imageUrl} name={cat.name} size="xs" />}
+                    <span>{cat.name}</span>
+                  </span>
+                </button>
+              );
+            })}
         </div>
       </div>
 
