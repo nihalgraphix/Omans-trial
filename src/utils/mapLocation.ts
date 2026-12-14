@@ -141,3 +141,35 @@ export function resolveAddressAfterPinMove(
   }
   return `Pinned Location (${formatCoordinatePair(lat, lng, 5)})`;
 }
+
+/**
+ * Computes straight-line distance in kilometers between two coordinates using Haversine formula.
+ */
+export function computeHaversineKm(a: GeoCoords, b: GeoCoords): number {
+  const safeA = sanitizeCoordinates(a.lat, a.lng);
+  const safeB = sanitizeCoordinates(b.lat, b.lng);
+  const R = 6371;
+  const toRad = (deg: number) => (deg * Math.PI) / 180;
+  const dLat = toRad(safeB.lat - safeA.lat);
+  const dLng = toRad(safeB.lng - safeA.lng);
+  const sinLat = Math.sin(dLat / 2);
+  const sinLng = Math.sin(dLng / 2);
+  const h =
+    sinLat * sinLat +
+    Math.cos(toRad(safeA.lat)) * Math.cos(toRad(safeB.lat)) * sinLng * sinLng;
+  const km = 2 * R * Math.asin(Math.min(1, Math.sqrt(h)));
+  return Math.round(km * 100) / 100;
+}
+
+/**
+ * Returns a human-readable map detail scale label for the active Google Maps zoom level.
+ */
+export function describeZoomLevel(zoom: number): string {
+  const z = Math.round(zoom);
+  if (z >= 19) return 'Gate Precision';
+  if (z >= 17) return 'Building Detail';
+  if (z >= 15) return 'Street View';
+  if (z >= 12) return 'City District';
+  if (z >= 8) return 'Regional';
+  return 'Country Scale';
+}

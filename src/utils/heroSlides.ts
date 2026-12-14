@@ -94,6 +94,87 @@ export function sanitizeHeroSlides(slides: HeroSlide[]): HeroSlide[] {
     });
 }
 
+export const BANNER_SPEC = {
+  aspectRatioLabel: '8:3',
+  aspectRatioAltLabel: '16:6',
+  targetRatio: 8 / 3,
+  recommendedUrlWidth: 1600,
+  recommendedUrlHeight: 600,
+  retinaUrlWidth: 2400,
+  retinaUrlHeight: 900,
+  uploadMaxWidth: 960,
+  uploadMaxHeight: 360,
+  minWidth: 960,
+  minHeight: 360,
+  maxUploadDataUrlLength: 88000,
+} as const;
+
+export interface BannerDimensionAnalysis {
+  width: number;
+  height: number;
+  ratio: number;
+  ratioLabel: string;
+  status: 'exact' | 'good' | 'mismatch';
+  isLowRes: boolean;
+  message: string;
+}
+
+/**
+ * Evaluates a banner image's natural pixel dimensions against the locked 8:3 storefront frame
+ * so admins immediately see whether their banner matches the constant multi-device aspect ratio.
+ */
+export function analyzeBannerImageDimensions(
+  width: number,
+  height: number
+): BannerDimensionAnalysis | null {
+  if (!Number.isFinite(width) || !Number.isFinite(height) || width <= 0 || height <= 0) {
+    return null;
+  }
+  const cleanW = Math.round(width);
+  const cleanH = Math.round(height);
+  const ratio = cleanW / cleanH;
+  const deviation = Math.abs(ratio - BANNER_SPEC.targetRatio) / BANNER_SPEC.targetRatio;
+  const isLowRes = cleanW < BANNER_SPEC.minWidth || cleanH < BANNER_SPEC.minHeight;
+  const ratioLabel = `${ratio.toFixed(2)}:1`;
+
+  if (deviation <= 0.05) {
+    return {
+      width: cleanW,
+      height: cleanH,
+      ratio,
+      ratioLabel,
+      status: 'exact',
+      isLowRes,
+      message: isLowRes
+        ? `Exact 8:3 ratio, but under ${BANNER_SPEC.minWidth} × ${BANNER_SPEC.minHeight} px (may look soft on large screens).`
+        : 'Exact 8:3 ratio match — displays identically on mobile, tablet, and desktop.',
+    };
+  }
+
+  if (deviation <= 0.16) {
+    return {
+      width: cleanW,
+      height: cleanH,
+      ratio,
+      ratioLabel,
+      status: 'good',
+      isLowRes,
+      message: 'Close to 8:3 ratio — minor edge crop will apply uniformly across all devices.',
+    };
+  }
+
+  const direction = ratio > BANNER_SPEC.targetRatio ? 'horizontally (left/right)' : 'vertically (top/bottom)';
+  return {
+    width: cleanW,
+    height: cleanH,
+    ratio,
+    ratioLabel,
+    status: 'mismatch',
+    isLowRes,
+    message: `Ratio ${ratioLabel} differs from 8:3 (${BANNER_SPEC.targetRatio.toFixed(2)}:1) — image will crop ${direction}. Recommended: ${BANNER_SPEC.recommendedUrlWidth} × ${BANNER_SPEC.recommendedUrlHeight} px or ${BANNER_SPEC.uploadMaxWidth} × ${BANNER_SPEC.uploadMaxHeight} px.`,
+  };
+}
+
 export function createBlankHeroSlide(index: number): HeroSlide {
   return {
     id: `custom-slide-${Date.now().toString(36)}-${index + 1}`,

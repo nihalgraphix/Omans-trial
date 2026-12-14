@@ -122,4 +122,33 @@ test('Hero Slider utilities (no presets)', async (t) => {
     assert.equal(cleaned[0].title, 'Title');
     assert.equal(cleaned[0].imageUrl, '');
   });
+
+  await t.test('evaluates banner pixel dimensions against constant 8:3 spec', async () => {
+    const { analyzeBannerImageDimensions, BANNER_SPEC } = await import('./heroSlides');
+    assert.equal(BANNER_SPEC.aspectRatioLabel, '8:3');
+    assert.equal(BANNER_SPEC.recommendedUrlWidth, 1600);
+    assert.equal(BANNER_SPEC.recommendedUrlHeight, 600);
+    assert.equal(BANNER_SPEC.uploadMaxWidth, 960);
+    assert.equal(BANNER_SPEC.uploadMaxHeight, 360);
+
+    const exactHd = analyzeBannerImageDimensions(1600, 600);
+    assert.ok(exactHd);
+    assert.equal(exactHd.status, 'exact');
+    assert.equal(exactHd.isLowRes, false);
+
+    const exactUpload = analyzeBannerImageDimensions(960, 360);
+    assert.ok(exactUpload);
+    assert.equal(exactUpload.status, 'exact');
+    assert.equal(exactUpload.isLowRes, false);
+
+    const lowRes = analyzeBannerImageDimensions(480, 180);
+    assert.ok(lowRes);
+    assert.equal(lowRes.status, 'exact');
+    assert.equal(lowRes.isLowRes, true);
+
+    const mismatch = analyzeBannerImageDimensions(1200, 800);
+    assert.ok(mismatch);
+    assert.equal(mismatch.status, 'mismatch');
+    assert.equal(analyzeBannerImageDimensions(0, 0), null);
+  });
 });

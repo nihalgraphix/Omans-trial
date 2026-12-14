@@ -5,6 +5,7 @@ import {
   BarChart,
   CartesianGrid,
   Cell,
+  LabelList,
   Pie,
   PieChart,
   ResponsiveContainer,
@@ -27,12 +28,14 @@ import { useApp } from '../../contexts/AppContext';
 import { Modal } from '../ui/Primitives';
 import {
   computeStorageAnalytics,
+  computeStoragePercentageBars,
   EMPTY_BROWSER_JUNK,
   formatStorageBytes,
   inspectBrowserJunkMetrics,
   type BrowserJunkMetrics,
   type JunkCategoryId,
   type StorageBreakdownItem,
+  type StoragePercentBasis,
   type StorageSnapshotInput,
 } from '../../utils/storageAnalytics';
 import { darkenHex, getChartPalette, normalizeHexColor } from '../../utils/themeColor';
@@ -58,6 +61,7 @@ function StorageTooltip({
   active,
   payload,
   totalBytes,
+  percentLabel,
 }: {
   active?: boolean;
   payload?: Array<{
@@ -68,12 +72,16 @@ function StorageTooltip({
       label?: string;
       bytes?: number;
       percent?: number;
+      percentValue?: number;
+      percentOfUsed?: number;
+      percentOfCapacity?: number;
       count?: number;
       itemCount?: number;
       detail?: string;
     };
   }>;
   totalBytes: number;
+  percentLabel?: string;
 }) {
   if (!active || !payload || payload.length === 0) return null;
   const entry = payload[0];
@@ -81,7 +89,9 @@ function StorageTooltip({
   const label = data.name || data.label || entry.name || 'Storage';
   const bytes = Number(data.bytes ?? entry.value ?? 0);
   const pct =
-    typeof data.percent === 'number'
+    typeof data.percentValue === 'number'
+      ? data.percentValue
+      : typeof data.percent === 'number'
       ? data.percent
       : totalBytes > 0
       ? Math.round((bytes / totalBytes) * 10000) / 100
@@ -92,11 +102,14 @@ function StorageTooltip({
     <div className="rounded-xl border border-[#E9EBEF] dark:border-[#30333A] bg-white dark:bg-[#191B20] px-3 py-2 shadow-lg text-xs">
       <div className="font-semibold text-[#17191C] dark:text-[#F5F5F5]">{label}</div>
       <div className="mt-1 flex items-center gap-2 font-mono-num text-[#525866] dark:text-[#A1A5AE]">
+        <span className="font-semibold text-[var(--accent)]">
+          {formatCompactPercent(pct, bytes)}
+          {percentLabel ? ` ${percentLabel}` : ''}
+        </span>
+        <span aria-hidden="true">·</span>
         <span className="font-semibold text-[#17191C] dark:text-[#F5F5F5]">
           {formatStorageBytes(bytes)}
         </span>
-        <span aria-hidden="true">·</span>
-        <span>{formatCompactPercent(pct, bytes)}</span>
         {typeof count === 'number' && count > 0 && (
           <>
             <span aria-hidden="true">·</span>
@@ -106,6 +119,14 @@ function StorageTooltip({
           </>
         )}
       </div>
+      {typeof data.percentOfUsed === 'number' &&
+        typeof data.percentOfCapacity === 'number' &&
+        data.percentOfUsed > 0 && (
+          <div className="mt-0.5 text-[11px] font-mono-num text-[#858B95]">
+            {formatCompactPercent(data.percentOfUsed, bytes)} of used ·{' '}
+            {formatCompactPercent(data.percentOfCapacity, bytes)} of total capacity
+          </div>
+        )}
       {data.detail && (
         <div className="mt-0.5 text-[11px] text-[#858B95]">{data.detail}</div>
       )}
@@ -198,6 +219,7 @@ export function StorageAnalyticsContent({
   const [browserJunk, setBrowserJunk] = useState<BrowserJunkMetrics>(EMPTY_BROWSER_JUNK);
   const [scanning, setScanning] = useState(false);
   const [viewMode, setViewMode] = useState<BreakdownViewMode>('graph');
+  const [percentBasis, setPercentBasis] = useState<StoragePercentBasis>('used');
   const [hoveredPrimaryKey, setHoveredPrimaryKey] = useState<
     'image' | 'text' | 'junk' | 'free' | null
   >(null);
@@ -285,28 +307,11 @@ export function StorageAnalyticsContent({
   );
 
   const graphBarData = useMemo(
-    () =>
-      report.topConsumersBar.map((item) => ({
-        ...item,
-        logBytes:
-          item.bytes > 0 ? Math.log(Math.max(1, item.bytes)) / Math.log(1024) : 0,
-      })),
-    [report.topConsumersBar]
+    () => computeStoragePercentageBars(report, percentBasis),
+    [report, percentBasis]
   );
 
-  const maxLogTick = useMemo(() => {
-    const maxBytes = Math.max(report.capacity.cloudCapacityBytes, 1024 * 1024);
-    const units = Math.log(maxBytes) / Math.log(1024);
-    return Math.max(2, Math.ceil(units - 1e-9));
-  }, [report.capacity.cloudCapacityBytes]);
-
-  const logAxisTicks = useMemo(() => {
-    const ticks: number[] = [];
-    for (let i = 0; i <= maxLogTick; i++) {
-      ticks.push(i);
-    }
-    return ticks;
-  }, [maxLogTick]);
+  const percentAxisTicks = useMemo(() => [0, 25, 50, 75, 100], []);
 
   const selectedBuckets = useMemo(
     () => report.junkBuckets.filter((b) => selectedJunk[b.id] && b.itemCount > 0),
@@ -418,15 +423,20 @@ export function StorageAnalyticsContent({
       };
     }
     return {
-      title: 'Storage Footprint by Category',
-      subtitle: 'Available Space compared alongside top Image, Text, and Junk storage buckets',
-      items: report.topConsumersBar,
+      title: 'Storage Share by Percentage (%)',
+      subtitle:
+        percentBasis === 'used'
+          ? 'Exact percentage (0%–100%) of active Used Storage across Image, Text, and Junk buckets'
+          : 'Exact percentage (0%–100%) of Total Storage Capacity including Available Space',
+      items: graphBarData,
       colors: basePalette,
-      totalBytes: capacityTotalBytes,
+      totalBytes: percentBasis === 'used' ? report.totalBytes : capacityTotalBytes,
       emptyText: 'No storage usage recorded yet.',
     };
   }, [
     viewMode,
+    percentBasis,
+    graphBarData,
     report,
     imagePalette,
     textPalette,
@@ -742,7 +752,12 @@ export function StorageAnalyticsContent({
                       })}
                     </Pie>
                     <Tooltip
-                      content={<StorageTooltip totalBytes={capacityTotalBytes} />}
+                      content={
+                        <StorageTooltip
+                          totalBytes={capacityTotalBytes}
+                          percentLabel="of capacity"
+                        />
+                      }
                     />
                   </PieChart>
                 </ResponsiveContainer>
@@ -753,23 +768,26 @@ export function StorageAnalyticsContent({
                         {focusedPrimarySlice.name}
                       </span>
                       <span className="text-base font-semibold font-mono-num text-[#17191C] dark:text-[#F5F5F5]">
-                        {formatStorageBytes(focusedPrimarySlice.bytes)}
-                      </span>
-                      <span className="text-[10px] text-[#858B95] font-mono-num">
                         {formatCompactPercent(
                           focusedPrimarySlice.percent,
                           focusedPrimarySlice.bytes
                         )}
                       </span>
+                      <span className="text-[10px] text-[#858B95] font-mono-num">
+                        {formatStorageBytes(focusedPrimarySlice.bytes)}
+                      </span>
                     </>
                   ) : (
                     <>
-                      <span className="text-[10px] text-[#858B95]">Used</span>
+                      <span className="text-[10px] text-[#858B95]">Used Capacity</span>
                       <span className="text-base font-semibold font-mono-num text-[#17191C] dark:text-[#F5F5F5]">
-                        {formatStorageBytes(report.totalBytes)}
+                        {formatCompactPercent(
+                          report.capacity.cloudUsedPercent,
+                          report.totalBytes
+                        )}
                       </span>
                       <span className="text-[10px] text-[#858B95] font-mono-num">
-                        of {formatStorageBytes(report.capacity.cloudCapacityBytes)}
+                        {formatStorageBytes(report.totalBytes)} / {formatStorageBytes(report.capacity.cloudCapacityBytes)}
                       </span>
                     </>
                   )}
@@ -830,51 +848,92 @@ export function StorageAnalyticsContent({
 
         {/* Right: Switchable Breakdown Graph & Dedicated Image / Text / Junk Pie Charts */}
         <div className="lg:col-span-7 lg:pl-6 lg:border-l lg:border-[#E9EBEF] lg:dark:border-[#30333A] flex flex-col justify-between space-y-4">
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-            <div>
-              <h3 className="text-sm font-semibold">{subPieMeta.title}</h3>
-              <p className="text-xs text-[#858B95] mt-0.5">{subPieMeta.subtitle}</p>
+          <div className="flex flex-col gap-2.5">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div>
+                <h3 className="text-sm font-semibold">{subPieMeta.title}</h3>
+                <p className="text-xs text-[#858B95] mt-0.5">{subPieMeta.subtitle}</p>
+              </div>
+
+              {/* Interactive Segmented Chart Switcher */}
+              <div
+                role="tablist"
+                aria-label="Storage breakdown chart view"
+                className="inline-flex items-center gap-1 p-1 rounded-xl bg-[#F4F5F8] dark:bg-[#14161B] border border-[#E9EBEF] dark:border-[#2B2E36] self-start sm:self-auto"
+              >
+                {(
+                  [
+                    { id: 'graph', label: '% Graph' },
+                    { id: 'image', label: 'Image Pie' },
+                    { id: 'text', label: 'Text Pie' },
+                    { id: 'junk', label: 'Junk Pie' },
+                  ] as const
+                ).map((tab) => {
+                  const active = viewMode === tab.id;
+                  return (
+                    <button
+                      key={tab.id}
+                      type="button"
+                      role="tab"
+                      aria-selected={active}
+                      onClick={() => {
+                        setHoveredSubId(null);
+                        setViewMode(tab.id);
+                      }}
+                      className={`px-2.5 py-1.5 text-xs font-medium rounded-lg transition-colors whitespace-nowrap shrink-0 ${
+                        active
+                          ? 'bg-[var(--accent)] text-[var(--accent-foreground)] shadow-xs'
+                          : 'text-[#525866] dark:text-[#A1A5AE] hover:text-[#17191C] dark:hover:text-white'
+                      }`}
+                    >
+                      {tab.label}
+                    </button>
+                  );
+                })}
+              </div>
             </div>
 
-            {/* Interactive Segmented Chart Switcher */}
-            <div
-              role="tablist"
-              aria-label="Storage breakdown chart view"
-              className="inline-flex items-center gap-1 p-1 rounded-xl bg-[#F4F5F8] dark:bg-[#14161B] border border-[#E9EBEF] dark:border-[#2B2E36] self-start sm:self-auto"
-            >
-              {(
-                [
-                  { id: 'graph', label: 'All Graph' },
-                  { id: 'image', label: 'Image Pie' },
-                  { id: 'text', label: 'Text Pie' },
-                  { id: 'junk', label: 'Junk Pie' },
-                ] as const
-              ).map((tab) => {
-                const active = viewMode === tab.id;
-                return (
+            {viewMode === 'graph' && (
+              <div className="flex flex-wrap items-center justify-between gap-2 text-[11px]">
+                <span className="text-[#858B95]">Percentage Scale (0% – 100%):</span>
+                <div
+                  role="group"
+                  aria-label="Percentage scale basis"
+                  className="inline-flex items-center gap-1 p-0.5 rounded-lg bg-[#F4F5F8] dark:bg-[#14161B] border border-[#E9EBEF] dark:border-[#2B2E36]"
+                >
                   <button
-                    key={tab.id}
                     type="button"
-                    role="tab"
-                    aria-selected={active}
-                    onClick={() => setViewMode(tab.id)}
-                    className={`px-2.5 py-1.5 text-xs font-medium rounded-lg transition-colors whitespace-nowrap shrink-0 ${
-                      active
-                        ? 'bg-[var(--accent)] text-[var(--accent-foreground)] shadow-xs'
-                        : 'text-[#525866] dark:text-[#A1A5AE] hover:text-[#17191C] dark:hover:text-white'
+                    onClick={() => setPercentBasis('used')}
+                    aria-pressed={percentBasis === 'used'}
+                    className={`px-2.5 py-1 rounded-md font-medium transition-colors ${
+                      percentBasis === 'used'
+                        ? 'bg-white dark:bg-[#22252B] text-[#17191C] dark:text-white shadow-xs'
+                        : 'text-[#616771] dark:text-[#A1A5AE] hover:text-[#17191C] dark:hover:text-white'
                     }`}
                   >
-                    {tab.label}
+                    % of Used Storage
                   </button>
-                );
-              })}
-            </div>
+                  <button
+                    type="button"
+                    onClick={() => setPercentBasis('capacity')}
+                    aria-pressed={percentBasis === 'capacity'}
+                    className={`px-2.5 py-1 rounded-md font-medium transition-colors ${
+                      percentBasis === 'capacity'
+                        ? 'bg-white dark:bg-[#22252B] text-[#17191C] dark:text-white shadow-xs'
+                        : 'text-[#616771] dark:text-[#A1A5AE] hover:text-[#17191C] dark:hover:text-white'
+                    }`}
+                  >
+                    % of Total Capacity (+ Available Space)
+                  </button>
+                </div>
+              </div>
+            )}
           </div>
 
           <div className="h-[260px] w-full overflow-hidden">
             <AnimatePresence mode="wait">
               <motion.div
-                key={viewMode}
+                key={`${viewMode}-${percentBasis}`}
                 initial={{ opacity: 0, y: 6 }}
                 animate={{ opacity: 1, y: 0 }}
                 exit={{ opacity: 0, y: -6 }}
@@ -891,10 +950,10 @@ export function StorageAnalyticsContent({
                 ) : viewMode === 'graph' ? (
                   <ResponsiveContainer width="100%" height="100%">
                     <BarChart
-                      key="storage-bar-graph"
+                      key={`storage-bar-graph-${percentBasis}`}
                       data={graphBarData}
                       layout="vertical"
-                      margin={{ top: 4, right: 16, left: 4, bottom: 4 }}
+                      margin={{ top: 4, right: 56, left: 4, bottom: 4 }}
                     >
                       <CartesianGrid
                         strokeDasharray="3 3"
@@ -903,37 +962,39 @@ export function StorageAnalyticsContent({
                       />
                       <XAxis
                         type="number"
-                        domain={[0, maxLogTick]}
-                        ticks={logAxisTicks}
+                        domain={[0, 100]}
+                        ticks={percentAxisTicks}
                         tick={{ fontSize: 11, fill: '#858B95' }}
-                        tickFormatter={(v) => {
-                          const n = Number(v || 0);
-                          if (n <= 0) return '0 B';
-                          if (n === 1) return '1 KB';
-                          if (n === 2) return '1 MB';
-                          if (n === 3) return '1 GB';
-                          return formatStorageBytes(Math.pow(1024, n));
-                        }}
+                        tickFormatter={(v) => `${Number(v || 0)}%`}
                       />
                       <YAxis
                         dataKey="label"
                         type="category"
-                        width={162}
+                        width={158}
                         interval={0}
                         tick={{ fontSize: 11, fill: '#858B95' }}
                         tickFormatter={(v: string) =>
-                          v.length > 21 ? `${v.slice(0, 20)}…` : v
+                          v.length > 18 ? `${v.slice(0, 17)}…` : v
                         }
                       />
                       <Tooltip
-                        content={<StorageTooltip totalBytes={capacityTotalBytes} />}
+                        content={
+                          <StorageTooltip
+                            totalBytes={
+                              percentBasis === 'used' ? report.totalBytes : capacityTotalBytes
+                            }
+                            percentLabel={
+                              percentBasis === 'used' ? 'of used' : 'of capacity'
+                            }
+                          />
+                        }
                       />
                       <Bar
-                        dataKey="logBytes"
-                        name="Storage Footprint"
+                        dataKey="percentValue"
+                        name="Storage Share (%)"
                         radius={[0, 6, 6, 0]}
                         maxBarSize={20}
-                        minPointSize={8}
+                        minPointSize={6}
                         animationDuration={460}
                         animationEasing="ease-out"
                       >
@@ -951,6 +1012,23 @@ export function StorageAnalyticsContent({
                             onMouseLeave={() => setHoveredPrimaryKey(null)}
                           />
                         ))}
+                        <LabelList
+                          dataKey="percentValue"
+                          position="right"
+                          offset={6}
+                          formatter={(val: unknown) => {
+                            const n = Number(val ?? 0);
+                            if (!Number.isFinite(n) || n <= 0) return '<0.01%';
+                            if (n < 0.1) return `${n.toFixed(2)}%`;
+                            return `${n.toFixed(1)}%`;
+                          }}
+                          style={{
+                            fontSize: 11,
+                            fontWeight: 600,
+                            fill: '#858B95',
+                            fontVariantNumeric: 'tabular-nums',
+                          }}
+                        />
                       </Bar>
                     </BarChart>
                   </ResponsiveContainer>
@@ -993,16 +1071,46 @@ export function StorageAnalyticsContent({
                             ))}
                           </Pie>
                           <Tooltip
-                            content={<StorageTooltip totalBytes={subPieMeta.totalBytes} />}
+                            content={
+                              <StorageTooltip
+                                totalBytes={subPieMeta.totalBytes}
+                                percentLabel="of category"
+                              />
+                            }
                           />
                         </PieChart>
                       </ResponsiveContainer>
-                      <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center text-center px-2">
-                        <span className="text-[10px] text-[#858B95]">Subtotal</span>
-                        <span className="text-sm font-semibold font-mono-num">
-                          {formatStorageBytes(subPieMeta.totalBytes)}
-                        </span>
-                      </div>
+                      {(() => {
+                        const focusedSub = hoveredSubId
+                          ? subPieMeta.items.find((i) => i.id === hoveredSubId) || null
+                          : null;
+                        const subPct =
+                          focusedSub && subPieMeta.totalBytes > 0
+                            ? (focusedSub.bytes / subPieMeta.totalBytes) * 100
+                            : viewMode === 'image'
+                            ? report.imagePercent
+                            : viewMode === 'text'
+                            ? report.textPercent
+                            : report.junkPercent;
+                        return (
+                          <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center text-center px-2">
+                            <span className="text-[10px] text-[#858B95] truncate max-w-[92px]">
+                              {focusedSub ? focusedSub.label : 'Share of Used'}
+                            </span>
+                            <span className="text-sm font-semibold font-mono-num text-[#17191C] dark:text-[#F5F5F5]">
+                              {formatCompactPercent(
+                                subPct,
+                                focusedSub ? focusedSub.bytes : subPieMeta.totalBytes
+                              )}
+                            </span>
+                            <span className="text-[10px] text-[#858B95] font-mono-num">
+                              {formatStorageBytes(
+                                focusedSub ? focusedSub.bytes : subPieMeta.totalBytes
+                              )}
+                            </span>
+                          </div>
+                        );
+                      })()}
                     </div>
                     <div className="sm:col-span-7 divide-y divide-[#E9EBEF] dark:divide-[#2B2E36] text-xs">
                       {subPieMeta.items.map((item, idx) => {
@@ -1031,7 +1139,10 @@ export function StorageAnalyticsContent({
                               <span className="truncate font-medium">{item.label}</span>
                             </div>
                             <span className="font-mono-num text-[#525866] dark:text-[#A1A5AE] shrink-0">
-                              {formatStorageBytes(item.bytes)} · {pct.toFixed(0)}%
+                              <strong className="font-semibold text-[#17191C] dark:text-[#F5F5F5]">
+                                {formatCompactPercent(pct, item.bytes)}
+                              </strong>{' '}
+                              · {formatStorageBytes(item.bytes)}
                             </span>
                           </div>
                         );
@@ -1046,8 +1157,10 @@ export function StorageAnalyticsContent({
           <div className="text-[11px] text-[#858B95] flex flex-wrap items-center justify-between gap-2 pt-1">
             <span>
               {viewMode === 'graph'
-                ? 'Log scale (0 B → 1 GB) compares Available Space alongside KB/MB storage buckets.'
-                : 'Switch tabs to inspect dedicated Pie Charts for Image, Text, and Junk storage.'}
+                ? percentBasis === 'used'
+                  ? 'Bars show exact 0%–100% share of active Used Storage across Image, Text, and Junk.'
+                  : 'Bars show exact 0%–100% share of Total Capacity including Available Space.'
+                : 'Switch tabs to inspect percentage Pie Charts for Image, Text, and Junk storage.'}
             </span>
             <span className="font-mono-num">
               {subPieMeta.items.length} active bucket{subPieMeta.items.length === 1 ? '' : 's'}

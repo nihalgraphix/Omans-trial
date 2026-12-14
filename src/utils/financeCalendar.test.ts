@@ -112,3 +112,36 @@ test('countRecordsByDate aggregates activity counts and toLedgerPeriodArgs maps 
 
   assert.equal(formatCalendarFilterLabel(DEFAULT_FINANCE_CALENDAR), 'All Dates');
 });
+
+test('computeFloatingPopoverPosition clamps horizontally and flips above when bottom space is tight', async () => {
+  const { computeFloatingPopoverPosition } = await import('./financeCalendar.ts');
+
+  // Normal placement below anchor
+  const bottomPos = computeFloatingPopoverPosition(
+    { top: 100, bottom: 140, left: 40, right: 200 },
+    { width: 1280, height: 800 },
+    { maxWidth: 348, estimatedHeight: 420 }
+  );
+  assert.equal(bottomPos.placement, 'bottom');
+  assert.equal(bottomPos.left, 40);
+  assert.equal(bottomPos.top, 148);
+  assert.equal(bottomPos.width, 348);
+
+  // Near bottom edge -> flips above trigger
+  const topFlip = computeFloatingPopoverPosition(
+    { top: 680, bottom: 720, left: 100, right: 260 },
+    { width: 1280, height: 800 },
+    { maxWidth: 348, estimatedHeight: 420 }
+  );
+  assert.equal(topFlip.placement, 'top');
+  assert.ok(topFlip.top < 680);
+
+  // Near right edge on narrow mobile -> clamps left inside viewport margin
+  const clamped = computeFloatingPopoverPosition(
+    { top: 80, bottom: 120, left: 320, right: 380 },
+    { width: 390, height: 844 },
+    { maxWidth: 348, estimatedHeight: 420, margin: 12 }
+  );
+  assert.ok(clamped.left >= 12);
+  assert.ok(clamped.left + clamped.width <= 390 - 12);
+});

@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {
   AUDIT_LOG_KEEP_RECENT,
   computeStorageAnalytics,
+  computeStoragePercentageBars,
   computeStoragePieWeights,
   formatStorageBytes,
   measureUtf8Bytes,
@@ -342,4 +343,25 @@ test('computeStoragePieWeights orders slices proportionally to bar sizes while k
   assert.ok(weights.text > 0, 'Non-zero Text slice should still remain visible');
   const sum = weights.image + weights.text + weights.junk + weights.free;
   assert.ok(Math.abs(sum - 100) <= 0.1, `Expected weights to sum to ~100, got ${sum}`);
+});
+
+test('computeStoragePercentageBars produces accurate 0%-100% rows for both used and capacity bases', () => {
+  const snapshot = makeBaseSnapshot();
+  const report = computeStorageAnalytics(snapshot);
+
+  const usedRows = computeStoragePercentageBars(report, 'used');
+  assert.ok(usedRows.length > 0);
+  assert.equal(usedRows.some((r) => r.category === 'free'), false);
+  for (const row of usedRows) {
+    assert.ok(row.percentValue >= 0 && row.percentValue <= 100);
+    assert.equal(row.percentValue, row.percentOfUsed);
+  }
+  const usedSum = usedRows.reduce((s, r) => s + r.percentValue, 0);
+  assert.ok(usedSum > 90 && usedSum <= 100.5, `Expected top used buckets to sum near 100%, got ${usedSum}`);
+
+  const capRows = computeStoragePercentageBars(report, 'capacity');
+  const freeRow = capRows.find((r) => r.category === 'free');
+  assert.ok(freeRow, 'capacity basis must include Available Space row');
+  assert.ok(freeRow.percentValue >= 99.9);
+  assert.equal(freeRow.percentOfUsed, 0);
 });

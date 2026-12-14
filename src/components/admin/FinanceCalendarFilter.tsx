@@ -1,8 +1,10 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { AnimatePresence, motion } from 'motion/react';
 import { Calendar as CalendarIcon, ChevronLeft, ChevronRight, X } from 'lucide-react';
 import {
   buildCalendarMonthGrid,
+  computeFloatingPopoverPosition,
   countRecordsByDate,
   DEFAULT_FINANCE_CALENDAR,
   formatCalendarFilterLabel,
@@ -12,6 +14,7 @@ import {
   toLocalDateKey,
   type FinanceCalendarPreset,
   type FinanceCalendarValue,
+  type FloatingPopoverPos,
 } from '../../utils/financeCalendar';
 import { LIQUID_EASE } from '../../utils/liquidMotion';
 
@@ -65,24 +68,62 @@ export function FinanceCalendarFilter({
   });
 
   const containerRef = useRef<HTMLDivElement | null>(null);
+  const triggerRef = useRef<HTMLButtonElement | null>(null);
+  const popoverRef = useRef<HTMLDivElement | null>(null);
+  const [popoverPos, setPopoverPos] = useState<FloatingPopoverPos | null>(null);
+
+  const updatePopoverPosition = useCallback(() => {
+    const triggerEl = triggerRef.current;
+    if (!triggerEl || typeof window === 'undefined') return;
+    const rect = triggerEl.getBoundingClientRect();
+    const measuredHeight = popoverRef.current?.offsetHeight || (compact ? 470 : 420);
+    setPopoverPos(
+      computeFloatingPopoverPosition(
+        { top: rect.top, bottom: rect.bottom, left: rect.left, right: rect.right },
+        { width: window.innerWidth, height: window.innerHeight },
+        { maxWidth: 348, estimatedHeight: Math.min(measuredHeight, window.innerHeight - 24), gap: 8, margin: 12 }
+      )
+    );
+  }, [compact]);
+
+  useLayoutEffect(() => {
+    if (!open) {
+      setPopoverPos(null);
+      return;
+    }
+    updatePopoverPosition();
+    const rafId = window.requestAnimationFrame(() => updatePopoverPosition());
+    return () => window.cancelAnimationFrame(rafId);
+  }, [open, updatePopoverPosition, viewMonth.year, viewMonth.month, selectionMode]);
 
   useEffect(() => {
     if (!open) return;
     const handleOutsideClick = (event: MouseEvent) => {
-      if (containerRef.current && !containerRef.current.contains(event.target as Node)) {
-        setOpen(false);
+      const target = event.target as Node;
+      if (
+        containerRef.current?.contains(target) ||
+        popoverRef.current?.contains(target)
+      ) {
+        return;
       }
+      setOpen(false);
     };
     const handleEscape = (event: KeyboardEvent) => {
       if (event.key === 'Escape') setOpen(false);
     };
+    const handleReposition = () => updatePopoverPosition();
+
     document.addEventListener('mousedown', handleOutsideClick);
     document.addEventListener('keydown', handleEscape);
+    window.addEventListener('resize', handleReposition, { passive: true });
+    window.addEventListener('scroll', handleReposition, { capture: true, passive: true });
     return () => {
       document.removeEventListener('mousedown', handleOutsideClick);
       document.removeEventListener('keydown', handleEscape);
+      window.removeEventListener('resize', handleReposition);
+      window.removeEventListener('scroll', handleReposition, true);
     };
-  }, [open]);
+  }, [open, updatePopoverPosition]);
 
   const activityByDate = useMemo(() => countRecordsByDate(activityDates), [activityDates]);
   const cells = useMemo(
@@ -181,6 +222,7 @@ export function FinanceCalendarFilter({
     >
       <div className="flex flex-wrap items-center gap-2">
         <button
+          ref={triggerRef}
           type="button"
           onClick={handleOpenToggle}
           aria-label={ariaLabel}
@@ -234,17 +276,42 @@ export function FinanceCalendarFilter({
         </button>
       )}
 
-      <AnimatePresence>
-        {open && (
-          <motion.div
-            initial={{ opacity: 0, y: 6, scale: 0.98 }}
-            animate={{ opacity: 1, y: 0, scale: 1 }}
-            exit={{ opacity: 0, y: 4, scale: 0.98 }}
-            transition={{ duration: 0.18, ease: LIQUID_EASE }}
-            role="dialog"
-            aria-label="Interactive calendar picker"
-            className="absolute left-0 top-full mt-2 z-40 w-[min(340px,calc(100vw-2rem))] rounded-2xl border border-[#E9EBEF] dark:border-[#30333A] bg-white dark:bg-[#191B20] shadow-xl p-4 space-y-3.5"
-          >
+      {typeof document !== 'undefined' &&
+        createPortal(
+          <AnimatePresence>
+            {open && popoverPos && (
+              <>
+                <div
+                  aria-hidden="true"
+                  onClick={() => setOpen(false)}
+                  className="fixed inset-0 z-[9998] bg-black/15 dark:bg-black/35 backdrop-blur-[1px]"
+                />
+                <motion.div
+                  ref={popoverRef}
+                  data-lenis-prevent
+                  initial={{
+                    opacity: 0,
+                    y: popoverPos.placement === 'bottom' ? 6 : -6,
+                    scale: 0.98,
+                  }}
+                  animate={{ opacity: 1, y: 0, scale: 1 }}
+                  exit={{
+                    opacity: 0,
+                    y: popoverPos.placement === 'bottom' ? 4 : -4,
+                    scale: 0.98,
+                  }}
+                  transition={{ duration: 0.18, ease: LIQUID_EASE }}
+                  role="dialog"
+                  aria-modal="false"
+                  aria-label="Interactive calendar picker"
+                  style={{
+                    position: 'fixed',
+                    top: popoverPos.top,
+                    left: popoverPos.left,
+                    width: popoverPos.width,
+                  }}
+                  className="z-[9999] max-h-[calc(100vh-24px)] overflow-y-auto rounded-2xl border border-[#E9EBEF] dark:border-[#30333A] bg-white dark:bg-[#191B20] shadow-2xl p-4 space-y-3.5"
+                >
             {/* Mode Toggle: Single Day vs Date Range */}
             <div className="flex items-center justify-between gap-2">
               <div className="inline-flex p-0.5 rounded-xl bg-[#F7F8FA] dark:bg-[#101114] border border-[#E9EBEF] dark:border-[#30333A]">
@@ -437,9 +504,12 @@ export function FinanceCalendarFilter({
                 </button>
               </div>
             </div>
-          </motion.div>
+                </motion.div>
+              </>
+            )}
+          </AnimatePresence>,
+          document.body
         )}
-      </AnimatePresence>
     </div>
   );
 }

@@ -1,17 +1,27 @@
 import React, { useState } from 'react';
 import {
+  AlertTriangle,
   ArrowDown,
   ArrowUp,
+  CheckCircle2,
   Eye,
   EyeOff,
   Image as ImageIcon,
+  Maximize,
   Plus,
   Trash2,
   Upload,
   X,
 } from 'lucide-react';
 import type { HeroSlide, HeroSlideCtaAction } from '../../types';
-import { createBlankHeroSlide, MAX_HERO_SLIDES, reorderHeroSlides } from '../../utils/heroSlides';
+import {
+  analyzeBannerImageDimensions,
+  BANNER_SPEC,
+  createBlankHeroSlide,
+  MAX_HERO_SLIDES,
+  reorderHeroSlides,
+  type BannerDimensionAnalysis,
+} from '../../utils/heroSlides';
 import { ConfirmDeleteModal } from '../ui/ConfirmDeleteModal';
 
 interface HeroSlideManagerProps {
@@ -29,7 +39,7 @@ function compressUploadedImage(file: File): Promise<string> {
       const img = new Image();
       img.onerror = () => reject(new Error('Invalid image format.'));
       img.onload = () => {
-        const maxWidth = 960;
+        const maxWidth = BANNER_SPEC.uploadMaxWidth;
         const scale = Math.min(1, maxWidth / Math.max(1, img.width));
         const width = Math.max(1, Math.round(img.width * scale));
         const height = Math.max(1, Math.round(img.height * scale));
@@ -58,6 +68,7 @@ export function HeroSlideManager({
 }: HeroSlideManagerProps) {
   const [uploadError, setUploadError] = useState<string | null>(null);
   const [deleteIndex, setDeleteIndex] = useState<number | null>(null);
+  const [slideDims, setSlideDims] = useState<Record<string, BannerDimensionAnalysis | null>>({});
 
   const updateSlide = (index: number, patch: Partial<HeroSlide>) => {
     const next = slides.map((slide, idx) => (idx === index ? { ...slide, ...patch } : slide));
@@ -107,7 +118,7 @@ export function HeroSlideManager({
             <span>Custom Hero Banner Slides ({slides.length}/{MAX_HERO_SLIDES})</span>
           </h3>
           <p className="text-xs text-[#858B95] mt-0.5">
-            Recommended banner resolution: <strong className="text-[#17191C] dark:text-[#F5F5F5]">1600 × 450 px</strong> (or 1920 × 540 px, ~16:5 wide landscape) via image URL, or <strong className="text-[#17191C] dark:text-[#F5F5F5]">960 × 300 px</strong> for direct file uploads (auto-resized to 960 px max width). Leave empty to open directly into the catalog.
+            Storefront banners stay locked at a constant <strong className="text-[#17191C] dark:text-[#F5F5F5]">{BANNER_SPEC.aspectRatioLabel}</strong> ratio on mobile, tablet, and desktop. Leave empty to open directly into the catalog.
           </p>
         </div>
 
@@ -139,6 +150,45 @@ export function HeroSlideManager({
             <Plus className="w-3.5 h-3.5" />
             <span>Add Slide</span>
           </button>
+        </div>
+      </div>
+
+      {/* Constant Banner Aspect Ratio & Uploadable Pixel Count Guide */}
+      <div
+        aria-label="Banner design specifications"
+        className="rounded-2xl border border-[#E9EBEF] dark:border-[#30333A] bg-[#F7F8FA] dark:bg-[#14161B] p-3.5 grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs"
+      >
+        <div className="space-y-0.5">
+          <div className="flex items-center gap-1.5 text-[11px] font-medium text-[#858B95]">
+            <Maximize className="w-3.5 h-3.5 text-[var(--accent)] shrink-0" />
+            <span>Constant Aspect Ratio</span>
+          </div>
+          <div className="font-mono-num font-semibold text-[#17191C] dark:text-[#F5F5F5]">
+            {BANNER_SPEC.aspectRatioLabel} ({BANNER_SPEC.aspectRatioAltLabel} · {BANNER_SPEC.targetRatio.toFixed(2)}:1)
+          </div>
+          <div className="text-[11px] text-[#858B95]">
+            Locked across Mobile, Tablet &amp; Desktop
+          </div>
+        </div>
+
+        <div className="space-y-0.5">
+          <div className="text-[11px] font-medium text-[#858B95]">Uploadable Pixel Count (Direct Upload)</div>
+          <div className="font-mono-num font-semibold text-[#17191C] dark:text-[#F5F5F5]">
+            {BANNER_SPEC.uploadMaxWidth} × {BANNER_SPEC.uploadMaxHeight} px
+          </div>
+          <div className="text-[11px] text-[#858B95]">
+            Max {BANNER_SPEC.uploadMaxWidth} px wide · JPG/PNG/WebP (&lt; 88 KB auto-optimized)
+          </div>
+        </div>
+
+        <div className="space-y-0.5">
+          <div className="text-[11px] font-medium text-[#858B95]">High-Res Pixel Count (Image URL)</div>
+          <div className="font-mono-num font-semibold text-[#17191C] dark:text-[#F5F5F5]">
+            {BANNER_SPEC.recommendedUrlWidth} × {BANNER_SPEC.recommendedUrlHeight} px
+          </div>
+          <div className="text-[11px] text-[#858B95]">
+            Or {BANNER_SPEC.retinaUrlWidth} × {BANNER_SPEC.retinaUrlHeight} px Retina · zero distortion
+          </div>
         </div>
       </div>
 
@@ -231,31 +281,74 @@ export function HeroSlideManager({
               </div>
 
               <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
-                {/* Live Mini Preview */}
+                {/* Live 8:3 Mini Preview (1:1 match with storefront ratio) */}
                 <div className="lg:col-span-5 space-y-2">
-                  <div className="relative rounded-xl overflow-hidden aspect-[16/9] bg-[#14171D] border border-[#E9EBEF] dark:border-[#30333A]">
+                  <div className="relative w-full rounded-xl overflow-hidden aspect-[8/3] bg-[#14171D] border border-[#E9EBEF] dark:border-[#30333A]">
                     {slide.imageUrl ? (
                       <img
                         src={slide.imageUrl}
                         alt={slide.title || `Slide ${index + 1}`}
                         referrerPolicy="no-referrer"
-                        className="w-full h-full object-cover"
+                        onLoad={(e) => {
+                          const analysis = analyzeBannerImageDimensions(
+                            e.currentTarget.naturalWidth,
+                            e.currentTarget.naturalHeight
+                          );
+                          setSlideDims((prev) => ({ ...prev, [slide.id]: analysis }));
+                        }}
+                        onError={() => {
+                          setSlideDims((prev) => ({ ...prev, [slide.id]: null }));
+                        }}
+                        className="absolute inset-0 w-full h-full object-cover"
                       />
                     ) : (
-                      <div className="w-full h-full bg-gradient-to-br from-[#171B24] via-[#1E2433] to-[#0F1218] flex items-center justify-center text-white/40 text-xs">
-                        No image selected (clean gradient backdrop)
+                      <div className="absolute inset-0 w-full h-full bg-gradient-to-br from-[#171B24] via-[#1E2433] to-[#0F1218] flex flex-col items-center justify-center text-white/50 text-[11px] px-3 text-center">
+                        <span className="font-mono-num font-semibold text-white/75">
+                          {BANNER_SPEC.aspectRatioLabel} Frame · {BANNER_SPEC.uploadMaxWidth} × {BANNER_SPEC.uploadMaxHeight} px
+                        </span>
+                        <span className="mt-0.5">Upload or paste banner image URL</span>
                       </div>
                     )}
                     <div className="absolute inset-0 bg-gradient-to-tr from-[#101114]/90 via-[#101114]/50 to-transparent" />
-                    <div className="absolute inset-x-3 bottom-3 text-white">
+                    <div className="absolute top-2 right-2 px-1.5 py-0.5 rounded-md bg-black/55 text-[10px] font-mono-num text-white/90">
+                      {BANNER_SPEC.aspectRatioLabel}
+                    </div>
+                    <div className="absolute inset-x-3 bottom-2.5 text-white">
                       <div className="text-[10px] text-white/75 line-clamp-1">{slide.eyebrow || 'Eyebrow text'}</div>
-                      <div className="text-xs font-semibold line-clamp-2 mt-0.5">{slide.title || 'Slide headline'}</div>
+                      <div className="text-xs font-semibold line-clamp-1 mt-0.5">{slide.title || 'Slide headline'}</div>
                     </div>
                   </div>
+
+                  {/* Live Detected Pixel Count & Ratio Check */}
+                  {slide.imageUrl && slideDims[slide.id] && (
+                    <div
+                      className={`rounded-xl px-2.5 py-1.5 text-[11px] flex items-start gap-1.5 border ${
+                        slideDims[slide.id]!.status === 'exact' && !slideDims[slide.id]!.isLowRes
+                          ? 'border-emerald-200 dark:border-emerald-900/50 bg-emerald-50/70 dark:bg-emerald-950/30 text-emerald-700 dark:text-emerald-300'
+                          : 'border-amber-200 dark:border-amber-900/50 bg-amber-50/70 dark:bg-amber-950/30 text-amber-700 dark:text-amber-300'
+                      }`}
+                    >
+                      {slideDims[slide.id]!.status === 'exact' && !slideDims[slide.id]!.isLowRes ? (
+                        <CheckCircle2 className="w-3.5 h-3.5 shrink-0 mt-0.5" />
+                      ) : (
+                        <AlertTriangle className="w-3.5 h-3.5 shrink-0 mt-0.5" />
+                      )}
+                      <div className="min-w-0 leading-snug">
+                        <div className="font-mono-num font-semibold">
+                          Detected: {slideDims[slide.id]!.width} × {slideDims[slide.id]!.height} px · Ratio {slideDims[slide.id]!.ratioLabel}
+                        </div>
+                        <div className="opacity-90">{slideDims[slide.id]!.message}</div>
+                      </div>
+                    </div>
+                  )}
+
                   {slide.imageUrl && (
                     <button
                       type="button"
-                      onClick={() => updateSlide(index, { imageUrl: '' })}
+                      onClick={() => {
+                        setSlideDims((prev) => ({ ...prev, [slide.id]: null }));
+                        updateSlide(index, { imageUrl: '' });
+                      }}
                       className="inline-flex items-center gap-1 text-[11px] text-[#858B95] hover:text-red-500"
                     >
                       <X className="w-3 h-3" />
@@ -323,7 +416,14 @@ export function HeroSlideManager({
                   </div>
 
                   <div className="sm:col-span-2">
-                    <label className="block text-[11px] font-medium text-[#858B95] mb-1">Slide Image URL or Upload</label>
+                    <div className="flex flex-wrap items-center justify-between gap-1 mb-1">
+                      <label className="block text-[11px] font-medium text-[#858B95]">
+                        Slide Image URL or Direct Upload
+                      </label>
+                      <span className="text-[10px] font-mono-num text-[#858B95]">
+                        Ratio {BANNER_SPEC.aspectRatioLabel} · Upload {BANNER_SPEC.uploadMaxWidth}×{BANNER_SPEC.uploadMaxHeight}px · URL {BANNER_SPEC.recommendedUrlWidth}×{BANNER_SPEC.recommendedUrlHeight}px
+                      </span>
+                    </div>
                     <div className="flex items-center gap-2">
                       <input
                         value={slide.imageUrl.startsWith('data:') ? '' : slide.imageUrl}
@@ -331,7 +431,7 @@ export function HeroSlideManager({
                         placeholder={
                           slide.imageUrl.startsWith('data:')
                             ? 'Custom uploaded image saved (paste a URL to replace)'
-                            : 'https://example.com/banner.jpg'
+                            : `https://example.com/banner-${BANNER_SPEC.recommendedUrlWidth}x${BANNER_SPEC.recommendedUrlHeight}.jpg`
                         }
                         className="flex-1 px-3 py-2 text-xs rounded-xl border border-[#E9EBEF] dark:border-[#30333A] bg-white dark:bg-[#191B20]"
                       />

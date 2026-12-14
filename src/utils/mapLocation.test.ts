@@ -88,4 +88,25 @@ describe('mapLocation coordinate utilities', () => {
       'Pinned Location (12.97160, 77.59460)'
     );
   });
+
+  it('computes Haversine distance and describes zoom precision levels accurately', async () => {
+    const { computeHaversineKm, describeZoomLevel } = await import('./mapLocation.ts');
+    assert.equal(
+      computeHaversineKm({ lat: 12.9716, lng: 77.5946 }, { lat: 12.9716, lng: 77.5946 }),
+      0
+    );
+    // ~1.5 km east in Bengaluru
+    const dist = computeHaversineKm(
+      { lat: 12.9716, lng: 77.5946 },
+      { lat: 12.9716, lng: 77.6085 }
+    );
+    assert.ok(dist > 1.3 && dist < 1.7, `Expected ~1.5 km, got ${dist}`);
+
+    assert.equal(describeZoomLevel(19), 'Gate Precision');
+    assert.equal(describeZoomLevel(17), 'Building Detail');
+    assert.equal(describeZoomLevel(15), 'Street View');
+    assert.equal(describeZoomLevel(13), 'City District');
+    assert.equal(describeZoomLevel(9), 'Regional');
+    assert.equal(describeZoomLevel(5), 'Country Scale');
+  });
 });

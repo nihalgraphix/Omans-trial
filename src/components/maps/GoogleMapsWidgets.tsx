@@ -1,4 +1,5 @@
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import {
   AdvancedMarker,
   APIProvider,
@@ -11,26 +12,39 @@ import {
 } from '@vis.gl/react-google-maps';
 import {
   AlertCircle,
+  Bike,
   Building2,
   Car,
+  Check,
+  Compass,
+  Copy,
   Crosshair,
   ExternalLink,
+  Eye,
   Hand,
   Layers,
   Loader2,
   LocateFixed,
   MapPin,
+  Maximize2,
+  Minimize2,
   Minus,
   Navigation,
   Plus,
+  RotateCcw,
+  Route as RouteIcon,
   Search,
+  SlidersHorizontal,
   Sparkles,
+  TrainFront,
   X,
 } from 'lucide-react';
 import type { DeliveryStop } from '../../types';
 import {
   buildGoogleMapsPinUrl,
+  computeHaversineKm,
   coordsChangedSignificantly,
+  describeZoomLevel,
   formatCoordinatePair,
   parseCoordinateSearchQuery,
   resolveAddressAfterPinMove,
@@ -41,7 +55,15 @@ import { getContrastingForeground, getDocumentAccentColor, normalizeHexColor } f
 const MAPS_API_KEY = (import.meta.env.VITE_GOOGLE_MAPS_API_KEY as string | undefined) || '';
 const ATTRIBUTION_IDS = ['gmp_mcp_codeassist_v1_aistudio'];
 
-type DetailedMapType = 'roadmap' | 'hybrid' | 'terrain';
+type DetailedMapType = 'roadmap' | 'hybrid' | 'satellite' | 'terrain';
+
+export interface ReferenceMapPin {
+  id: string;
+  label: string;
+  lat: number;
+  lng: number;
+  address?: string;
+}
 
 function checkQuotaError(err: unknown) {
   const text = err instanceof Error ? err.message : String(err);
@@ -82,25 +104,222 @@ interface NearbyPlaceOption {
 }
 
 /**
- * Real-time Google Maps TrafficLayer managed safely in a useRef.
+ * Real-time Google Maps Traffic, Transit, and Bicycling layers managed safely in useRefs.
  */
-function GoogleTrafficLayerOverlay({ visible }: { visible: boolean }) {
+function GoogleMapDataLayers({
+  traffic,
+  transit,
+  bicycling,
+}: {
+  traffic: boolean;
+  transit: boolean;
+  bicycling: boolean;
+}) {
   const map = useMap();
   const mapsLib = useMapsLibrary('maps');
-  const layerRef = useRef<google.maps.TrafficLayer | null>(null);
+  const trafficRef = useRef<google.maps.TrafficLayer | null>(null);
+  const transitRef = useRef<google.maps.TransitLayer | null>(null);
+  const bikeRef = useRef<google.maps.BicyclingLayer | null>(null);
 
   useEffect(() => {
     if (!map || !mapsLib) return;
-    if (!layerRef.current) {
-      layerRef.current = new mapsLib.TrafficLayer();
-    }
-    layerRef.current.setMap(visible ? map : null);
+    if (!trafficRef.current) trafficRef.current = new mapsLib.TrafficLayer();
+    trafficRef.current.setMap(traffic ? map : null);
     return () => {
-      layerRef.current?.setMap(null);
+      trafficRef.current?.setMap(null);
     };
-  }, [map, mapsLib, visible]);
+  }, [map, mapsLib, traffic]);
+
+  useEffect(() => {
+    if (!map || !mapsLib) return;
+    if (!transitRef.current) transitRef.current = new mapsLib.TransitLayer();
+    transitRef.current.setMap(transit ? map : null);
+    return () => {
+      transitRef.current?.setMap(null);
+    };
+  }, [map, mapsLib, transit]);
+
+  useEffect(() => {
+    if (!map || !mapsLib) return;
+    if (!bikeRef.current) bikeRef.current = new mapsLib.BicyclingLayer();
+    bikeRef.current.setMap(bicycling ? map : null);
+    return () => {
+      bikeRef.current?.setMap(null);
+    };
+  }, [map, mapsLib, bicycling]);
 
   return null;
+}
+
+/**
+ * On-demand driving route preview between Depot and the active pinned location
+ * using modern Routes API (`routesLib.Route.computeRoutes`), memoized by primitive keys.
+ */
+function PickerDepotRoutePreview({
+  enabled,
+  depot,
+  target,
+  accentColor,
+  onResult,
+}: {
+  enabled: boolean;
+  depot: { lat: number; lng: number };
+  target: { lat: number; lng: number };
+  accentColor: string;
+  onResult: (summary: { distanceKm: number; durationMin: number } | null) => void;
+}) {
+  const map = useMap();
+  const routesLib = useMapsLibrary('routes');
+  const polylinesRef = useRef<google.maps.Polyline[]>([]);
+  const lastKeyRef = useRef<string | null>(null);
+  const onResultRef = useRef(onResult);
+
+  useEffect(() => {
+    onResultRef.current = onResult;
+  });
+
+  const originKey = `${depot.lat.toFixed(5)},${depot.lng.toFixed(5)}`;
+  const destKey = `${target.lat.toFixed(5)},${target.lng.toFixed(5)}`;
+
+  useEffect(() => {
+    if (!enabled || !routesLib || !map) {
+      polylinesRef.current.forEach((p) => p.setMap(null));
+      polylinesRef.current = [];
+      lastKeyRef.current = null;
+      if (!enabled) onResultRef.current(null);
+      return;
+    }
+
+    const requestKey = `${originKey}->${destKey}`;
+    if (lastKeyRef.current === requestKey) return;
+    lastKeyRef.current = requestKey;
+
+    let cancelled = false;
+    polylinesRef.current.forEach((p) => p.setMap(null));
+    polylinesRef.current = [];
+
+    routesLib.Route.computeRoutes({
+      origin: { lat: depot.lat, lng: depot.lng },
+      destination: { lat: target.lat, lng: target.lng },
+      travelMode: 'DRIVING',
+      fields: ['path', 'distanceMeters', 'durationMillis', 'viewport'],
+    })
+      .then(({ routes }) => {
+        if (cancelled) return;
+        const primary = routes?.[0];
+        if (!primary) return;
+        const strokeAccent = normalizeHexColor(accentColor || getDocumentAccentColor());
+        const newLines = primary.createPolylines();
+        newLines.forEach((line: google.maps.Polyline) => {
+          line.setOptions({ strokeColor: strokeAccent, strokeWeight: 5, strokeOpacity: 0.85 });
+          line.setMap(map);
+        });
+        polylinesRef.current = newLines;
+        if (primary.viewport) {
+          map.fitBounds(primary.viewport, 48);
+        }
+        onResultRef.current({
+          distanceKm: Number(((primary.distanceMeters ?? 0) / 1000).toFixed(1)),
+          durationMin: Math.max(1, Math.round((primary.durationMillis ?? 0) / 60000)),
+        });
+      })
+      .catch((err) => {
+        if (cancelled) return;
+        checkQuotaError(err);
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [enabled, routesLib, map, originKey, destKey, depot.lat, depot.lng, target.lat, target.lng, accentColor]);
+
+  useEffect(() => {
+    return () => {
+      polylinesRef.current.forEach((p) => p.setMap(null));
+      polylinesRef.current = [];
+    };
+  }, []);
+
+  return null;
+}
+
+/**
+ * Clickable nearby Google Maps landmark pin with InfoWindow + "Pin Here" snap button.
+ */
+function NearbyLandmarkMarker({
+  place,
+  isOpen,
+  onOpen,
+  onClose,
+  onSnap,
+}: {
+  place: NearbyPlaceOption;
+  isOpen: boolean;
+  onOpen: () => void;
+  onClose: () => void;
+  onSnap: () => void;
+}) {
+  const [markerRef, marker] = useAdvancedMarkerRef();
+  return (
+    <>
+      <AdvancedMarker
+        ref={markerRef}
+        position={{ lat: place.lat, lng: place.lng }}
+        title={place.displayName}
+        onClick={onOpen}
+      >
+        <Pin background="#0EA5E9" glyphColor="#FFFFFF" borderColor="#FFFFFF" scale={0.85} />
+      </AdvancedMarker>
+      {isOpen && marker && (
+        <InfoWindow anchor={marker} onCloseClick={onClose}>
+          <div className="p-1 max-w-[220px] text-[#17191C] space-y-1.5">
+            <div className="text-xs font-semibold">{place.displayName}</div>
+            <div className="text-[11px] text-[#525866] leading-snug">{place.formattedAddress}</div>
+            <button
+              type="button"
+              onClick={onSnap}
+              className="w-full px-2.5 py-1 rounded-lg bg-[#2563EB] text-white text-[11px] font-semibold"
+            >
+              Snap Pin Here
+            </button>
+          </div>
+        </InfoWindow>
+      )}
+    </>
+  );
+}
+
+/**
+ * Reference marker for neighboring registered shops so admins can verify spacing & coverage.
+ */
+function ReferenceShopMarker({
+  pin,
+  isOpen,
+  onOpen,
+  onClose,
+}: {
+  pin: ReferenceMapPin;
+  isOpen: boolean;
+  onOpen: () => void;
+  onClose: () => void;
+}) {
+  const [markerRef, marker] = useAdvancedMarkerRef();
+  const safe = sanitizeCoordinates(pin.lat, pin.lng);
+  return (
+    <>
+      <AdvancedMarker ref={markerRef} position={safe} title={pin.label} onClick={onOpen}>
+        <Pin background="#64748B" glyphColor="#FFFFFF" borderColor="#FFFFFF" scale={0.78} />
+      </AdvancedMarker>
+      {isOpen && marker && (
+        <InfoWindow anchor={marker} onCloseClick={onClose}>
+          <div className="p-1 max-w-[200px] text-[#17191C]">
+            <div className="text-xs font-semibold">{pin.label}</div>
+            {pin.address && <div className="text-[11px] text-[#525866] mt-0.5">{pin.address}</div>}
+          </div>
+        </InfoWindow>
+      )}
+    </>
+  );
 }
 
 /**
@@ -399,17 +618,36 @@ function PlacesSearchInput({
  */
 function GoogleMapCameraBridge({
   cameraRequest,
+  tilt,
   onMapReady,
+  onZoomChange,
 }: {
   cameraRequest: { lat: number; lng: number; zoom?: number; seq: number } | null;
+  tilt: number;
   onMapReady: (map: google.maps.Map | null) => void;
+  onZoomChange: (zoom: number) => void;
 }) {
   const map = useMap();
 
   useEffect(() => {
     onMapReady(map);
-    return () => onMapReady(null);
-  }, [map, onMapReady]);
+    if (!map) return;
+    const z = map.getZoom();
+    if (typeof z === 'number') onZoomChange(z);
+    const listener = map.addListener('zoom_changed', () => {
+      const nextZ = map.getZoom();
+      if (typeof nextZ === 'number') onZoomChange(nextZ);
+    });
+    return () => {
+      listener.remove();
+      onMapReady(null);
+    };
+  }, [map, onMapReady, onZoomChange]);
+
+  useEffect(() => {
+    if (!map) return;
+    map.setTilt(tilt);
+  }, [map, tilt]);
 
   useEffect(() => {
     if (!map || !cameraRequest) return;
@@ -432,6 +670,7 @@ export function DeliveryLocationPicker({
   depotCoords,
   pinLabel = 'Shop',
   compact = false,
+  referencePins,
 }: {
   lat: number;
   lng: number;
@@ -442,6 +681,7 @@ export function DeliveryLocationPicker({
   depotCoords?: { lat: number; lng: number; label?: string };
   pinLabel?: string;
   compact?: boolean;
+  referencePins?: ReferenceMapPin[];
 }) {
   const safeCoords = sanitizeCoordinates(lat, lng);
   const [locatingFallback, setLocatingFallback] = useState(false);
@@ -512,6 +752,7 @@ export function DeliveryLocationPicker({
       depotCoords={depotCoords}
       pinLabel={pinLabel}
       compact={compact}
+      referencePins={referencePins}
     />
   );
 }
@@ -526,6 +767,7 @@ function GoogleDeliveryLocationPicker({
   depotCoords,
   pinLabel = 'Shop',
   compact = false,
+  referencePins = [],
 }: {
   lat: number;
   lng: number;
@@ -536,17 +778,32 @@ function GoogleDeliveryLocationPicker({
   depotCoords?: { lat: number; lng: number; label?: string };
   pinLabel?: string;
   compact?: boolean;
+  referencePins?: ReferenceMapPin[];
 }) {
   const placesLib = useMapsLibrary('places');
   const safeCoords = sanitizeCoordinates(lat, lng);
   const [initialCenter] = useState(safeCoords);
+  const savedOriginRef = useRef({ lat: safeCoords.lat, lng: safeCoords.lng, address });
   const [mapType, setMapType] = useState<DetailedMapType>('roadmap');
   const [showTraffic, setShowTraffic] = useState(false);
+  const [showTransit, setShowTransit] = useState(false);
+  const [showBicycling, setShowBicycling] = useState(false);
+  const [tilt45, setTilt45] = useState(false);
+  const [showDepotRoute, setShowDepotRoute] = useState(false);
+  const [routeSummary, setRouteSummary] = useState<{ distanceKm: number; durationMin: number } | null>(null);
+  const [showCoordEditor, setShowCoordEditor] = useState(false);
+  const [manualLat, setManualLat] = useState(String(safeCoords.lat));
+  const [manualLng, setManualLng] = useState(String(safeCoords.lng));
+  const [copiedCoords, setCopiedCoords] = useState(false);
+  const [expandedStudio, setExpandedStudio] = useState(false);
+  const [activeZoom, setActiveZoom] = useState(17);
   const [interactionMode, setInteractionMode] = useState<'drag-map' | 'drag-pin'>('drag-map');
   const [isDraggingMap, setIsDraggingMap] = useState(false);
   const [locating, setLocating] = useState(false);
   const [identifyingSpot, setIdentifyingSpot] = useState(false);
   const [nearbyPlaces, setNearbyPlaces] = useState<NearbyPlaceOption[]>([]);
+  const [openLandmarkId, setOpenLandmarkId] = useState<string | null>(null);
+  const [openRefPinId, setOpenRefPinId] = useState<string | null>(null);
   const [selectedPlaceName, setSelectedPlaceName] = useState<string | null>(null);
   const [geoError, setGeoError] = useState<string | null>(null);
   const [cameraRequest, setCameraRequest] = useState<{
@@ -561,6 +818,33 @@ function GoogleDeliveryLocationPicker({
   const programmaticPanRef = useRef(false);
   const seqRef = useRef(0);
 
+  useEffect(() => {
+    setManualLat(safeCoords.lat.toFixed(6));
+    setManualLng(safeCoords.lng.toFixed(6));
+  }, [safeCoords.lat, safeCoords.lng]);
+
+  useEffect(() => {
+    if (!expandedStudio) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setExpandedStudio(false);
+    };
+    document.addEventListener('keydown', onKey);
+    return () => document.removeEventListener('keydown', onKey);
+  }, [expandedStudio]);
+
+  const directDepotKm = useMemo(
+    () => (depotCoords ? computeHaversineKm(depotCoords, safeCoords) : null),
+    [depotCoords, safeCoords.lat, safeCoords.lng]
+  );
+
+  const visibleReferencePins = useMemo(
+    () =>
+      referencePins
+        .filter((p) => Number.isFinite(p.lat) && Number.isFinite(p.lng))
+        .slice(0, 30),
+    [referencePins]
+  );
+
   const triggerPan = useCallback((nextLat: number, nextLng: number, zoom?: number) => {
     const clean = sanitizeCoordinates(nextLat, nextLng);
     programmaticPanRef.current = true;
@@ -568,7 +852,6 @@ function GoogleDeliveryLocationPicker({
     setCameraRequest({ lat: clean.lat, lng: clean.lng, zoom, seq: seqRef.current });
   }, []);
 
-  // Pan smoothly when external props change (e.g., manual lat/lng edit or switching selected shop)
   useEffect(() => {
     if (coordsChangedSignificantly(safeCoords, lastEmittedCoordsRef.current)) {
       lastEmittedCoordsRef.current = safeCoords;
@@ -592,10 +875,6 @@ function GoogleDeliveryLocationPicker({
     [address, onChange]
   );
 
-  /**
-   * Clicking any shop, building, or landmark POI icon on Google Maps fetches its
-   * real Google Maps name, formatted address, and exact entrance coordinates.
-   */
   const resolveGooglePlaceId = useCallback(
     async (placeId: string, fallbackLat: number, fallbackLng: number) => {
       if (!placesLib) {
@@ -622,6 +901,7 @@ function GoogleDeliveryLocationPicker({
 
         setSelectedPlaceName(name || null);
         setNearbyPlaces([]);
+        setOpenLandmarkId(null);
         triggerPan(resolvedLat, resolvedLng, 18);
         emitLocation(resolvedLat, resolvedLng, fullAddress || undefined);
       } catch (err) {
@@ -635,10 +915,6 @@ function GoogleDeliveryLocationPicker({
     [placesLib, triggerPan, emitLocation]
   );
 
-  /**
-   * On-demand Google Maps Places API (New) Nearby Search at the pinned coordinates
-   * so users can snap to the exact shop/building address after dragging the map.
-   */
   const handleIdentifyNearestPlaces = async () => {
     if (!placesLib) {
       setGeoError('Google Maps Places library is still loading. Try again in a moment.');
@@ -651,9 +927,9 @@ function GoogleDeliveryLocationPicker({
         fields: ['id', 'displayName', 'formattedAddress', 'location'],
         locationRestriction: {
           center: safeCoords,
-          radius: 80,
+          radius: 120,
         },
-        maxResultCount: 4,
+        maxResultCount: 6,
         rankPreference: placesLib.SearchNearbyRankPreference.DISTANCE,
       });
 
@@ -676,7 +952,8 @@ function GoogleDeliveryLocationPicker({
 
       if (list.length === 0) {
         setNearbyPlaces([]);
-        setGeoError('No named landmarks found within 80 m. You can edit the delivery address manually below.');
+        setOpenLandmarkId(null);
+        setGeoError('No named landmarks found within 120 m. You can edit the delivery address manually below.');
       } else if (list.length === 1) {
         const only = list[0];
         const full = only.formattedAddress.toLowerCase().includes(only.displayName.toLowerCase())
@@ -684,10 +961,12 @@ function GoogleDeliveryLocationPicker({
           : `${only.displayName}, ${only.formattedAddress}`;
         setSelectedPlaceName(only.displayName);
         setNearbyPlaces([]);
+        setOpenLandmarkId(null);
         triggerPan(only.lat, only.lng, 18);
         emitLocation(only.lat, only.lng, full);
       } else {
         setNearbyPlaces(list);
+        setOpenLandmarkId(list[0].id);
       }
     } catch (err) {
       checkQuotaError(err);
@@ -709,6 +988,7 @@ function GoogleDeliveryLocationPicker({
         const clean = sanitizeCoordinates(pos.coords.latitude, pos.coords.longitude);
         setSelectedPlaceName(null);
         setNearbyPlaces([]);
+        setOpenLandmarkId(null);
         triggerPan(clean.lat, clean.lng, 18);
         emitLocation(clean.lat, clean.lng);
         setLocating(false);
@@ -725,20 +1005,94 @@ function GoogleDeliveryLocationPicker({
     );
   };
 
+  const handleOpenStreetView = () => {
+    const m = mapRef.current;
+    if (!m) return;
+    const sv = m.getStreetView();
+    if (!sv) return;
+    const visible = sv.getVisible();
+    if (visible) {
+      sv.setVisible(false);
+    } else {
+      sv.setPosition(safeCoords);
+      sv.setPov({ heading: 34, pitch: 0 });
+      sv.setVisible(true);
+    }
+  };
+
+  const handleApplyManualCoords = () => {
+    const parsedLat = Number(manualLat.trim());
+    const parsedLng = Number(manualLng.trim());
+    if (
+      !Number.isFinite(parsedLat) ||
+      !Number.isFinite(parsedLng) ||
+      parsedLat < -90 ||
+      parsedLat > 90 ||
+      parsedLng < -180 ||
+      parsedLng > 180
+    ) {
+      setGeoError('Enter valid coordinates: Latitude between -90 and 90, Longitude between -180 and 180.');
+      return;
+    }
+    setGeoError(null);
+    const clean = sanitizeCoordinates(parsedLat, parsedLng);
+    setSelectedPlaceName(null);
+    triggerPan(clean.lat, clean.lng, 18);
+    emitLocation(clean.lat, clean.lng);
+  };
+
+  const handleCopyCoords = async () => {
+    const text = formatCoordinatePair(safeCoords.lat, safeCoords.lng, 6);
+    try {
+      await navigator.clipboard.writeText(text);
+      setCopiedCoords(true);
+      window.setTimeout(() => setCopiedCoords(false), 1800);
+    } catch {
+      // Clipboard may be blocked in sandboxed iframe
+    }
+  };
+
+  const handleResetPin = () => {
+    const orig = savedOriginRef.current;
+    setSelectedPlaceName(null);
+    setNearbyPlaces([]);
+    setOpenLandmarkId(null);
+    triggerPan(orig.lat, orig.lng, 17);
+    emitLocation(orig.lat, orig.lng, orig.address);
+  };
+
+  const handleSnapNearby = (np: NearbyPlaceOption) => {
+    const full = np.formattedAddress.toLowerCase().includes(np.displayName.toLowerCase())
+      ? np.formattedAddress
+      : `${np.displayName}, ${np.formattedAddress}`;
+    setSelectedPlaceName(np.displayName);
+    setNearbyPlaces([]);
+    setOpenLandmarkId(null);
+    triggerPan(np.lat, np.lng, 18);
+    emitLocation(np.lat, np.lng, full);
+  };
+
   const handleMapReady = useCallback((map: google.maps.Map | null) => {
     mapRef.current = map;
   }, []);
 
-  return (
-    <div className="space-y-2.5">
+  const handleZoomChange = useCallback((z: number) => {
+    setActiveZoom(z);
+  }, []);
+
+  const hasMovedFromSaved = coordsChangedSignificantly(safeCoords, savedOriginRef.current);
+
+  const renderStudioBody = (isFullscreen: boolean) => (
+    <div className={isFullscreen ? 'flex flex-col h-full gap-3' : 'space-y-2.5'}>
       {/* Search + Quick Actions Bar */}
-      <div className={`flex flex-col ${compact ? '' : 'sm:flex-row sm:items-center'} items-stretch gap-2`}>
+      <div className={`flex flex-col ${compact && !isFullscreen ? '' : 'sm:flex-row sm:items-center'} items-stretch gap-2`}>
         <PlacesSearchInput
           initialValue={address}
           biasCenter={safeCoords}
           onSelect={(res) => {
             setSelectedPlaceName(res.displayName || null);
             setNearbyPlaces([]);
+            setOpenLandmarkId(null);
             triggerPan(res.lat, res.lng, 18);
             emitLocation(res.lat, res.lng, res.formattedAddress);
           }}
@@ -757,7 +1111,7 @@ function GoogleDeliveryLocationPicker({
             type="button"
             onClick={() => void handleIdentifyNearestPlaces()}
             disabled={identifyingSpot}
-            title="Detect nearest shop or building on Google Maps at this pin"
+            title="Detect nearest shops, landmarks, and buildings on Google Maps at this pin"
             className="flex-1 sm:flex-initial inline-flex items-center justify-center gap-1.5 px-3 min-h-[40px] rounded-xl text-xs font-semibold border border-[#E9EBEF] dark:border-[#30333A] bg-white dark:bg-[#191B20] hover:border-[var(--accent)] transition-colors whitespace-nowrap disabled:opacity-60"
           >
             {identifyingSpot ? (
@@ -769,74 +1123,214 @@ function GoogleDeliveryLocationPicker({
           </button>
           <button
             type="button"
-            onClick={() => setShowTraffic((v) => !v)}
-            aria-pressed={showTraffic}
-            title="Toggle live Google Maps traffic"
-            className={`inline-flex items-center justify-center gap-1.5 px-2.5 min-h-[40px] rounded-xl text-xs font-medium border transition-colors whitespace-nowrap ${
-              showTraffic
-                ? 'border-[var(--accent)] bg-[var(--accent)]/10 text-[var(--accent)]'
-                : 'border-[#E9EBEF] dark:border-[#30333A] bg-white dark:bg-[#191B20] text-[#525866] dark:text-[#A1A5AE] hover:border-[var(--accent)]'
-            }`}
+            onClick={() => setExpandedStudio((v) => !v)}
+            title={isFullscreen ? 'Exit fullscreen map studio' : 'Expand fullscreen interactive map studio'}
+            className="inline-flex items-center justify-center gap-1.5 px-2.5 min-h-[40px] rounded-xl text-xs font-semibold border border-[#E9EBEF] dark:border-[#30333A] bg-white dark:bg-[#191B20] text-[#17191C] dark:text-[#F5F5F5] hover:border-[var(--accent)] transition-colors whitespace-nowrap"
           >
-            <Car className="w-3.5 h-3.5" />
-            <span>Traffic</span>
+            {isFullscreen ? <Minimize2 className="w-3.5 h-3.5 text-[var(--accent)]" /> : <Maximize2 className="w-3.5 h-3.5 text-[var(--accent)]" />}
+            <span>{isFullscreen ? 'Close Studio' : 'Expand Map'}</span>
           </button>
         </div>
       </div>
 
-      {/* Detailed Map Type Tabs + Interaction Mode */}
+      {/* Detailed Map Layers, Live Overlays & Precision Modes */}
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <div className="inline-flex items-center gap-1 rounded-xl bg-[#F7F8FA] dark:bg-[#15171C] p-1 border border-[#E9EBEF] dark:border-[#30333A]">
-          {(
-            [
-              { id: 'roadmap', label: 'Map' },
-              { id: 'hybrid', label: 'Satellite + Labels' },
-              { id: 'terrain', label: 'Terrain' },
-            ] as const
-          ).map((opt) => (
+        <div className="flex flex-wrap items-center gap-1.5">
+          <div className="inline-flex items-center gap-0.5 rounded-xl bg-[#F7F8FA] dark:bg-[#15171C] p-1 border border-[#E9EBEF] dark:border-[#30333A]">
+            {(
+              [
+                { id: 'roadmap', label: 'Street' },
+                { id: 'hybrid', label: 'Hybrid' },
+                { id: 'satellite', label: 'Satellite' },
+                { id: 'terrain', label: 'Terrain' },
+              ] as const
+            ).map((opt) => (
+              <button
+                key={opt.id}
+                type="button"
+                onClick={() => setMapType(opt.id)}
+                className={`inline-flex items-center gap-1 px-2 py-1 rounded-lg text-[11px] font-semibold transition-colors ${
+                  mapType === opt.id
+                    ? 'bg-white dark:bg-[#22252B] text-[#17191C] dark:text-white shadow-xs'
+                    : 'text-[#858B95] hover:text-[#17191C] dark:hover:text-white'
+                }`}
+              >
+                {opt.id === 'hybrid' && <Layers className="w-3 h-3" />}
+                <span>{opt.label}</span>
+              </button>
+            ))}
+          </div>
+
+          <div className="inline-flex flex-wrap items-center gap-1">
             <button
-              key={opt.id}
               type="button"
-              onClick={() => setMapType(opt.id)}
-              className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-semibold transition-colors ${
-                mapType === opt.id
-                  ? 'bg-white dark:bg-[#22252B] text-[#17191C] dark:text-white shadow-xs'
-                  : 'text-[#858B95] hover:text-[#17191C] dark:hover:text-white'
+              onClick={() => setShowTraffic((v) => !v)}
+              aria-pressed={showTraffic}
+              title="Toggle live Google Maps traffic"
+              className={`inline-flex items-center gap-1 px-2 py-1.5 rounded-lg text-[11px] font-medium border transition-colors ${
+                showTraffic
+                  ? 'border-[var(--accent)] bg-[var(--accent)]/10 text-[var(--accent)]'
+                  : 'border-[#E9EBEF] dark:border-[#30333A] bg-white dark:bg-[#191B20] text-[#616771] dark:text-[#A1A5AE] hover:border-[var(--accent)]'
               }`}
             >
-              {opt.id === 'hybrid' && <Layers className="w-3 h-3" />}
-              <span>{opt.label}</span>
+              <Car className="w-3 h-3" />
+              <span>Traffic</span>
             </button>
-          ))}
+            <button
+              type="button"
+              onClick={() => setShowTransit((v) => !v)}
+              aria-pressed={showTransit}
+              title="Toggle transit & bus routes"
+              className={`inline-flex items-center gap-1 px-2 py-1.5 rounded-lg text-[11px] font-medium border transition-colors ${
+                showTransit
+                  ? 'border-[var(--accent)] bg-[var(--accent)]/10 text-[var(--accent)]'
+                  : 'border-[#E9EBEF] dark:border-[#30333A] bg-white dark:bg-[#191B20] text-[#616771] dark:text-[#A1A5AE] hover:border-[var(--accent)]'
+              }`}
+            >
+              <TrainFront className="w-3 h-3" />
+              <span>Transit</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setShowBicycling((v) => !v)}
+              aria-pressed={showBicycling}
+              title="Toggle cycling & narrow lane overlay"
+              className={`inline-flex items-center gap-1 px-2 py-1.5 rounded-lg text-[11px] font-medium border transition-colors ${
+                showBicycling
+                  ? 'border-[var(--accent)] bg-[var(--accent)]/10 text-[var(--accent)]'
+                  : 'border-[#E9EBEF] dark:border-[#30333A] bg-white dark:bg-[#191B20] text-[#616771] dark:text-[#A1A5AE] hover:border-[var(--accent)]'
+              }`}
+            >
+              <Bike className="w-3 h-3" />
+              <span>Lanes</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setTilt45((v) => !v)}
+              aria-pressed={tilt45}
+              title="Toggle 45-degree 3D aerial view (Satellite / Hybrid)"
+              className={`inline-flex items-center gap-1 px-2 py-1.5 rounded-lg text-[11px] font-medium border transition-colors ${
+                tilt45
+                  ? 'border-[var(--accent)] bg-[var(--accent)]/10 text-[var(--accent)]'
+                  : 'border-[#E9EBEF] dark:border-[#30333A] bg-white dark:bg-[#191B20] text-[#616771] dark:text-[#A1A5AE] hover:border-[var(--accent)]'
+              }`}
+            >
+              <Compass className="w-3 h-3" />
+              <span>3D Tilt</span>
+            </button>
+            {depotCoords && (
+              <button
+                type="button"
+                onClick={() => setShowDepotRoute((v) => !v)}
+                aria-pressed={showDepotRoute}
+                title="Preview live driving route & ETA from Central Depot"
+                className={`inline-flex items-center gap-1 px-2 py-1.5 rounded-lg text-[11px] font-medium border transition-colors ${
+                  showDepotRoute
+                    ? 'border-[var(--accent)] bg-[var(--accent)]/10 text-[var(--accent)]'
+                    : 'border-[#E9EBEF] dark:border-[#30333A] bg-white dark:bg-[#191B20] text-[#616771] dark:text-[#A1A5AE] hover:border-[var(--accent)]'
+                }`}
+              >
+                <RouteIcon className="w-3 h-3" />
+                <span>Depot Route</span>
+              </button>
+            )}
+          </div>
         </div>
 
-        <div className="inline-flex items-center gap-1 rounded-xl bg-[#F7F8FA] dark:bg-[#15171C] p-1 border border-[#E9EBEF] dark:border-[#30333A]">
+        <div className="flex items-center gap-1.5">
+          <div className="inline-flex items-center gap-0.5 rounded-xl bg-[#F7F8FA] dark:bg-[#15171C] p-1 border border-[#E9EBEF] dark:border-[#30333A]">
+            <button
+              type="button"
+              onClick={() => setInteractionMode('drag-map')}
+              className={`inline-flex items-center gap-1 px-2 py-1 rounded-lg text-[11px] font-semibold transition-colors ${
+                interactionMode === 'drag-map'
+                  ? 'bg-[var(--accent)] text-[var(--accent-foreground)]'
+                  : 'text-[#525866] dark:text-[#A1A5AE] hover:text-[#17191C] dark:hover:text-white'
+              }`}
+            >
+              <Hand className="w-3 h-3" />
+              <span>Drag Map</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setInteractionMode('drag-pin')}
+              className={`inline-flex items-center gap-1 px-2 py-1 rounded-lg text-[11px] font-semibold transition-colors ${
+                interactionMode === 'drag-pin'
+                  ? 'bg-[var(--accent)] text-[var(--accent-foreground)]'
+                  : 'text-[#525866] dark:text-[#A1A5AE] hover:text-[#17191C] dark:hover:text-white'
+              }`}
+            >
+              <MapPin className="w-3 h-3" />
+              <span>Drag Pin</span>
+            </button>
+          </div>
           <button
             type="button"
-            onClick={() => setInteractionMode('drag-map')}
-            className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-semibold transition-colors ${
-              interactionMode === 'drag-map'
-                ? 'bg-[var(--accent)] text-[var(--accent-foreground)]'
-                : 'text-[#525866] dark:text-[#A1A5AE] hover:text-[#17191C] dark:hover:text-white'
+            onClick={() => setShowCoordEditor((v) => !v)}
+            aria-expanded={showCoordEditor}
+            title="Manually edit exact Latitude and Longitude"
+            className={`inline-flex items-center gap-1 px-2 py-1.5 rounded-xl text-[11px] font-medium border transition-colors ${
+              showCoordEditor
+                ? 'border-[var(--accent)] bg-[var(--accent)]/10 text-[var(--accent)]'
+                : 'border-[#E9EBEF] dark:border-[#30333A] bg-white dark:bg-[#191B20] text-[#616771] dark:text-[#A1A5AE] hover:border-[var(--accent)]'
             }`}
           >
-            <Hand className="w-3 h-3" />
-            <span>Drag Map</span>
-          </button>
-          <button
-            type="button"
-            onClick={() => setInteractionMode('drag-pin')}
-            className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-semibold transition-colors ${
-              interactionMode === 'drag-pin'
-                ? 'bg-[var(--accent)] text-[var(--accent-foreground)]'
-                : 'text-[#525866] dark:text-[#A1A5AE] hover:text-[#17191C] dark:hover:text-white'
-            }`}
-          >
-            <MapPin className="w-3 h-3" />
-            <span>Drag Pin</span>
+            <SlidersHorizontal className="w-3 h-3" />
+            <span>Coords</span>
           </button>
         </div>
       </div>
+
+      {/* Inline Precision Coordinate Quick Editor */}
+      {showCoordEditor && (
+        <div className="rounded-xl border border-[#E9EBEF] dark:border-[#30333A] bg-[#F7F8FA] dark:bg-[#14161B] p-2.5 flex flex-wrap items-end gap-2">
+          <div className="flex-1 min-w-[120px]">
+            <label className="block text-[10px] font-semibold text-[#858B95] mb-1">Latitude</label>
+            <input
+              type="number"
+              step="0.00001"
+              value={manualLat}
+              onChange={(e) => setManualLat(e.target.value)}
+              className="w-full px-2.5 py-1.5 text-xs font-mono-num rounded-lg border border-[#E9EBEF] dark:border-[#30333A] bg-white dark:bg-[#191B20]"
+            />
+          </div>
+          <div className="flex-1 min-w-[120px]">
+            <label className="block text-[10px] font-semibold text-[#858B95] mb-1">Longitude</label>
+            <input
+              type="number"
+              step="0.00001"
+              value={manualLng}
+              onChange={(e) => setManualLng(e.target.value)}
+              className="w-full px-2.5 py-1.5 text-xs font-mono-num rounded-lg border border-[#E9EBEF] dark:border-[#30333A] bg-white dark:bg-[#191B20]"
+            />
+          </div>
+          <button
+            type="button"
+            onClick={handleApplyManualCoords}
+            className="px-3 py-1.5 text-xs font-semibold rounded-lg bg-[var(--accent)] text-[var(--accent-foreground)]"
+          >
+            Apply Pin
+          </button>
+          <button
+            type="button"
+            onClick={() => void handleCopyCoords()}
+            className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-medium rounded-lg border border-[#E9EBEF] dark:border-[#30333A] bg-white dark:bg-[#191B20]"
+          >
+            {copiedCoords ? <Check className="w-3.5 h-3.5 text-emerald-500" /> : <Copy className="w-3.5 h-3.5" />}
+            <span>{copiedCoords ? 'Copied' : 'Copy'}</span>
+          </button>
+          {hasMovedFromSaved && (
+            <button
+              type="button"
+              onClick={handleResetPin}
+              className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-medium rounded-lg border border-[#E9EBEF] dark:border-[#30333A] bg-white dark:bg-[#191B20] text-[#616771] dark:text-[#A1A5AE]"
+            >
+              <RotateCcw className="w-3.5 h-3.5" />
+              <span>Reset</span>
+            </button>
+          )}
+        </div>
+      )}
 
       {geoError && (
         <p className="text-xs text-amber-600 dark:text-amber-400 flex items-center gap-1.5">
@@ -848,26 +1342,28 @@ function GoogleDeliveryLocationPicker({
       {/* Detailed Google Maps Container */}
       <div
         data-lenis-prevent
-        className={`${heightClass} min-h-[260px] w-full rounded-2xl overflow-hidden border border-[#E9EBEF] dark:border-[#30333A] relative isolate bg-[#EEF1F5] dark:bg-[#15171C]`}
+        className={`${
+          isFullscreen ? 'flex-1 min-h-[420px]' : `${heightClass} min-h-[300px]`
+        } w-full rounded-2xl overflow-hidden border border-[#E9EBEF] dark:border-[#30333A] relative isolate bg-[#EEF1F5] dark:bg-[#15171C]`}
       >
         <GoogleMap
           mapId="DEMO_MAP_ID"
-          defaultCenter={initialCenter}
-          defaultZoom={17}
+          defaultCenter={isFullscreen ? safeCoords : initialCenter}
+          defaultZoom={isFullscreen ? Math.max(17, activeZoom) : 17}
           mapTypeId={mapType}
           gestureHandling="greedy"
           clickableIcons={true}
           mapTypeControl={false}
           zoomControl={false}
           streetViewControl={true}
-          fullscreenControl={true}
+          fullscreenControl={false}
           scaleControl={true}
           rotateControl={true}
           internalUsageAttributionIds={ATTRIBUTION_IDS}
           onDragstart={() => {
             programmaticPanRef.current = false;
             setIsDraggingMap(true);
-            setNearbyPlaces([]);
+            setOpenLandmarkId(null);
           }}
           onIdle={(ev) => {
             setIsDraggingMap(false);
@@ -896,21 +1392,61 @@ function GoogleDeliveryLocationPicker({
             }
             setSelectedPlaceName(null);
             setNearbyPlaces([]);
+            setOpenLandmarkId(null);
             triggerPan(clean.lat, clean.lng);
             emitLocation(clean.lat, clean.lng);
           }}
         >
-          <GoogleMapCameraBridge cameraRequest={cameraRequest} onMapReady={handleMapReady} />
-          <GoogleTrafficLayerOverlay visible={showTraffic} />
+          <GoogleMapCameraBridge
+            cameraRequest={cameraRequest}
+            tilt={tilt45 ? 45 : 0}
+            onMapReady={handleMapReady}
+            onZoomChange={handleZoomChange}
+          />
+          <GoogleMapDataLayers
+            traffic={showTraffic}
+            transit={showTransit}
+            bicycling={showBicycling}
+          />
 
           {depotCoords && (
-            <AdvancedMarker
-              position={sanitizeCoordinates(depotCoords.lat, depotCoords.lng)}
-              title={depotCoords.label || 'Central Depot'}
-            >
-              <Pin background="#17191C" glyphColor="#FFFFFF" borderColor="#FFFFFF" glyphText="HQ" />
-            </AdvancedMarker>
+            <>
+              <PickerDepotRoutePreview
+                enabled={showDepotRoute}
+                depot={sanitizeCoordinates(depotCoords.lat, depotCoords.lng)}
+                target={safeCoords}
+                accentColor={accentColor}
+                onResult={setRouteSummary}
+              />
+              <AdvancedMarker
+                position={sanitizeCoordinates(depotCoords.lat, depotCoords.lng)}
+                title={depotCoords.label || 'Central Depot'}
+              >
+                <Pin background="#17191C" glyphColor="#FFFFFF" borderColor="#FFFFFF" glyphText="HQ" />
+              </AdvancedMarker>
+            </>
           )}
+
+          {visibleReferencePins.map((refPin) => (
+            <ReferenceShopMarker
+              key={refPin.id}
+              pin={refPin}
+              isOpen={openRefPinId === refPin.id}
+              onOpen={() => setOpenRefPinId(refPin.id)}
+              onClose={() => setOpenRefPinId(null)}
+            />
+          ))}
+
+          {nearbyPlaces.map((np) => (
+            <NearbyLandmarkMarker
+              key={np.id}
+              place={np}
+              isOpen={openLandmarkId === np.id}
+              onOpen={() => setOpenLandmarkId(np.id)}
+              onClose={() => setOpenLandmarkId(null)}
+              onSnap={() => handleSnapNearby(np)}
+            />
+          ))}
 
           {interactionMode === 'drag-pin' && (
             <AdvancedMarker
@@ -923,6 +1459,7 @@ function GoogleDeliveryLocationPicker({
                 const clean = sanitizeCoordinates(pos.lat(), pos.lng());
                 setSelectedPlaceName(null);
                 setNearbyPlaces([]);
+                setOpenLandmarkId(null);
                 triggerPan(clean.lat, clean.lng);
                 emitLocation(clean.lat, clean.lng);
               }}
@@ -961,7 +1498,7 @@ function GoogleDeliveryLocationPicker({
           </div>
         )}
 
-        {/* Left-Side Zoom & Recenter Controls (keeps right side clear for Google Fullscreen & Street View Pegman) */}
+        {/* Left-Side Zoom, Street View & Recenter Controls */}
         <div className="absolute top-3 left-3 z-30 flex flex-col gap-1.5">
           <div className="flex flex-col rounded-xl overflow-hidden border border-[#E9EBEF] dark:border-[#30333A] bg-white/95 dark:bg-[#191B20]/95 backdrop-blur-md shadow-sm">
             <button
@@ -991,58 +1528,75 @@ function GoogleDeliveryLocationPicker({
             type="button"
             onClick={() => triggerPan(safeCoords.lat, safeCoords.lng, 18)}
             aria-label="Recenter map on pinned location"
-            title="Recenter on pin (street detail)"
+            title="Recenter on pin (building detail)"
             className="p-2 rounded-xl border border-[#E9EBEF] dark:border-[#30333A] bg-white/95 dark:bg-[#191B20]/95 backdrop-blur-md shadow-sm text-[#17191C] dark:text-[#F5F5F5] hover:border-[var(--accent)]"
           >
             <Crosshair className="w-3.5 h-3.5 text-[var(--accent)]" />
           </button>
+          <button
+            type="button"
+            onClick={handleOpenStreetView}
+            aria-label="Inspect pinned location in Street View"
+            title="Open Street View at pinned gate"
+            className="p-2 rounded-xl border border-[#E9EBEF] dark:border-[#30333A] bg-white/95 dark:bg-[#191B20]/95 backdrop-blur-md shadow-sm text-[#17191C] dark:text-[#F5F5F5] hover:border-[var(--accent)]"
+          >
+            <Eye className="w-3.5 h-3.5 text-[var(--accent)]" />
+          </button>
         </div>
 
-        {/* Bottom Floating Coordinate Readout */}
-        {!compact && (
-          <div className="pointer-events-none absolute bottom-7 left-3 z-30">
-            <div className="inline-flex items-center gap-2 px-3 py-1.5 rounded-xl bg-white/95 dark:bg-[#191B20]/95 backdrop-blur-md border border-[#E9EBEF] dark:border-[#30333A] shadow-sm text-[11px]">
-              <span className="w-2 h-2 rounded-full shrink-0" style={{ backgroundColor: accentColor }} />
-              <span className="font-mono-num font-semibold text-[#17191C] dark:text-[#F5F5F5]">
-                {formatCoordinatePair(safeCoords.lat, safeCoords.lng, 5)}
+        {/* Bottom Floating Telemetry HUD (Zoom Detail, Coordinates & Depot Distance/ETA) */}
+        <div className="pointer-events-none absolute bottom-7 left-3 right-14 z-30 flex flex-wrap items-center gap-1.5">
+          <div className="inline-flex items-center gap-2 px-2.5 py-1 rounded-xl bg-white/95 dark:bg-[#191B20]/95 backdrop-blur-md border border-[#E9EBEF] dark:border-[#30333A] shadow-sm text-[11px]">
+            <span className="w-2 h-2 rounded-full shrink-0" style={{ backgroundColor: accentColor }} />
+            <span className="font-mono-num font-semibold text-[#17191C] dark:text-[#F5F5F5]">
+              {formatCoordinatePair(safeCoords.lat, safeCoords.lng, 5)}
+            </span>
+            <span className="text-[#858B95] hidden sm:inline">
+              · Z{Math.round(activeZoom)} {describeZoomLevel(activeZoom)}
+            </span>
+            {selectedPlaceName && (
+              <span className="text-[#525866] dark:text-[#A1A5AE] truncate max-w-[160px]">
+                · {selectedPlaceName}
               </span>
-              {selectedPlaceName && (
-                <span className="text-[#525866] dark:text-[#A1A5AE] truncate max-w-[180px]">
-                  · {selectedPlaceName}
+            )}
+          </div>
+          {depotCoords && (routeSummary || directDepotKm !== null) && (
+            <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-xl bg-white/95 dark:bg-[#191B20]/95 backdrop-blur-md border border-[#E9EBEF] dark:border-[#30333A] shadow-sm text-[11px] font-mono-num text-[#17191C] dark:text-[#F5F5F5]">
+              <Navigation className="w-3 h-3 text-[var(--accent)] shrink-0" />
+              {routeSummary ? (
+                <span>
+                  {routeSummary.distanceKm} km · ~{routeSummary.durationMin} min from HQ
                 </span>
+              ) : (
+                <span>{directDepotKm} km straight-line from HQ</span>
               )}
             </div>
-          </div>
-        )}
+          )}
+        </div>
       </div>
 
       {/* Nearby Google Maps Places Picker (from Identify Spot) */}
       {nearbyPlaces.length > 0 && (
         <div className="rounded-xl border border-[#E9EBEF] dark:border-[#30333A] bg-white dark:bg-[#191B20] p-2.5 space-y-1.5">
           <div className="flex items-center justify-between text-[11px] font-semibold text-[#858B95] px-1">
-            <span>Select exact Google Maps landmark near your pin:</span>
+            <span>Detected Google Maps landmarks near your pin (click pin or card to snap):</span>
             <button
               type="button"
-              onClick={() => setNearbyPlaces([])}
+              onClick={() => {
+                setNearbyPlaces([]);
+                setOpenLandmarkId(null);
+              }}
               className="text-[#858B95] hover:text-[#17191C] dark:hover:text-white"
             >
               Dismiss
             </button>
           </div>
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-1.5">
             {nearbyPlaces.map((np) => (
               <button
                 key={np.id}
                 type="button"
-                onClick={() => {
-                  const full = np.formattedAddress.toLowerCase().includes(np.displayName.toLowerCase())
-                    ? np.formattedAddress
-                    : `${np.displayName}, ${np.formattedAddress}`;
-                  setSelectedPlaceName(np.displayName);
-                  setNearbyPlaces([]);
-                  triggerPan(np.lat, np.lng, 18);
-                  emitLocation(np.lat, np.lng, full);
-                }}
+                onClick={() => handleSnapNearby(np)}
                 className="text-left px-2.5 py-2 rounded-lg border border-[#E9EBEF] dark:border-[#30333A] hover:border-[var(--accent)] hover:bg-[#F7F8FA] dark:hover:bg-[#22252B] transition-colors flex items-start gap-2"
               >
                 <Building2 className="w-3.5 h-3.5 text-[var(--accent)] mt-0.5 shrink-0" />
@@ -1060,13 +1614,15 @@ function GoogleDeliveryLocationPicker({
       <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-[#858B95]">
         <span>
           {interactionMode === 'drag-map'
-            ? 'Drag Google Maps, tap any shop icon or road, drop Street View, or click Identify Spot.'
-            : 'Drag the pin marker directly, tap any shop icon, or search Google Maps above.'}
+            ? 'Drag Google Maps, tap any shop icon, switch to Hybrid/Satellite or Street View, or click Identify Spot.'
+            : 'Drag the pin marker directly, tap any building icon, or search Google Maps above.'}
         </span>
         <div className="flex items-center gap-3 shrink-0">
-          <span className="font-mono-num text-[#17191C] dark:text-[#F5F5F5]">
-            {formatCoordinatePair(safeCoords.lat, safeCoords.lng, 5)}
-          </span>
+          {visibleReferencePins.length > 0 && (
+            <span className="text-[11px] text-[#858B95]">
+              {visibleReferencePins.length} nearby shop pin{visibleReferencePins.length === 1 ? '' : 's'} shown
+            </span>
+          )}
           <a
             href={buildGoogleMapsPinUrl(safeCoords.lat, safeCoords.lng)}
             target="_blank"
@@ -1079,6 +1635,63 @@ function GoogleDeliveryLocationPicker({
         </div>
       </div>
     </div>
+  );
+
+  return (
+    <>
+      {!expandedStudio ? (
+        renderStudioBody(false)
+      ) : (
+        <div className="rounded-2xl border border-dashed border-[var(--accent)]/50 bg-[#F7F8FA] dark:bg-[#14161B] p-6 text-center space-y-2">
+          <div className="text-xs font-semibold text-[#17191C] dark:text-[#F5F5F5]">
+            Map Studio is open in fullscreen view
+          </div>
+          <button
+            type="button"
+            onClick={() => setExpandedStudio(false)}
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-xl bg-[var(--accent)] text-[var(--accent-foreground)]"
+          >
+            <Minimize2 className="w-3.5 h-3.5" />
+            <span>Return to inline map</span>
+          </button>
+        </div>
+      )}
+
+      {expandedStudio &&
+        typeof document !== 'undefined' &&
+        createPortal(
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-label="Expanded interactive location map studio"
+            className="fixed inset-0 z-[9999] bg-black/60 backdrop-blur-xs flex items-center justify-center p-3 sm:p-5"
+          >
+            <div className="w-full max-w-[1360px] h-[90vh] rounded-3xl border border-[#E9EBEF] dark:border-[#30333A] bg-white dark:bg-[#191B20] shadow-2xl p-4 sm:p-5 flex flex-col">
+              <div className="flex items-center justify-between gap-3 pb-3 mb-3 border-b border-[#E9EBEF] dark:border-[#30333A]">
+                <div>
+                  <h3 className="text-sm sm:text-base font-semibold tracking-tight">
+                    Location Studio · {pinLabel}
+                  </h3>
+                  <p className="text-xs text-[#858B95]">
+                    Pinpoint exact entrance, inspect Street View & Satellite layers, or preview Depot driving route.
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setExpandedStudio(false)}
+                  aria-label="Close fullscreen map studio"
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold bg-[var(--accent)] text-[var(--accent-foreground)]"
+                >
+                  <Check className="w-3.5 h-3.5" />
+                  <span>Done Editing</span>
+                </button>
+              </div>
+              <div className="flex-1 min-h-0">{renderStudioBody(true)}</div>
+            </div>
+          </div>,
+          document.body
+        )}
+    </>
   );
 }
 
@@ -1330,7 +1943,7 @@ export function DeliveryRouteMap({
           internalUsageAttributionIds={ATTRIBUTION_IDS}
           onClick={() => setOpenStopKey(null)}
         >
-          <GoogleTrafficLayerOverlay visible={showTraffic} />
+          <GoogleMapDataLayers traffic={showTraffic} transit={false} bicycling={false} />
 
           <AdvancedMarker position={safeDepot} title={depot.label || 'Wholesale Depot'}>
             <Pin background="#17191C" glyphColor="#FFFFFF" borderColor="#17191C" glyphText="HQ" />

@@ -269,3 +269,50 @@ export function toLedgerPeriodArgs(
     customEnd: '',
   };
 }
+
+export interface FloatingPopoverPos {
+  top: number;
+  left: number;
+  width: number;
+  placement: 'bottom' | 'top';
+}
+
+/**
+ * Computes fixed viewport coordinates so the portaled calendar popover always floats
+ * cleanly over all cards/tables/modals, clamping inside horizontal edges and flipping
+ * above the trigger button whenever vertical space below is insufficient.
+ */
+export function computeFloatingPopoverPosition(
+  anchor: { top: number; bottom: number; left: number; right: number },
+  viewport: { width: number; height: number },
+  popover: { maxWidth?: number; estimatedHeight?: number; gap?: number; margin?: number } = {}
+): FloatingPopoverPos {
+  const margin = popover.margin ?? 12;
+  const gap = popover.gap ?? 8;
+  const maxWidth = popover.maxWidth ?? 348;
+  const estimatedHeight = popover.estimatedHeight ?? 440;
+
+  const width = Math.min(maxWidth, Math.max(260, viewport.width - margin * 2));
+  const rawLeft = anchor.left;
+  const left = Math.max(margin, Math.min(rawLeft, viewport.width - width - margin));
+
+  const spaceBelow = viewport.height - anchor.bottom - margin;
+  const spaceAbove = anchor.top - margin;
+
+  if (spaceBelow >= estimatedHeight || spaceBelow >= spaceAbove) {
+    const maxTop = Math.max(margin, viewport.height - estimatedHeight - margin);
+    return {
+      top: Math.max(margin, Math.min(anchor.bottom + gap, maxTop)),
+      left,
+      width,
+      placement: 'bottom',
+    };
+  }
+
+  return {
+    top: Math.max(margin, anchor.top - estimatedHeight - gap),
+    left,
+    width,
+    placement: 'top',
+  };
+}

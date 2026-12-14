@@ -260,6 +260,55 @@ export function computeStoragePieWeights(input: {
   };
 }
 
+export type StoragePercentBasis = 'used' | 'capacity';
+
+export interface StoragePercentBarRow extends StorageBreakdownItem {
+  /** Exact percentage (0-100) plotted on the 0%-100% percentage bar axis. */
+  percentValue: number;
+  /** Share of total used storage (0-100), or 0 for Available Space. */
+  percentOfUsed: number;
+  /** Share of total cloud storage capacity (0-100). */
+  percentOfCapacity: number;
+}
+
+/**
+ * Converts storage buckets into true 0%-100% percentage bar rows so graphs work directly in %.
+ * - 'used' basis: ranks active Image, Text, and Junk categories by % of used storage (sums to ~100%).
+ * - 'capacity' basis: compares Available Space alongside Image, Text, and Junk categories by % of total capacity.
+ */
+export function computeStoragePercentageBars(
+  report: Pick<StorageAnalyticsReport, 'topConsumersBar' | 'totalBytes' | 'capacity'>,
+  basis: StoragePercentBasis
+): StoragePercentBarRow[] {
+  const capacityTotal = Math.max(
+    report.capacity.cloudCapacityBytes,
+    report.totalBytes + report.capacity.cloudFreeBytes,
+    1
+  );
+  const usedTotal = Math.max(report.totalBytes, 0);
+
+  const sourceItems =
+    basis === 'used'
+      ? report.topConsumersBar.filter((item) => item.category !== 'free' && item.bytes > 0)
+      : report.topConsumersBar.filter((item) => item.bytes > 0);
+
+  return sourceItems.map((item) => {
+    const percentOfCapacity =
+      item.bytes > 0 ? Math.min(100, Math.round((item.bytes / capacityTotal) * 10000) / 100) : 0;
+    const percentOfUsed =
+      item.category === 'free' || usedTotal <= 0
+        ? 0
+        : Math.min(100, Math.round((item.bytes / usedTotal) * 1000) / 10);
+    const percentValue = basis === 'used' ? percentOfUsed : percentOfCapacity;
+    return {
+      ...item,
+      percentValue,
+      percentOfUsed,
+      percentOfCapacity,
+    };
+  });
+}
+
 /**
  * Selects audit logs that are safe to prune as junk:
  * - any log older than AUDIT_LOG_RETENTION_DAYS (30 days), OR

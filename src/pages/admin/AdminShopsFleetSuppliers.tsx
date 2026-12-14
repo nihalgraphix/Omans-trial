@@ -462,7 +462,7 @@ export function AdminShopsView({
                 lat={editDeliveryLat}
                 lng={editDeliveryLng}
                 address={editDeliveryAddress}
-                heightClass="h-64"
+                heightClass="h-72"
                 accentColor={settings.accentColor || '#2563EB'}
                 pinLabel={selectedShop.shopName || selectedShop.fullName}
                 depotCoords={{
@@ -470,6 +470,20 @@ export function AdminShopsView({
                   lng: settings.depotLng,
                   label: `${settings.brandName} Central Hub`,
                 }}
+                referencePins={shops
+                  .filter(
+                    (s) =>
+                      s.uid !== selectedShop.uid &&
+                      typeof s.deliveryLat === 'number' &&
+                      typeof s.deliveryLng === 'number'
+                  )
+                  .map((s) => ({
+                    id: s.uid,
+                    label: s.shopName || s.fullName,
+                    lat: s.deliveryLat!,
+                    lng: s.deliveryLng!,
+                    address: s.deliveryAddress || s.shopAddress,
+                  }))}
                 onChange={(loc) => {
                   setEditDeliveryLat(loc.lat);
                   setEditDeliveryLng(loc.lng);
