@@ -443,6 +443,22 @@ export interface AppContextValue {
   toggleReactChatMessage: (shopId: string, messageId: string, emoji: string) => Promise<void>;
   broadcastChatMessage: (params: { shopIds: string[]; text: string }) => Promise<number>;
   markConversationRead: (shopId: string) => Promise<void>;
+  updateConversationMeta: (
+    shopId: string,
+    patch: Partial<
+      Pick<
+        Conversation,
+        | 'status'
+        | 'assignedToName'
+        | 'bookmarked'
+        | 'mutedByAdmin'
+        | 'flagged'
+        | 'flagReason'
+        | 'blocked'
+        | 'adminNote'
+      >
+    >
+  ) => Promise<void>;
   markNotificationRead: (notifId: string) => Promise<void>;
   markAllNotificationsRead: () => Promise<void>;
   archiveNotification: (notifId: string, archived: boolean) => Promise<void>;
@@ -2725,15 +2741,17 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       });
 
       const existingConv = conversations.find((c) => c.id === targetShopId);
-      const nextConv: Conversation = {
+      const nextConv: Conversation = stripUndefined({
+        ...(existingConv ?? {}),
         id: targetShopId,
         shopId: targetShopId,
         shopName: params.shopName || existingConv?.shopName || currentUser.shopName || 'Shop',
         lastMessage: msg.text.slice(0, 180),
         unreadByAdmin: isSuperAdmin ? 0 : (existingConv?.unreadByAdmin ?? 0) + 1,
         unreadByShop: isSuperAdmin ? (existingConv?.unreadByShop ?? 0) + 1 : 0,
+        ...(isSuperAdmin ? { status: existingConv?.status === 'closed' ? 'open' : existingConv?.status } : {}),
         updatedAt: now,
-      };
+      });
 
       const notif: AppNotification = {
         id: makeId('notif'),
@@ -2781,6 +2799,47 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       }
     },
     [isSuperAdmin]
+  );
+
+  const updateConversationMeta = useCallback(
+    async (
+      shopId: string,
+      patch: Partial<
+        Pick<
+          Conversation,
+          | 'status'
+          | 'assignedToName'
+          | 'bookmarked'
+          | 'mutedByAdmin'
+          | 'flagged'
+          | 'flagReason'
+          | 'blocked'
+          | 'adminNote'
+        >
+      >
+    ) => {
+      if (!currentUser || !isSuperAdmin || !shopId) return;
+      const existing = conversationsRef.current.find((c) => c.id === shopId);
+      const shop = users.find((u) => u.uid === shopId);
+      const now = new Date().toISOString();
+      const merged: Conversation = stripUndefined({
+        ...(existing ?? {}),
+        id: shopId,
+        shopId,
+        shopName: existing?.shopName || shop?.shopName || shop?.fullName || 'Wholesale Shop',
+        lastMessage: existing?.lastMessage ?? '',
+        unreadByAdmin: existing?.unreadByAdmin ?? 0,
+        unreadByShop: existing?.unreadByShop ?? 0,
+        updatedAt: existing?.updatedAt || now,
+        ...patch,
+      });
+      try {
+        await setDoc(doc(db, 'users', shopId, 'conversations', shopId), merged);
+      } catch (err) {
+        handleFirestoreError(err, OperationType.UPDATE, `users/${shopId}/conversations/${shopId}`);
+      }
+    },
+    [currentUser, isSuperAdmin, users]
   );
 
   const markNotificationRead = useCallback(
@@ -4541,7 +4600,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
               read: false,
               createdAt: now,
             };
-            const nextConv: Conversation = {
+            const nextConv: Conversation = stripUndefined({
+              ...(existingConv ?? {}),
               id: sid,
               shopId: sid,
               shopName: shop?.shopName || existingConv?.shopName || shop?.fullName || 'Shop',
@@ -4549,7 +4609,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
               unreadByAdmin: 0,
               unreadByShop: (existingConv?.unreadByShop ?? 0) + 1,
               updatedAt: now,
-            };
+            });
             const notif: AppNotification = {
               id: notifId,
               recipientUid: sid,
@@ -4663,6 +4723,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     toggleReactChatMessage,
     broadcastChatMessage,
     markConversationRead,
+    updateConversationMeta,
     markNotificationRead,
     markAllNotificationsRead,
     archiveNotification,

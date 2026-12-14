@@ -655,7 +655,18 @@ function AppShell() {
       }
     }
 
-    if (activeTab === 'messages') return <MessagesView initialShopId={chatShopFocus} />;
+    if (activeTab === 'messages') {
+      return (
+        <MessagesView
+          initialShopId={chatShopFocus}
+          onNavigate={handleNavigate}
+          onOpenLedger={(sid) => {
+            setLedgerShopFocus(sid);
+            handleNavigate('ledgers');
+          }}
+        />
+      );
+    }
     if (activeTab === 'notifications') return <NotificationsView />;
 
     if (isSuperAdmin) {

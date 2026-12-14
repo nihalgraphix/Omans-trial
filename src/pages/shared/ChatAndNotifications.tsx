@@ -42,8 +42,77 @@ import {
 } from '../../utils/notifications';
 import { EmptyState, Modal, SectionHeader, UserAvatar } from '../../components/ui/Primitives';
 import { ConfirmDeleteModal } from '../../components/ui/ConfirmDeleteModal';
+import { AdminMessagesDesk } from '../../components/admin/AdminMessagesDesk';
 
-export function MessagesView({ initialShopId }: { initialShopId?: string | null }) {
+export function MessagesView({
+  initialShopId,
+  onNavigate,
+  onOpenLedger,
+}: {
+  initialShopId?: string | null;
+  onNavigate?: (tab: string) => void;
+  onOpenLedger?: (shopId: string) => void;
+}) {
+  const {
+    currentUser,
+    isSuperAdmin,
+    settings,
+    users,
+    orders,
+    payments,
+    shopLedgers,
+    notifications,
+    conversations,
+    messagesByConversation,
+    sendChatMessage,
+    editChatMessage,
+    deleteChatMessage,
+    togglePinChatMessage,
+    toggleReactChatMessage,
+    broadcastChatMessage,
+    markConversationRead,
+    updateConversationMeta,
+    subscribeToConversation,
+    notifyToast,
+  } = useApp();
+
+  const shops = useMemo(() => users.filter((u) => u.role !== 'super_admin'), [users]);
+
+  if (isSuperAdmin) {
+    return (
+      <AdminMessagesDesk
+        currentUser={currentUser}
+        settings={settings}
+        shops={shops}
+        orders={orders}
+        payments={payments}
+        shopLedgers={shopLedgers}
+        notifications={notifications}
+        conversations={conversations}
+        messagesByConversation={messagesByConversation}
+        initialShopId={initialShopId}
+        onNavigate={onNavigate}
+        onOpenLedger={onOpenLedger}
+        sendChatMessage={sendChatMessage}
+        editChatMessage={editChatMessage}
+        deleteChatMessage={deleteChatMessage}
+        togglePinChatMessage={togglePinChatMessage}
+        toggleReactChatMessage={toggleReactChatMessage}
+        broadcastChatMessage={broadcastChatMessage}
+        markConversationRead={markConversationRead}
+        updateConversationMeta={updateConversationMeta}
+        subscribeToConversation={subscribeToConversation}
+        notifyToast={notifyToast}
+      />
+    );
+  }
+
+  return (
+    <ShopMessagesViewInner initialShopId={initialShopId} />
+  );
+}
+
+function ShopMessagesViewInner({ initialShopId }: { initialShopId?: string | null }) {
   const {
     currentUser,
     isSuperAdmin,

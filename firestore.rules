@@ -193,13 +193,48 @@ service cloud.firestore {
 
       // Per-user Direct Admin-Shop Conversation Metadata subcollection
       match /conversations/{conversationId} {
+        function isValidConversationDoc(data) {
+          return data.keys().hasAll(['id', 'shopId', 'shopName', 'lastMessage', 'unreadByAdmin', 'unreadByShop', 'updatedAt'])
+            && data.keys().hasOnly([
+              'id', 'shopId', 'shopName', 'lastMessage', 'unreadByAdmin', 'unreadByShop', 'updatedAt',
+              'status', 'assignedToName', 'bookmarked', 'mutedByAdmin', 'flagged', 'flagReason', 'blocked', 'adminNote'
+            ])
+            && data.id == userId
+            && data.shopId == userId
+            && data.shopName is string && data.shopName.size() <= 140
+            && data.lastMessage is string && data.lastMessage.size() <= 400
+            && data.unreadByAdmin is number && data.unreadByAdmin >= 0
+            && data.unreadByShop is number && data.unreadByShop >= 0
+            && data.updatedAt is string && data.updatedAt.size() <= 64
+            && (!('status' in data) || data.status in ['open', 'closed'])
+            && (!('assignedToName' in data) || (data.assignedToName is string && data.assignedToName.size() <= 120))
+            && (!('bookmarked' in data) || data.bookmarked is bool)
+            && (!('mutedByAdmin' in data) || data.mutedByAdmin is bool)
+            && (!('flagged' in data) || data.flagged is bool)
+            && (!('flagReason' in data) || (data.flagReason is string && data.flagReason.size() <= 300))
+            && (!('blocked' in data) || data.blocked is bool)
+            && (!('adminNote' in data) || (data.adminNote is string && data.adminNote.size() <= 600));
+        }
+
         allow read: if isOwner() || isSuperAdmin();
-        allow create, update: if conversationId == userId
-          && (isOwner() || isSuperAdmin())
-          && request.resource.data.keys().hasAll(['id', 'shopId', 'shopName', 'lastMessage', 'unreadByAdmin', 'unreadByShop', 'updatedAt'])
-          && request.resource.data.keys().hasOnly(['id', 'shopId', 'shopName', 'lastMessage', 'unreadByAdmin', 'unreadByShop', 'updatedAt'])
-          && request.resource.data.id == userId
-          && request.resource.data.shopId == userId;
+        allow create: if conversationId == userId
+          && isValidConversationDoc(request.resource.data)
+          && (
+            isSuperAdmin() ||
+            (
+              isOwner()
+              && request.resource.data.keys().hasOnly(['id', 'shopId', 'shopName', 'lastMessage', 'unreadByAdmin', 'unreadByShop', 'updatedAt'])
+            )
+          );
+        allow update: if conversationId == userId
+          && isValidConversationDoc(request.resource.data)
+          && (
+            isSuperAdmin() ||
+            (
+              isOwner()
+              && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['shopName', 'lastMessage', 'unreadByAdmin', 'unreadByShop', 'updatedAt'])
+            )
+          );
         allow delete: if isSuperAdmin();
       }
 

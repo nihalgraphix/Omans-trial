@@ -152,6 +152,14 @@
         "lastMessage": { "type": "string", "maxLength": 400 },
         "unreadByAdmin": { "type": "number" },
         "unreadByShop": { "type": "number" },
+        "status": { "type": "string", "enum": ["open", "closed"] },
+        "assignedToName": { "type": "string", "maxLength": 120 },
+        "bookmarked": { "type": "boolean" },
+        "mutedByAdmin": { "type": "boolean" },
+        "flagged": { "type": "boolean" },
+        "flagReason": { "type": "string", "maxLength": 300 },
+        "blocked": { "type": "boolean" },
+        "adminNote": { "type": "string", "maxLength": 600 },
         "updatedAt": { "type": "string", "maxLength": 64 }
       },
       "required": ["id", "shopId", "shopName", "lastMessage", "unreadByAdmin", "unreadByShop", "updatedAt"]

@@ -352,6 +352,14 @@ export interface Conversation {
   lastMessage: string;
   unreadByAdmin: number;
   unreadByShop: number;
+  status?: 'open' | 'closed';
+  assignedToName?: string;
+  bookmarked?: boolean;
+  mutedByAdmin?: boolean;
+  flagged?: boolean;
+  flagReason?: string;
+  blocked?: boolean;
+  adminNote?: string;
   updatedAt: string;
 }
 

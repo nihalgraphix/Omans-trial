@@ -1,10 +1,16 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import type { ChatMessage } from '../types';
+import type { ChatMessage, Conversation, Order, PaymentRecord, UserProfile } from '../types';
 import {
+  buildShopActivityFeed,
+  computeAdminThreadFilterCounts,
+  filterAndSortAdminConversations,
   filterChatMessages,
   formatChatDateLabel,
+  formatCompactChatTime,
+  formatRelativeContactTime,
   groupMessagesByDate,
+  parseMessageTextSegments,
   toggleReactionMap,
 } from './chatUtils';
 
@@ -43,6 +49,90 @@ const SAMPLE_MSGS: ChatMessage[] = [
   },
 ];
 
+const SAMPLE_SHOPS: UserProfile[] = [
+  {
+    uid: 's1',
+    email: 'al-noor@example.com',
+    fullName: 'Farhan Khan',
+    shopName: 'Al-Noor Hypermarket',
+    ownerName: 'Farhan Khan',
+    phone: '+91 98765 00001',
+    role: 'vip_shop',
+    businessTitle: 'VIP Wholesale Shop',
+    accountStatus: 'active',
+    profileComplete: true,
+    creditLimit: 50000,
+    createdAt: '2026-12-03T10:00:00.000Z',
+    updatedAt: '2026-12-12T10:00:00.000Z',
+  },
+  {
+    uid: 's2',
+    email: 'spicebazaar@example.com',
+    fullName: 'Meera Nair',
+    shopName: 'Spice Bazaar Traders',
+    ownerName: 'Meera Nair',
+    phone: '+91 98765 00002',
+    role: 'shop',
+    businessTitle: 'Registered Shop',
+    accountStatus: 'active',
+    profileComplete: true,
+    creditLimit: 25000,
+    createdAt: '2026-12-01T10:00:00.000Z',
+    updatedAt: '2026-12-12T10:00:00.000Z',
+  },
+  {
+    uid: 's3',
+    email: 'blocked@example.com',
+    fullName: 'Ramesh Rao',
+    shopName: 'Metro Grocers',
+    ownerName: 'Ramesh Rao',
+    phone: '+91 98765 00003',
+    role: 'shop',
+    businessTitle: 'Registered Shop',
+    accountStatus: 'suspended',
+    profileComplete: true,
+    creditLimit: 0,
+    createdAt: '2026-11-20T10:00:00.000Z',
+    updatedAt: '2026-12-10T10:00:00.000Z',
+  },
+];
+
+const SAMPLE_CONVS: Conversation[] = [
+  {
+    id: 's1',
+    shopId: 's1',
+    shopName: 'Al-Noor Hypermarket',
+    lastMessage: 'We need 40 cartons of cardamom',
+    unreadByAdmin: 3,
+    unreadByShop: 0,
+    status: 'open',
+    bookmarked: true,
+    updatedAt: '2026-12-12T11:52:00.000Z',
+  },
+  {
+    id: 's2',
+    shopId: 's2',
+    shopName: 'Spice Bazaar Traders',
+    lastMessage: 'Invoice settled, thank you!',
+    unreadByAdmin: 0,
+    unreadByShop: 0,
+    status: 'closed',
+    bookmarked: false,
+    updatedAt: '2026-12-11T16:20:00.000Z',
+  },
+  {
+    id: 's3',
+    shopId: 's3',
+    shopName: 'Metro Grocers',
+    lastMessage: 'Please call back',
+    unreadByAdmin: 0,
+    unreadByShop: 0,
+    status: 'open',
+    blocked: true,
+    updatedAt: '2026-12-10T09:10:00.000Z',
+  },
+];
+
 test('Chat utilities', async (t) => {
   await t.test('toggles emoji reactions per user cleanly and prunes empty keys', () => {
     const added = toggleReactionMap(undefined, '👍', 'u1');
@@ -77,5 +167,129 @@ test('Chat utilities', async (t) => {
     assert.equal(filterChatMessages(SAMPLE_MSGS, { filter: 'media' }).length, 1);
     assert.equal(filterChatMessages(SAMPLE_MSGS, { query: 'OM-1001' }).length, 1);
     assert.equal(filterChatMessages(SAMPLE_MSGS, { query: 'receipt' }).length, 1);
+  });
+
+  await t.test('formats relative contact times and compact sidebar timestamps', () => {
+    const refNow = new Date('2026-12-12T12:00:00.000Z');
+    assert.equal(formatRelativeContactTime('2026-12-12T11:59:30.000Z', refNow), 'Just now');
+    assert.equal(formatRelativeContactTime('2026-12-12T11:45:00.000Z', refNow), '15 min ago');
+    assert.equal(formatRelativeContactTime('2026-12-12T11:00:00.000Z', refNow), '1 hr ago');
+    assert.equal(formatRelativeContactTime('2026-12-03T12:00:00.000Z', refNow), '9 Days ago');
+    assert.equal(formatCompactChatTime('2026-12-11T10:00:00.000Z', refNow), 'Yesterday');
+  });
+
+  await t.test('tokenizes URLs and emails inside message bodies cleanly', () => {
+    const segs = parseMessageTextSegments(
+      'Check https://omans.example/catalog/12, or email sales@omans.example.'
+    );
+    assert.deepEqual(segs, [
+      { type: 'text', value: 'Check ' },
+      { type: 'url', value: 'https://omans.example/catalog/12', href: 'https://omans.example/catalog/12' },
+      { type: 'text', value: ',' },
+      { type: 'text', value: ' or email ' },
+      { type: 'email', value: 'sales@omans.example', href: 'mailto:sales@omans.example' },
+      { type: 'text', value: '.' },
+    ]);
+  });
+
+  await t.test('filters, counts, and sorts admin shop threads accurately', () => {
+    const counts = computeAdminThreadFilterCounts(SAMPLE_SHOPS, SAMPLE_CONVS);
+    assert.deepEqual(counts, {
+      all: 3,
+      open: 2,
+      unread: 1,
+      closed: 1,
+      bookmarked: 1,
+      blocked: 1,
+    });
+
+    const unreadOnly = filterAndSortAdminConversations(SAMPLE_SHOPS, SAMPLE_CONVS, {
+      filter: 'unread',
+    });
+    assert.deepEqual(
+      unreadOnly.map((s) => s.uid),
+      ['s1']
+    );
+
+    const closedOnly = filterAndSortAdminConversations(SAMPLE_SHOPS, SAMPLE_CONVS, {
+      filter: 'closed',
+    });
+    assert.deepEqual(
+      closedOnly.map((s) => s.uid),
+      ['s2']
+    );
+
+    const blockedOnly = filterAndSortAdminConversations(SAMPLE_SHOPS, SAMPLE_CONVS, {
+      filter: 'blocked',
+    });
+    assert.deepEqual(
+      blockedOnly.map((s) => s.uid),
+      ['s3']
+    );
+
+    const byMessageSearch = filterAndSortAdminConversations(SAMPLE_SHOPS, SAMPLE_CONVS, {
+      query: 'cardamom',
+    });
+    assert.deepEqual(
+      byMessageSearch.map((s) => s.uid),
+      ['s1']
+    );
+  });
+
+  await t.test('builds per-shop activity feed from real orders, messages, payments, and signup', () => {
+    const refNow = new Date('2026-12-12T12:00:00.000Z');
+    const orders: Order[] = [
+      {
+        id: 'o1',
+        orderNumber: 'OM-2001',
+        shopId: 's1',
+        shopName: 'Al-Noor Hypermarket',
+        deliveryAddress: 'MG Road',
+        status: 'Pending',
+        items: [],
+        subtotal: 5000,
+        discountTotal: 0,
+        deliveryCharge: 0,
+        grandTotal: 5000,
+        costOfGoods: 3800,
+        cashReceived: 0,
+        outstandingBalance: 5000,
+        paymentStatus: 'Unpaid',
+        statusHistory: [],
+        createdAt: '2026-12-12T11:59:40.000Z',
+        updatedAt: '2026-12-12T11:59:40.000Z',
+      },
+    ];
+    const payments: PaymentRecord[] = [
+      {
+        id: 'p1',
+        receiptNumber: 'RCP-101',
+        shopId: 's1',
+        shopName: 'Al-Noor Hypermarket',
+        amount: 12500,
+        method: 'Cash Collection',
+        source: 'online',
+        idempotencyKey: 'k1',
+        createdAt: '2026-12-11T12:00:00.000Z',
+      },
+    ];
+
+    const feed = buildShopActivityFeed({
+      shop: SAMPLE_SHOPS[0],
+      orders,
+      payments,
+      notifications: [],
+      conversation: SAMPLE_CONVS[0],
+      currencySymbol: '₹',
+      referenceNow: refNow,
+    });
+
+    assert.equal(feed.length, 4);
+    assert.equal(feed[0].title, '1 Order Pending');
+    assert.equal(feed[0].subtitle, 'Just now');
+    assert.equal(feed[1].title, '3 Unread Messages');
+    assert.equal(feed[2].title, 'Payment ₹12,500');
+    assert.equal(feed[3].title, 'Shop Registered');
+    assert.equal(feed[3].subtitle, '9 Days ago');
   });
 });
