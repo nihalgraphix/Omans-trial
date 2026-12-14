@@ -1,0 +1,713 @@
+import type {
+  AppNotification,
+  AuditLog,
+  Category,
+  ChatMessage,
+  Conversation,
+  DeliveryRoute,
+  Expense,
+  HeroSlide,
+  OfflineSale,
+  Order,
+  PaymentRecord,
+  Product,
+  ShopLedgerEntry,
+  SiteSettings,
+  StockMovement,
+  UserProfile,
+} from '../types';
+import {
+  estimateStorageBytes,
+  partitionLocalStorageKeys,
+  partitionSessionStorageKeys,
+} from './cacheManager';
+
+export type JunkCategoryId =
+  | 'browser_cache'
+  | 'stale_notifications'
+  | 'old_audit_logs'
+  | 'inactive_hero_slides';
+
+export const AUDIT_LOG_KEEP_RECENT = 25;
+export const AUDIT_LOG_RETENTION_DAYS = 30;
+
+export interface BrowserJunkMetrics {
+  localCacheKeys: string[];
+  localCacheBytes: number;
+  sessionTempKeys: string[];
+  sessionTempBytes: number;
+  cacheBucketNames: string[];
+  cacheBucketBytes: number;
+  totalBytes: number;
+  totalItems: number;
+}
+
+export interface StorageBreakdownItem {
+  id: string;
+  label: string;
+  category: 'image' | 'text' | 'junk';
+  bytes: number;
+  itemCount: number;
+  detail: string;
+}
+
+export interface JunkBucketSummary {
+  id: JunkCategoryId;
+  label: string;
+  description: string;
+  bytes: number;
+  itemCount: number;
+  targetIds: string[];
+  safeNote: string;
+}
+
+export interface PrimaryStorageSlice {
+  key: 'image' | 'text' | 'junk';
+  name: string;
+  bytes: number;
+  percent: number;
+  count: number;
+}
+
+export interface StorageAnalyticsReport {
+  totalBytes: number;
+  imageBytes: number;
+  textBytes: number;
+  junkBytes: number;
+  imagePercent: number;
+  textPercent: number;
+  junkPercent: number;
+  imageAssetCount: number;
+  textRecordCount: number;
+  junkItemCount: number;
+  primaryPie: PrimaryStorageSlice[];
+  imageSubPie: StorageBreakdownItem[];
+  textSubPie: StorageBreakdownItem[];
+  junkBuckets: JunkBucketSummary[];
+  topConsumersBar: StorageBreakdownItem[];
+}
+
+export interface StorageSnapshotInput {
+  settings: SiteSettings;
+  users: UserProfile[];
+  categories: Category[];
+  products: Product[];
+  orders: Order[];
+  stockMovements: StockMovement[];
+  payments: PaymentRecord[];
+  shopLedgers: ShopLedgerEntry[];
+  offlineSales: OfflineSale[];
+  expenses: Expense[];
+  deliveryRoutes: DeliveryRoute[];
+  conversations: Conversation[];
+  messagesByConversation: Record<string, ChatMessage[]>;
+  notifications: AppNotification[];
+  auditLogs: AuditLog[];
+  browserJunk?: BrowserJunkMetrics;
+  nowMs?: number;
+}
+
+export const EMPTY_BROWSER_JUNK: BrowserJunkMetrics = {
+  localCacheKeys: [],
+  localCacheBytes: 0,
+  sessionTempKeys: [],
+  sessionTempBytes: 0,
+  cacheBucketNames: [],
+  cacheBucketBytes: 0,
+  totalBytes: 0,
+  totalItems: 0,
+};
+
+const utf8Encoder = typeof TextEncoder !== 'undefined' ? new TextEncoder() : null;
+
+export function measureUtf8Bytes(value: string | undefined | null): number {
+  if (!value) return 0;
+  if (utf8Encoder) {
+    return utf8Encoder.encode(value).length;
+  }
+  // Safe fallback for environments without TextEncoder
+  let bytes = 0;
+  for (let i = 0; i < value.length; i++) {
+    const code = value.charCodeAt(i);
+    if (code < 0x80) bytes += 1;
+    else if (code < 0x800) bytes += 2;
+    else if (code < 0xd800 || code >= 0xe000) bytes += 3;
+    else {
+      i++;
+      bytes += 4;
+    }
+  }
+  return bytes;
+}
+
+export function measureJsonBytes(value: unknown): number {
+  if (value === undefined || value === null) return 0;
+  try {
+    return measureUtf8Bytes(JSON.stringify(value));
+  } catch {
+    return 0;
+  }
+}
+
+export function formatStorageBytes(bytes: number): string {
+  const safe = Number.isFinite(bytes) && bytes > 0 ? bytes : 0;
+  if (safe < 1024) return `${Math.round(safe)} B`;
+  if (safe < 1024 * 1024) return `${(safe / 1024).toFixed(1)} KB`;
+  if (safe < 1024 * 1024 * 1024) return `${(safe / (1024 * 1024)).toFixed(2)} MB`;
+  return `${(safe / (1024 * 1024 * 1024)).toFixed(2)} GB`;
+}
+
+function isNonEmptyImagePayload(url: string | undefined | null): url is string {
+  return typeof url === 'string' && url.trim().length > 0;
+}
+
+function roundPercent(part: number, total: number): number {
+  if (total <= 0 || part <= 0) return 0;
+  return Math.round((part / total) * 1000) / 10;
+}
+
+/**
+ * Selects audit logs that are safe to prune as junk:
+ * - any log older than AUDIT_LOG_RETENTION_DAYS (30 days), OR
+ * - excess logs beyond the most recent AUDIT_LOG_KEEP_RECENT (25) entries.
+ */
+export function partitionAuditLogsForCleanup(
+  auditLogs: AuditLog[],
+  nowMs = Date.now(),
+  keepRecent = AUDIT_LOG_KEEP_RECENT,
+  retentionDays = AUDIT_LOG_RETENTION_DAYS
+): { removable: AuditLog[]; retained: AuditLog[] } {
+  const sorted = [...auditLogs].sort(
+    (a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()
+  );
+  const cutoffMs = nowMs - retentionDays * 24 * 60 * 60 * 1000;
+  const removable: AuditLog[] = [];
+  const retained: AuditLog[] = [];
+
+  sorted.forEach((log, index) => {
+    const ts = new Date(log.createdAt).getTime();
+    const isExpired = Number.isFinite(ts) && ts < cutoffMs;
+    const isBeyondLimit = index >= keepRecent;
+    if (isExpired || isBeyondLimit) {
+      removable.push(log);
+    } else {
+      retained.push(log);
+    }
+  });
+
+  return { removable, retained };
+}
+
+/**
+ * Splits notifications into read/archived clutter vs active unread alerts.
+ */
+export function partitionNotificationsForCleanup(notifications: AppNotification[]): {
+  removable: AppNotification[];
+  active: AppNotification[];
+} {
+  const removable: AppNotification[] = [];
+  const active: AppNotification[] = [];
+  for (const n of notifications) {
+    if (n.read || n.archived) {
+      removable.push(n);
+    } else {
+      active.push(n);
+    }
+  }
+  return { removable, active };
+}
+
+/**
+ * Splits custom hero slides into inactive (disabled) junk slides vs active storefront slides.
+ */
+export function partitionHeroSlidesForCleanup(slides: HeroSlide[] | undefined): {
+  inactive: HeroSlide[];
+  active: HeroSlide[];
+} {
+  const inactive: HeroSlide[] = [];
+  const active: HeroSlide[] = [];
+  for (const slide of slides || []) {
+    if (slide.active === false) {
+      inactive.push(slide);
+    } else {
+      active.push(slide);
+    }
+  }
+  return { inactive, active };
+}
+
+/**
+ * Computes a complete, mutually-exclusive storage breakdown across:
+ * 1. Image Storage (brand logo, active hero banners, product & category photos, avatars, delivery proofs, chat media)
+ * 2. Text Storage (active structured business records excluding image blobs & junk)
+ * 3. Junk Files Storage (browser cache, read/archived alerts, excess/old activity logs, inactive hero slides)
+ */
+export function computeStorageAnalytics(input: StorageSnapshotInput): StorageAnalyticsReport {
+  const browserJunk = input.browserJunk ?? EMPTY_BROWSER_JUNK;
+  const nowMs = input.nowMs ?? Date.now();
+
+  const { inactive: inactiveSlides, active: activeSlides } = partitionHeroSlidesForCleanup(
+    input.settings.heroSlides
+  );
+  const { removable: staleNotifs, active: activeNotifs } = partitionNotificationsForCleanup(
+    input.notifications
+  );
+  const { removable: oldAuditLogs, retained: retainedAuditLogs } = partitionAuditLogsForCleanup(
+    input.auditLogs,
+    nowMs
+  );
+
+  // --- 1. IMAGE STORAGE ---
+  let brandHeroImageBytes = 0;
+  let brandHeroImageCount = 0;
+  if (isNonEmptyImagePayload(input.settings.logoUrl)) {
+    brandHeroImageBytes += measureUtf8Bytes(input.settings.logoUrl);
+    brandHeroImageCount += 1;
+  }
+  for (const slide of activeSlides) {
+    if (isNonEmptyImagePayload(slide.imageUrl)) {
+      brandHeroImageBytes += measureUtf8Bytes(slide.imageUrl);
+      brandHeroImageCount += 1;
+    }
+  }
+
+  let catalogImageBytes = 0;
+  let catalogImageCount = 0;
+  for (const p of input.products) {
+    if (isNonEmptyImagePayload(p.imageUrl)) {
+      catalogImageBytes += measureUtf8Bytes(p.imageUrl);
+      catalogImageCount += 1;
+    }
+    if (Array.isArray(p.images)) {
+      for (const img of p.images) {
+        if (isNonEmptyImagePayload(img)) {
+          catalogImageBytes += measureUtf8Bytes(img);
+          catalogImageCount += 1;
+        }
+      }
+    }
+  }
+  for (const c of input.categories) {
+    if (isNonEmptyImagePayload(c.imageUrl)) {
+      catalogImageBytes += measureUtf8Bytes(c.imageUrl);
+      catalogImageCount += 1;
+    }
+  }
+
+  let avatarProofImageBytes = 0;
+  let avatarProofImageCount = 0;
+  if (isNonEmptyImagePayload(input.settings.adminAvatarUrl)) {
+    avatarProofImageBytes += measureUtf8Bytes(input.settings.adminAvatarUrl);
+    avatarProofImageCount += 1;
+  }
+  for (const u of input.users) {
+    if (isNonEmptyImagePayload(u.avatarUrl)) {
+      avatarProofImageBytes += measureUtf8Bytes(u.avatarUrl);
+      avatarProofImageCount += 1;
+    }
+  }
+  for (const o of input.orders) {
+    if (isNonEmptyImagePayload(o.deliveryProof?.photoUrl)) {
+      avatarProofImageBytes += measureUtf8Bytes(o.deliveryProof.photoUrl);
+      avatarProofImageCount += 1;
+    }
+  }
+  for (const r of input.deliveryRoutes) {
+    for (const stop of r.stops || []) {
+      if (isNonEmptyImagePayload(stop.proof?.photoUrl)) {
+        avatarProofImageBytes += measureUtf8Bytes(stop.proof.photoUrl);
+        avatarProofImageCount += 1;
+      }
+    }
+  }
+
+  let chatMediaBytes = 0;
+  let chatMediaCount = 0;
+  const allMessages = Object.values(input.messagesByConversation).flat();
+  for (const msg of allMessages) {
+    if (
+      isNonEmptyImagePayload(msg.attachmentUrl) &&
+      (msg.attachmentType === 'image' || msg.attachmentUrl.startsWith('data:image/'))
+    ) {
+      chatMediaBytes += measureUtf8Bytes(msg.attachmentUrl);
+      chatMediaCount += 1;
+    }
+  }
+
+  const imageSubPie: StorageBreakdownItem[] = [
+    {
+      id: 'img_catalog',
+      label: 'Product & Category Photos',
+      category: 'image',
+      bytes: catalogImageBytes,
+      itemCount: catalogImageCount,
+      detail: `${catalogImageCount} catalog image${catalogImageCount === 1 ? '' : 's'}`,
+    },
+    {
+      id: 'img_brand_hero',
+      label: 'Brand Logo & Hero Banners',
+      category: 'image',
+      bytes: brandHeroImageBytes,
+      itemCount: brandHeroImageCount,
+      detail: `${brandHeroImageCount} active storefront asset${brandHeroImageCount === 1 ? '' : 's'}`,
+    },
+    {
+      id: 'img_avatars_proofs',
+      label: 'Avatars & Delivery Proofs',
+      category: 'image',
+      bytes: avatarProofImageBytes,
+      itemCount: avatarProofImageCount,
+      detail: `${avatarProofImageCount} profile & proof photo${avatarProofImageCount === 1 ? '' : 's'}`,
+    },
+    {
+      id: 'img_chat_media',
+      label: 'Chat Media Attachments',
+      category: 'image',
+      bytes: chatMediaBytes,
+      itemCount: chatMediaCount,
+      detail: `${chatMediaCount} chat image${chatMediaCount === 1 ? '' : 's'}`,
+    },
+  ];
+
+  const imageBytes = imageSubPie.reduce((sum, item) => sum + item.bytes, 0);
+  const imageAssetCount = imageSubPie.reduce((sum, item) => sum + item.itemCount, 0);
+
+  // --- 2. TEXT STORAGE (Active Structured Records, Excluding Image Payloads & Junk) ---
+  const catalogTextBytes =
+    input.products.reduce((sum, p) => {
+      const { imageUrl: _img, images: _imgs, ...rest } = p;
+      return sum + measureJsonBytes(rest);
+    }, 0) +
+    input.categories.reduce((sum, c) => {
+      const { imageUrl: _img, ...rest } = c;
+      return sum + measureJsonBytes(rest);
+    }, 0);
+  const catalogRecordCount = input.products.length + input.categories.length;
+
+  const ordersRoutesTextBytes =
+    input.orders.reduce((sum, o) => {
+      const sanitizedOrder = o.deliveryProof?.photoUrl
+        ? {
+            ...o,
+            deliveryProof: { ...o.deliveryProof, photoUrl: undefined },
+          }
+        : o;
+      return sum + measureJsonBytes(sanitizedOrder);
+    }, 0) +
+    input.deliveryRoutes.reduce((sum, r) => {
+      const sanitizedRoute = {
+        ...r,
+        stops: (r.stops || []).map((stop) =>
+          stop.proof?.photoUrl
+            ? { ...stop, proof: { ...stop.proof, photoUrl: undefined } }
+            : stop
+        ),
+      };
+      return sum + measureJsonBytes(sanitizedRoute);
+    }, 0);
+  const ordersRoutesCount = input.orders.length + input.deliveryRoutes.length;
+
+  const financeTextBytes =
+    measureJsonBytes(input.payments) +
+    measureJsonBytes(input.shopLedgers) +
+    measureJsonBytes(input.offlineSales) +
+    measureJsonBytes(input.expenses) +
+    measureJsonBytes(input.stockMovements);
+  const financeRecordCount =
+    input.payments.length +
+    input.shopLedgers.length +
+    input.offlineSales.length +
+    input.expenses.length +
+    input.stockMovements.length;
+
+  const {
+    logoUrl: _logo,
+    adminAvatarUrl: _adminAvatar,
+    heroSlides: _heroSlides,
+    ...settingsTextOnly
+  } = input.settings;
+  const activeSlideText = activeSlides.map(({ imageUrl: _img, ...rest }) => rest);
+  const usersSettingsTextBytes =
+    measureJsonBytes(settingsTextOnly) +
+    measureJsonBytes(activeSlideText) +
+    input.users.reduce((sum, u) => {
+      const { avatarUrl: _avatar, ...rest } = u;
+      return sum + measureJsonBytes(rest);
+    }, 0);
+  const usersSettingsCount = input.users.length + 1;
+
+  const chatActiveLogsTextBytes =
+    measureJsonBytes(input.conversations) +
+    allMessages.reduce((sum, msg) => {
+      const isImgAttachment =
+        isNonEmptyImagePayload(msg.attachmentUrl) &&
+        (msg.attachmentType === 'image' || msg.attachmentUrl.startsWith('data:image/'));
+      const sanitized = isImgAttachment ? { ...msg, attachmentUrl: undefined } : msg;
+      return sum + measureJsonBytes(sanitized);
+    }, 0) +
+    measureJsonBytes(activeNotifs) +
+    measureJsonBytes(retainedAuditLogs);
+  const chatActiveLogsCount =
+    input.conversations.length +
+    allMessages.length +
+    activeNotifs.length +
+    retainedAuditLogs.length;
+
+  const textSubPie: StorageBreakdownItem[] = [
+    {
+      id: 'txt_orders_routes',
+      label: 'Orders & Delivery Routes',
+      category: 'text',
+      bytes: ordersRoutesTextBytes,
+      itemCount: ordersRoutesCount,
+      detail: `${input.orders.length} orders · ${input.deliveryRoutes.length} routes`,
+    },
+    {
+      id: 'txt_finance_ledgers',
+      label: 'Finance, Ledgers & Stock Logs',
+      category: 'text',
+      bytes: financeTextBytes,
+      itemCount: financeRecordCount,
+      detail: `${financeRecordCount} accounting & stock entries`,
+    },
+    {
+      id: 'txt_catalog',
+      label: 'Catalog & Category Metadata',
+      category: 'text',
+      bytes: catalogTextBytes,
+      itemCount: catalogRecordCount,
+      detail: `${input.products.length} products · ${input.categories.length} categories`,
+    },
+    {
+      id: 'txt_users_settings',
+      label: 'Shop Profiles & System Config',
+      category: 'text',
+      bytes: usersSettingsTextBytes,
+      itemCount: usersSettingsCount,
+      detail: `${input.users.length} accounts · site settings`,
+    },
+    {
+      id: 'txt_chat_active',
+      label: 'Messages & Active Alerts',
+      category: 'text',
+      bytes: chatActiveLogsTextBytes,
+      itemCount: chatActiveLogsCount,
+      detail: `${allMessages.length} messages · ${activeNotifs.length} unread alerts`,
+    },
+  ];
+
+  const textBytes = textSubPie.reduce((sum, item) => sum + item.bytes, 0);
+  const textRecordCount = textSubPie.reduce((sum, item) => sum + item.itemCount, 0);
+
+  // --- 3. JUNK FILES STORAGE ---
+  const staleNotifsBytes = staleNotifs.reduce((sum, n) => sum + measureJsonBytes(n), 0);
+  const oldAuditLogsBytes = oldAuditLogs.reduce((sum, l) => sum + measureJsonBytes(l), 0);
+  const inactiveSlidesBytes = inactiveSlides.reduce((sum, s) => sum + measureJsonBytes(s), 0);
+
+  const junkBuckets: JunkBucketSummary[] = [
+    {
+      id: 'browser_cache',
+      label: 'Browser Temp Cache & Asset Buckets',
+      description:
+        'Disposable local cache entries, session scratch keys, and cached HTTP response buckets stored in this browser.',
+      bytes: browserJunk.totalBytes,
+      itemCount: browserJunk.totalItems,
+      targetIds: [
+        ...browserJunk.localCacheKeys,
+        ...browserJunk.sessionTempKeys,
+        ...browserJunk.cacheBucketNames,
+      ],
+      safeNote: 'Preserves sign-in session, theme, and daily auto-backup preferences.',
+    },
+    {
+      id: 'stale_notifications',
+      label: 'Read & Archived Notifications',
+      description:
+        'Executive inbox alerts already marked as read or archived that are no longer needed for active workflows.',
+      bytes: staleNotifsBytes,
+      itemCount: staleNotifs.length,
+      targetIds: staleNotifs.map((n) => n.id),
+      safeNote: 'Keeps all unread notifications untouched.',
+    },
+    {
+      id: 'old_audit_logs',
+      label: 'Old & Excess Activity Logs',
+      description: `Activity trail entries older than ${AUDIT_LOG_RETENTION_DAYS} days or beyond the latest ${AUDIT_LOG_KEEP_RECENT} recent audit records.`,
+      bytes: oldAuditLogsBytes,
+      itemCount: oldAuditLogs.length,
+      targetIds: oldAuditLogs.map((l) => l.id),
+      safeNote: `Always preserves your ${AUDIT_LOG_KEEP_RECENT} newest activity logs.`,
+    },
+    {
+      id: 'inactive_hero_slides',
+      label: 'Disabled Hero Banner Slides',
+      description:
+        'Hidden storefront hero slides toggled off in Website Customization, including their embedded image payloads.',
+      bytes: inactiveSlidesBytes,
+      itemCount: inactiveSlides.length,
+      targetIds: inactiveSlides.map((s) => s.id),
+      safeNote: 'Active storefront banners and brand logo remain intact.',
+    },
+  ];
+
+  const junkBytes = junkBuckets.reduce((sum, b) => sum + b.bytes, 0);
+  const junkItemCount = junkBuckets.reduce((sum, b) => sum + b.itemCount, 0);
+
+  const totalBytes = imageBytes + textBytes + junkBytes;
+  const imagePercent = roundPercent(imageBytes, totalBytes);
+  const textPercent = roundPercent(textBytes, totalBytes);
+  const junkPercent = roundPercent(junkBytes, totalBytes);
+
+  const primaryPie: PrimaryStorageSlice[] = [
+    {
+      key: 'image',
+      name: 'Image Storage',
+      bytes: imageBytes,
+      percent: imagePercent,
+      count: imageAssetCount,
+    },
+    {
+      key: 'text',
+      name: 'Text Storage',
+      bytes: textBytes,
+      percent: textPercent,
+      count: textRecordCount,
+    },
+    {
+      key: 'junk',
+      name: 'Junk Files Storage',
+      bytes: junkBytes,
+      percent: junkPercent,
+      count: junkItemCount,
+    },
+  ];
+
+  const junkAsBreakdown: StorageBreakdownItem[] = junkBuckets
+    .filter((b) => b.bytes > 0 || b.itemCount > 0)
+    .map((b) => ({
+      id: `junk_${b.id}`,
+      label: b.label,
+      category: 'junk',
+      bytes: b.bytes,
+      itemCount: b.itemCount,
+      detail: `${b.itemCount} removable item${b.itemCount === 1 ? '' : 's'}`,
+    }));
+
+  const topConsumersBar = [...imageSubPie, ...textSubPie, ...junkAsBreakdown]
+    .filter((item) => item.bytes > 0)
+    .sort((a, b) => b.bytes - a.bytes)
+    .slice(0, 8);
+
+  return {
+    totalBytes,
+    imageBytes,
+    textBytes,
+    junkBytes,
+    imagePercent,
+    textPercent,
+    junkPercent,
+    imageAssetCount,
+    textRecordCount,
+    junkItemCount,
+    primaryPie,
+    imageSubPie,
+    textSubPie,
+    junkBuckets,
+    topConsumersBar,
+  };
+}
+
+function collectKeysSafe(storage: Storage | undefined): string[] {
+  if (!storage) return [];
+  const keys: string[] = [];
+  try {
+    for (let i = 0; i < storage.length; i++) {
+      const k = storage.key(i);
+      if (k !== null) keys.push(k);
+    }
+  } catch {
+    // Ignore storage access restriction
+  }
+  return keys;
+}
+
+/**
+ * Inspects live disposable browser storage (localStorage cache keys,
+ * non-auth sessionStorage entries, and Cache Storage API buckets) without mutating anything.
+ */
+export async function inspectBrowserJunkMetrics(): Promise<BrowserJunkMetrics> {
+  if (typeof window === 'undefined') {
+    return { ...EMPTY_BROWSER_JUNK };
+  }
+
+  const localPart = partitionLocalStorageKeys(collectKeysSafe(window.localStorage));
+  const localEntries: Array<[string, string | null]> = localPart.removable.map((k) => {
+    try {
+      return [k, window.localStorage.getItem(k)];
+    } catch {
+      return [k, null];
+    }
+  });
+  const localCacheBytes = estimateStorageBytes(localEntries);
+
+  const sessionPart = partitionSessionStorageKeys(collectKeysSafe(window.sessionStorage));
+  const sessionEntries: Array<[string, string | null]> = sessionPart.removable.map((k) => {
+    try {
+      return [k, window.sessionStorage.getItem(k)];
+    } catch {
+      return [k, null];
+    }
+  });
+  const sessionTempBytes = estimateStorageBytes(sessionEntries);
+
+  const cacheBucketNames: string[] = [];
+  let cacheBucketBytes = 0;
+  try {
+    if ('caches' in window && typeof window.caches?.keys === 'function') {
+      const names = await window.caches.keys();
+      for (const name of names) {
+        cacheBucketNames.push(name);
+        try {
+          const bucket = await window.caches.open(name);
+          const requests = await bucket.keys();
+          // Cap inspection to 40 cached responses per bucket to stay snappy
+          for (const req of requests.slice(0, 40)) {
+            const resp = await bucket.match(req);
+            if (!resp) continue;
+            const lenHeader = resp.headers.get('content-length');
+            if (lenHeader && Number.isFinite(Number(lenHeader))) {
+              cacheBucketBytes += Math.max(0, Number(lenHeader));
+            } else {
+              try {
+                const blob = await resp.clone().blob();
+                cacheBucketBytes += blob.size;
+              } catch {
+                // Opaque cross-origin response; count minimal metadata footprint
+                cacheBucketBytes += measureUtf8Bytes(req.url);
+              }
+            }
+          }
+        } catch {
+          // Ignore individual bucket read failures
+        }
+      }
+    }
+  } catch {
+    // Cache Storage API unavailable
+  }
+
+  const totalBytes = localCacheBytes + sessionTempBytes + cacheBucketBytes;
+  const totalItems =
+    localPart.removable.length + sessionPart.removable.length + cacheBucketNames.length;
+
+  return {
+    localCacheKeys: localPart.removable,
+    localCacheBytes,
+    sessionTempKeys: sessionPart.removable,
+    sessionTempBytes,
+    cacheBucketNames,
+    cacheBucketBytes,
+    totalBytes,
+    totalItems,
+  };
+}

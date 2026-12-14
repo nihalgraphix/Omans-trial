@@ -97,6 +97,15 @@ import {
   type SystemResetOptions,
   type SystemResetResult,
 } from '../utils/systemReset';
+import { clearAppCachesSafely } from '../utils/cacheManager';
+import {
+  formatStorageBytes,
+  measureJsonBytes,
+  partitionAuditLogsForCleanup,
+  partitionHeroSlidesForCleanup,
+  partitionNotificationsForCleanup,
+  type JunkCategoryId,
+} from '../utils/storageAnalytics';
 import {
   applyOrderPayment,
   buildPaymentRecordItems,
@@ -422,6 +431,13 @@ export interface AppContextValue {
       onProgress?: (progress: { completed: number; total: number; stage: string }) => void;
     }
   ) => Promise<SystemResetResult>;
+  purgeSystemJunkFiles: (categories: JunkCategoryId[]) => Promise<{
+    ok: boolean;
+    removedItems: number;
+    freedBytes: number;
+    byCategory: Record<JunkCategoryId, { items: number; bytes: number }>;
+    error?: string;
+  }>;
   notifyToast: (type: 'success' | 'error' | 'info', message: string) => void;
 }
 
@@ -3686,6 +3702,132 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     [isSuperAdmin, currentUser, downloadFullBackupJson, notifyToast]
   );
 
+  const purgeSystemJunkFiles = useCallback(
+    async (categories: JunkCategoryId[]) => {
+      const byCategory: Record<JunkCategoryId, { items: number; bytes: number }> = {
+        browser_cache: { items: 0, bytes: 0 },
+        stale_notifications: { items: 0, bytes: 0 },
+        old_audit_logs: { items: 0, bytes: 0 },
+        inactive_hero_slides: { items: 0, bytes: 0 },
+      };
+
+      if (!isSuperAdmin || !currentUser) {
+        return {
+          ok: false,
+          removedItems: 0,
+          freedBytes: 0,
+          byCategory,
+          error: 'Only the Executive Admin can remove system junk files.',
+        };
+      }
+
+      const selected = new Set<JunkCategoryId>(categories);
+      if (selected.size === 0) {
+        return { ok: true, removedItems: 0, freedBytes: 0, byCategory };
+      }
+
+      try {
+        // 1. Browser Cache & Temporary Client Files
+        if (selected.has('browser_cache')) {
+          const cacheReport = await clearAppCachesSafely();
+          // Preserve live accent styling in memory without re-writing cache
+          applyAccentTokensToDocument(settings.accentColor, false);
+          byCategory.browser_cache = {
+            items: cacheReport.totalItemsCleared,
+            bytes: cacheReport.freedBytes,
+          };
+        }
+
+        // 2. Read & Archived Executive Notifications
+        const firestoreDeleteRefs: Array<{ ref: ReturnType<typeof doc>; path: string }> = [];
+        if (selected.has('stale_notifications')) {
+          const { removable } = partitionNotificationsForCleanup(notifications);
+          for (const notif of removable) {
+            firestoreDeleteRefs.push({
+              ref: doc(db, 'adminNotifications', notif.id),
+              path: 'adminNotifications',
+            });
+            byCategory.stale_notifications.items += 1;
+            byCategory.stale_notifications.bytes += measureJsonBytes(notif);
+          }
+        }
+
+        // 3. Old & Excess Activity Logs (preserving the 25 newest recent entries)
+        if (selected.has('old_audit_logs')) {
+          const { removable } = partitionAuditLogsForCleanup(auditLogs);
+          for (const log of removable) {
+            firestoreDeleteRefs.push({
+              ref: doc(db, 'auditLogs', log.id),
+              path: 'auditLogs',
+            });
+            byCategory.old_audit_logs.items += 1;
+            byCategory.old_audit_logs.bytes += measureJsonBytes(log);
+          }
+        }
+
+        if (firestoreDeleteRefs.length > 0) {
+          const chunks = chunkArray(firestoreDeleteRefs, 300);
+          for (const chunk of chunks) {
+            const batch = writeBatch(db);
+            for (const entry of chunk) {
+              batch.delete(entry.ref);
+            }
+            try {
+              await batch.commit();
+            } catch (err) {
+              handleFirestoreError(err, OperationType.DELETE, chunk[0]?.path || 'adminNotifications');
+            }
+          }
+        }
+
+        // 4. Disabled / Inactive Hero Banner Slides
+        if (selected.has('inactive_hero_slides')) {
+          const { inactive, active } = partitionHeroSlidesForCleanup(settings.heroSlides);
+          if (inactive.length > 0) {
+            const freed = inactive.reduce((sum, s) => sum + measureJsonBytes(s), 0);
+            await updateSiteSettings({ heroSlides: active });
+            byCategory.inactive_hero_slides = {
+              items: inactive.length,
+              bytes: freed,
+            };
+          }
+        }
+
+        const removedItems = Object.values(byCategory).reduce((sum, v) => sum + v.items, 0);
+        const freedBytes = Object.values(byCategory).reduce((sum, v) => sum + v.bytes, 0);
+
+        if (removedItems > 0) {
+          notifyToast(
+            'success',
+            `Removed ${removedItems} junk item${removedItems === 1 ? '' : 's'} (${formatStorageBytes(
+              freedBytes
+            )} reclaimed). All business data kept safe.`
+          );
+        } else {
+          notifyToast('info', 'No junk files found in the selected categories.');
+        }
+
+        return {
+          ok: true,
+          removedItems,
+          freedBytes,
+          byCategory,
+        };
+      } catch (err) {
+        const message = err instanceof Error ? err.message : 'Failed to remove junk files.';
+        notifyToast('error', `Junk cleanup failed: ${message}`);
+        return {
+          ok: false,
+          removedItems: 0,
+          freedBytes: 0,
+          byCategory,
+          error: message,
+        };
+      }
+    },
+    [isSuperAdmin, currentUser, settings, notifications, auditLogs, updateSiteSettings, notifyToast]
+  );
+
   // --- Comprehensive Edit & Delete Operations Across All Saved Collections ---
   const adminEditOrder = useCallback(
     async (
@@ -4427,6 +4569,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     downloadFullBackupJson,
     restoreFullBackupJson,
     resetAndDeleteAllData,
+    purgeSystemJunkFiles,
     notifyToast,
   };
 

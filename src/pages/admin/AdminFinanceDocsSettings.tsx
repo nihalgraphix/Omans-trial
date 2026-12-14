@@ -79,6 +79,7 @@ import { DeliveryLocationPicker } from '../../components/maps/GoogleMapsWidgets'
 import { DangerZoneResetPanel } from '../../components/admin/DangerZoneResetPanel';
 import { ClearCacheControl } from '../../components/ui/ClearCacheControl';
 import { HeroSlideManager } from '../../components/admin/HeroSlideManager';
+import { StorageAnalyticsPanel } from '../../components/admin/StorageAnalyticsPanel';
 import { UserProfileHub } from '../../components/profile/UserProfileHub';
 import { filterCustomHeroSlides, sanitizeHeroSlides } from '../../utils/heroSlides';
 import { compressLogoFile, validateBrandLogoUrl } from '../../utils/brandLogo';
@@ -2581,8 +2582,8 @@ export function SystemSettingsView() {
   const stockEnforced = isStorefrontStockEnforced(settings);
 
   return (
-    <div className="space-y-6 max-w-3xl">
-      <SectionHeader title="System Settings" description="Core commerce, currency, and storefront catalog rules." />
+    <div className="space-y-6 max-w-5xl">
+      <SectionHeader title="System Settings" description="Core commerce, currency, storefront rules, storage analytics, and junk file cleanup." />
       <div className="card-shell p-6 space-y-5">
         <div className="flex items-center justify-between gap-4">
           <div>
@@ -2725,6 +2726,8 @@ export function SystemSettingsView() {
           </span>
         </div>
       </div>
+
+      <StorageAnalyticsPanel />
 
       <DangerZoneResetPanel />
     </div>

@@ -1,0 +1,994 @@
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import {
+  Bar,
+  BarChart,
+  CartesianGrid,
+  Cell,
+  Pie,
+  PieChart,
+  ResponsiveContainer,
+  Tooltip,
+  XAxis,
+  YAxis,
+} from 'recharts';
+import {
+  CheckCircle2,
+  Database,
+  FileText,
+  HardDrive,
+  Image as ImageIcon,
+  RefreshCw,
+  ShieldCheck,
+  Trash2,
+} from 'lucide-react';
+import { useApp } from '../../contexts/AppContext';
+import { Modal } from '../ui/Primitives';
+import {
+  computeStorageAnalytics,
+  EMPTY_BROWSER_JUNK,
+  formatStorageBytes,
+  inspectBrowserJunkMetrics,
+  type BrowserJunkMetrics,
+  type JunkCategoryId,
+  type StorageBreakdownItem,
+  type StorageSnapshotInput,
+} from '../../utils/storageAnalytics';
+import { darkenHex, getChartPalette, normalizeHexColor } from '../../utils/themeColor';
+
+type BreakdownViewMode = 'graph' | 'image' | 'text' | 'junk';
+
+const ALL_JUNK_IDS: JunkCategoryId[] = [
+  'browser_cache',
+  'stale_notifications',
+  'old_audit_logs',
+  'inactive_hero_slides',
+];
+
+function StorageTooltip({
+  active,
+  payload,
+  totalBytes,
+}: {
+  active?: boolean;
+  payload?: Array<{
+    name?: string;
+    value?: number;
+    payload?: {
+      name?: string;
+      label?: string;
+      bytes?: number;
+      percent?: number;
+      count?: number;
+      itemCount?: number;
+      detail?: string;
+    };
+  }>;
+  totalBytes: number;
+}) {
+  if (!active || !payload || payload.length === 0) return null;
+  const entry = payload[0];
+  const data = entry.payload || {};
+  const label = data.name || data.label || entry.name || 'Storage';
+  const bytes = Number(data.bytes ?? entry.value ?? 0);
+  const pct =
+    typeof data.percent === 'number'
+      ? data.percent
+      : totalBytes > 0
+      ? Math.round((bytes / totalBytes) * 1000) / 10
+      : 0;
+  const count = data.count ?? data.itemCount;
+
+  return (
+    <div className="rounded-xl border border-[#E9EBEF] dark:border-[#30333A] bg-white dark:bg-[#191B20] px-3 py-2 shadow-lg text-xs">
+      <div className="font-semibold text-[#17191C] dark:text-[#F5F5F5]">{label}</div>
+      <div className="mt-1 flex items-center gap-2 font-mono-num text-[#525866] dark:text-[#A1A5AE]">
+        <span className="font-semibold text-[#17191C] dark:text-[#F5F5F5]">
+          {formatStorageBytes(bytes)}
+        </span>
+        <span aria-hidden="true">·</span>
+        <span>{pct.toFixed(1)}%</span>
+        {typeof count === 'number' && (
+          <>
+            <span aria-hidden="true">·</span>
+            <span>
+              {count} item{count === 1 ? '' : 's'}
+            </span>
+          </>
+        )}
+      </div>
+      {data.detail && (
+        <div className="mt-0.5 text-[11px] text-[#858B95]">{data.detail}</div>
+      )}
+    </div>
+  );
+}
+
+export interface StorageAnalyticsContentProps {
+  snapshot: Omit<StorageSnapshotInput, 'browserJunk' | 'nowMs'>;
+  accentColor: string;
+  onPurgeJunk: (categories: JunkCategoryId[]) => Promise<{
+    ok: boolean;
+    removedItems: number;
+    freedBytes: number;
+  }>;
+}
+
+export function StorageAnalyticsPanel() {
+  const {
+    settings,
+    users,
+    categories,
+    products,
+    orders,
+    stockMovements,
+    payments,
+    shopLedgers,
+    offlineSales,
+    expenses,
+    deliveryRoutes,
+    conversations,
+    messagesByConversation,
+    notifications,
+    auditLogs,
+    purgeSystemJunkFiles,
+  } = useApp();
+
+  const snapshot = useMemo(
+    () => ({
+      settings,
+      users,
+      categories,
+      products,
+      orders,
+      stockMovements,
+      payments,
+      shopLedgers,
+      offlineSales,
+      expenses,
+      deliveryRoutes,
+      conversations,
+      messagesByConversation,
+      notifications,
+      auditLogs,
+    }),
+    [
+      settings,
+      users,
+      categories,
+      products,
+      orders,
+      stockMovements,
+      payments,
+      shopLedgers,
+      offlineSales,
+      expenses,
+      deliveryRoutes,
+      conversations,
+      messagesByConversation,
+      notifications,
+      auditLogs,
+    ]
+  );
+
+  return (
+    <StorageAnalyticsContent
+      snapshot={snapshot}
+      accentColor={settings.accentColor}
+      onPurgeJunk={purgeSystemJunkFiles}
+    />
+  );
+}
+
+export function StorageAnalyticsContent({
+  snapshot,
+  accentColor,
+  onPurgeJunk,
+}: StorageAnalyticsContentProps) {
+  const [browserJunk, setBrowserJunk] = useState<BrowserJunkMetrics>(EMPTY_BROWSER_JUNK);
+  const [scanning, setScanning] = useState(false);
+  const [viewMode, setViewMode] = useState<BreakdownViewMode>('graph');
+  const [selectedJunk, setSelectedJunk] = useState<Record<JunkCategoryId, boolean>>({
+    browser_cache: true,
+    stale_notifications: true,
+    old_audit_logs: true,
+    inactive_hero_slides: true,
+  });
+  const [confirmOpen, setConfirmOpen] = useState(false);
+  const [cleaning, setCleaning] = useState(false);
+  const [lastCleanup, setLastCleanup] = useState<{
+    removedItems: number;
+    freedBytes: number;
+    cleanedAt: string;
+  } | null>(null);
+
+  const runBrowserScan = useCallback(async () => {
+    setScanning(true);
+    try {
+      const metrics = await inspectBrowserJunkMetrics();
+      setBrowserJunk(metrics);
+    } finally {
+      setScanning(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    void runBrowserScan();
+  }, [runBrowserScan]);
+
+  const report = useMemo(
+    () =>
+      computeStorageAnalytics({
+        ...snapshot,
+        browserJunk,
+      }),
+    [snapshot, browserJunk]
+  );
+
+  // Harmonized palette driven by Executive Admin's active accent color
+  const accentHex = normalizeHexColor(accentColor);
+  const basePalette = useMemo(() => getChartPalette(accentHex), [accentHex]);
+  const primaryColorMap: Record<'image' | 'text' | 'junk', string> = useMemo(
+    () => ({
+      image: accentHex,
+      text: '#10B981',
+      junk: '#F59E0B',
+    }),
+    [accentHex]
+  );
+
+  const imagePalette = useMemo(
+    () => [accentHex, darkenHex(accentHex, 0.22), '#0EA5E9', '#6366F1'],
+    [accentHex]
+  );
+  const textPalette = useMemo(
+    () => ['#10B981', '#0D9488', '#059669', '#0284C7', '#64748B'],
+    []
+  );
+  const junkPalette = useMemo(
+    () => ['#F59E0B', '#EA580C', '#D97706', '#EF4444'],
+    []
+  );
+
+  const activePrimaryPie = useMemo(
+    () => report.primaryPie.filter((s) => s.bytes > 0),
+    [report.primaryPie]
+  );
+
+  const selectedBuckets = useMemo(
+    () => report.junkBuckets.filter((b) => selectedJunk[b.id] && b.itemCount > 0),
+    [report.junkBuckets, selectedJunk]
+  );
+  const selectedJunkBytes = useMemo(
+    () => selectedBuckets.reduce((sum, b) => sum + b.bytes, 0),
+    [selectedBuckets]
+  );
+  const selectedJunkItems = useMemo(
+    () => selectedBuckets.reduce((sum, b) => sum + b.itemCount, 0),
+    [selectedBuckets]
+  );
+
+  const toggleJunkCategory = (id: JunkCategoryId) => {
+    setSelectedJunk((prev) => ({ ...prev, [id]: !prev[id] }));
+  };
+
+  const setAllJunkSelection = (checked: boolean) => {
+    setSelectedJunk({
+      browser_cache: checked,
+      stale_notifications: checked,
+      old_audit_logs: checked,
+      inactive_hero_slides: checked,
+    });
+  };
+
+  const handleConfirmCleanup = async () => {
+    const idsToPurge = ALL_JUNK_IDS.filter((id) => selectedJunk[id]);
+    if (idsToPurge.length === 0) {
+      setConfirmOpen(false);
+      return;
+    }
+    setConfirmOpen(false);
+    setCleaning(true);
+    try {
+      const result = await onPurgeJunk(idsToPurge);
+      await runBrowserScan();
+      if (result.ok) {
+        setLastCleanup({
+          removedItems: result.removedItems,
+          freedBytes: result.freedBytes,
+          cleanedAt: new Date().toLocaleTimeString('en-IN', {
+            hour: '2-digit',
+            minute: '2-digit',
+          }),
+        });
+      }
+    } finally {
+      setCleaning(false);
+    }
+  };
+
+  // Sub-chart dataset for the right panel based on active segmented tab
+  const subPieMeta = useMemo((): {
+    title: string;
+    subtitle: string;
+    items: StorageBreakdownItem[];
+    colors: string[];
+    totalBytes: number;
+    emptyText: string;
+  } => {
+    if (viewMode === 'image') {
+      return {
+        title: 'Image Storage Breakdown',
+        subtitle: 'Media footprint across products, logo, banners, avatars, and chat photos',
+        items: report.imageSubPie.filter((i) => i.bytes > 0),
+        colors: imagePalette,
+        totalBytes: report.imageBytes,
+        emptyText: 'No image assets stored yet.',
+      };
+    }
+    if (viewMode === 'text') {
+      return {
+        title: 'Text Storage Breakdown',
+        subtitle: 'Structured catalog, order, financial ledger, profile, and message records',
+        items: report.textSubPie.filter((i) => i.bytes > 0),
+        colors: textPalette,
+        totalBytes: report.textBytes,
+        emptyText: 'No structured text records found.',
+      };
+    }
+    if (viewMode === 'junk') {
+      const junkItems: StorageBreakdownItem[] = report.junkBuckets
+        .filter((b) => b.bytes > 0)
+        .map((b) => ({
+          id: b.id,
+          label: b.label,
+          category: 'junk',
+          bytes: b.bytes,
+          itemCount: b.itemCount,
+          detail: `${b.itemCount} removable item${b.itemCount === 1 ? '' : 's'}`,
+        }));
+      return {
+        title: 'Junk Files Breakdown',
+        subtitle: 'Removable browser cache, read alerts, excess audit logs, and disabled slides',
+        items: junkItems,
+        colors: junkPalette,
+        totalBytes: report.junkBytes,
+        emptyText: 'Your system is clean — 0 B of junk files detected.',
+      };
+    }
+    return {
+      title: 'Storage Footprint by Category',
+      subtitle: 'Top image, text, and junk storage consumers compared side by side',
+      items: report.topConsumersBar,
+      colors: basePalette,
+      totalBytes: report.totalBytes,
+      emptyText: 'No storage usage recorded yet.',
+    };
+  }, [
+    viewMode,
+    report,
+    imagePalette,
+    textPalette,
+    junkPalette,
+    basePalette,
+  ]);
+
+  return (
+    <section
+      aria-label="Storage Analytics and Junk File Manager"
+      className="card-shell p-6 space-y-6"
+    >
+      {/* Header Row */}
+      <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
+        <div className="space-y-1">
+          <div className="flex items-center gap-2.5">
+            <HardDrive className="w-5 h-5 text-[var(--accent)] shrink-0" />
+            <h2 className="text-base sm:text-lg font-semibold tracking-tight">
+              Storage Analytics &amp; Junk File Cleaner
+            </h2>
+          </div>
+          <p className="text-xs text-[#858B95] dark:text-[#A1A5AE]">
+            Live breakdown of image storage, text records, and safely removable junk files across your platform and browser.
+          </p>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2.5 shrink-0">
+          <button
+            type="button"
+            disabled={scanning || cleaning}
+            onClick={() => void runBrowserScan()}
+            className="inline-flex items-center justify-center gap-2 px-3.5 py-2 min-h-[38px] text-xs font-medium rounded-xl border border-[#E9EBEF] dark:border-[#30333A] bg-white dark:bg-[#101114] text-[#17191C] dark:text-[#F5F5F5] hover:border-[var(--accent)] hover:text-[var(--accent)] transition-colors disabled:opacity-50 whitespace-nowrap shrink-0"
+          >
+            <RefreshCw className={`w-3.5 h-3.5 ${scanning ? 'animate-spin' : ''}`} />
+            <span>{scanning ? 'Scanning...' : 'Rescan Storage'}</span>
+          </button>
+
+          <button
+            type="button"
+            disabled={cleaning || selectedJunkItems === 0}
+            onClick={() => setConfirmOpen(true)}
+            className="inline-flex items-center justify-center gap-2 px-4 py-2 min-h-[38px] text-xs font-semibold rounded-xl bg-[var(--accent)] text-[var(--accent-foreground)] hover:opacity-95 transition-opacity disabled:opacity-45 disabled:cursor-not-allowed whitespace-nowrap shrink-0"
+          >
+            <Trash2 className="w-3.5 h-3.5" />
+            <span>
+              {cleaning
+                ? 'Removing Junk...'
+                : selectedJunkItems > 0
+                ? `Remove Junk Files (${formatStorageBytes(selectedJunkBytes)})`
+                : report.junkItemCount === 0
+                ? 'System Clean'
+                : 'No Junk Selected'}
+            </span>
+          </button>
+        </div>
+      </div>
+
+      {/* 4-Column KPI Summary Strip (clean hairline grid, tabular figures, zero pill clutter) */}
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-4 pt-1 border-t border-[#E9EBEF] dark:border-[#30333A]">
+        <div className="pt-4 space-y-1">
+          <div className="flex items-center gap-1.5 text-xs text-[#858B95]">
+            <Database className="w-3.5 h-3.5 shrink-0" />
+            <span>Total Tracked Storage</span>
+          </div>
+          <div className="text-xl sm:text-2xl font-semibold font-mono-num tracking-tight">
+            {formatStorageBytes(report.totalBytes)}
+          </div>
+          <div className="text-[11px] text-[#858B95] font-mono-num">
+            {report.imageAssetCount + report.textRecordCount + report.junkItemCount} tracked items
+          </div>
+        </div>
+
+        <div className="pt-4 space-y-1">
+          <div className="flex items-center gap-1.5 text-xs text-[#858B95]">
+            <ImageIcon className="w-3.5 h-3.5 shrink-0" style={{ color: primaryColorMap.image }} />
+            <span>Image Storage</span>
+          </div>
+          <div className="text-xl sm:text-2xl font-semibold font-mono-num tracking-tight">
+            {formatStorageBytes(report.imageBytes)}
+          </div>
+          <div className="text-[11px] text-[#858B95] font-mono-num">
+            {report.imagePercent.toFixed(1)}% · {report.imageAssetCount} media asset
+            {report.imageAssetCount === 1 ? '' : 's'}
+          </div>
+        </div>
+
+        <div className="pt-4 space-y-1">
+          <div className="flex items-center gap-1.5 text-xs text-[#858B95]">
+            <FileText className="w-3.5 h-3.5 shrink-0 text-emerald-500" />
+            <span>Text Storage</span>
+          </div>
+          <div className="text-xl sm:text-2xl font-semibold font-mono-num tracking-tight">
+            {formatStorageBytes(report.textBytes)}
+          </div>
+          <div className="text-[11px] text-[#858B95] font-mono-num">
+            {report.textPercent.toFixed(1)}% · {report.textRecordCount} active record
+            {report.textRecordCount === 1 ? '' : 's'}
+          </div>
+        </div>
+
+        <div className="pt-4 space-y-1">
+          <div className="flex items-center gap-1.5 text-xs text-[#858B95]">
+            <Trash2 className="w-3.5 h-3.5 shrink-0 text-amber-500" />
+            <span>Junk Files Storage</span>
+          </div>
+          <div className="text-xl sm:text-2xl font-semibold font-mono-num tracking-tight">
+            {formatStorageBytes(report.junkBytes)}
+          </div>
+          <div className="text-[11px] text-[#858B95] font-mono-num">
+            {report.junkPercent.toFixed(1)}% · {report.junkItemCount} removable item
+            {report.junkItemCount === 1 ? '' : 's'}
+          </div>
+        </div>
+      </div>
+
+      {/* Proportional Stacked Storage Allocation Bar */}
+      <div className="space-y-2">
+        <div
+          className="h-3 w-full rounded-full bg-[#F1F3F6] dark:bg-[#22252C] overflow-hidden flex"
+          role="img"
+          aria-label={`Storage split: Image ${report.imagePercent.toFixed(1)}%, Text ${report.textPercent.toFixed(1)}%, Junk ${report.junkPercent.toFixed(1)}%`}
+        >
+          {report.imagePercent > 0 && (
+            <div
+              className="h-full transition-all duration-300"
+              style={{
+                width: `${Math.max(report.imagePercent, 1.5)}%`,
+                backgroundColor: primaryColorMap.image,
+              }}
+              title={`Image Storage: ${formatStorageBytes(report.imageBytes)} (${report.imagePercent.toFixed(1)}%)`}
+            />
+          )}
+          {report.textPercent > 0 && (
+            <div
+              className="h-full transition-all duration-300"
+              style={{
+                width: `${Math.max(report.textPercent, 1.5)}%`,
+                backgroundColor: primaryColorMap.text,
+              }}
+              title={`Text Storage: ${formatStorageBytes(report.textBytes)} (${report.textPercent.toFixed(1)}%)`}
+            />
+          )}
+          {report.junkPercent > 0 && (
+            <div
+              className="h-full transition-all duration-300"
+              style={{
+                width: `${Math.max(report.junkPercent, 1.5)}%`,
+                backgroundColor: primaryColorMap.junk,
+              }}
+              title={`Junk Files Storage: ${formatStorageBytes(report.junkBytes)} (${report.junkPercent.toFixed(1)}%)`}
+            />
+          )}
+        </div>
+        <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-[#858B95]">
+          <div className="flex flex-wrap items-center gap-4">
+            <span className="inline-flex items-center gap-1.5">
+              <span
+                className="w-2.5 h-2.5 rounded-sm shrink-0"
+                style={{ backgroundColor: primaryColorMap.image }}
+              />
+              <span>Image ({report.imagePercent.toFixed(1)}%)</span>
+            </span>
+            <span className="inline-flex items-center gap-1.5">
+              <span
+                className="w-2.5 h-2.5 rounded-sm shrink-0"
+                style={{ backgroundColor: primaryColorMap.text }}
+              />
+              <span>Text ({report.textPercent.toFixed(1)}%)</span>
+            </span>
+            <span className="inline-flex items-center gap-1.5">
+              <span
+                className="w-2.5 h-2.5 rounded-sm shrink-0"
+                style={{ backgroundColor: primaryColorMap.junk }}
+              />
+              <span>Junk ({report.junkPercent.toFixed(1)}%)</span>
+            </span>
+          </div>
+          {lastCleanup && (
+            <span className="inline-flex items-center gap-1.5 text-emerald-600 dark:text-emerald-400 font-medium">
+              <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
+              <span>
+                Last cleanup at {lastCleanup.cleanedAt}: removed {lastCleanup.removedItems} item
+                {lastCleanup.removedItems === 1 ? '' : 's'} ({formatStorageBytes(lastCleanup.freedBytes)} reclaimed)
+              </span>
+            </span>
+          )}
+        </div>
+      </div>
+
+      {/* 2-Column Interactive Pie Chart & Category Breakdown Graphs */}
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 pt-5 border-t border-[#E9EBEF] dark:border-[#30333A]">
+        {/* Left: Primary Overall Storage Pie Chart (Image vs Text vs Junk) */}
+        <div className="lg:col-span-5 flex flex-col justify-between space-y-4">
+          <div>
+            <h3 className="text-sm font-semibold">Overall Storage Distribution</h3>
+            <p className="text-xs text-[#858B95] mt-0.5">
+              Share of Image, Text, and Junk storage across the system
+            </p>
+          </div>
+
+          <div className="relative h-[260px] w-full">
+            {activePrimaryPie.length === 0 ? (
+              <div className="h-full flex items-center justify-center text-xs text-[#858B95]">
+                No tracked storage usage yet
+              </div>
+            ) : (
+              <>
+                <ResponsiveContainer width="100%" height="100%">
+                  <PieChart>
+                    <Pie
+                      data={activePrimaryPie}
+                      dataKey="bytes"
+                      nameKey="name"
+                      cx="50%"
+                      cy="50%"
+                      innerRadius={64}
+                      outerRadius={98}
+                      paddingAngle={activePrimaryPie.length > 1 ? 3 : 0}
+                      stroke="none"
+                      animationDuration={420}
+                      animationEasing="ease-out"
+                    >
+                      {activePrimaryPie.map((slice) => (
+                        <Cell
+                          key={slice.key}
+                          fill={primaryColorMap[slice.key]}
+                        />
+                      ))}
+                    </Pie>
+                    <Tooltip
+                      content={<StorageTooltip totalBytes={report.totalBytes} />}
+                    />
+                  </PieChart>
+                </ResponsiveContainer>
+                <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center text-center">
+                  <span className="text-[11px] text-[#858B95]">Total</span>
+                  <span className="text-base font-semibold font-mono-num text-[#17191C] dark:text-[#F5F5F5]">
+                    {formatStorageBytes(report.totalBytes)}
+                  </span>
+                </div>
+              </>
+            )}
+          </div>
+
+          {/* Structured Legend Rows */}
+          <div className="divide-y divide-[#E9EBEF] dark:divide-[#2B2E36] text-xs">
+            {report.primaryPie.map((slice) => (
+              <div key={slice.key} className="py-2 flex items-center justify-between gap-3">
+                <div className="flex items-center gap-2 min-w-0">
+                  <span
+                    className="w-2.5 h-2.5 rounded-sm shrink-0"
+                    style={{ backgroundColor: primaryColorMap[slice.key] }}
+                  />
+                  <span className="font-medium truncate">{slice.name}</span>
+                  <span className="text-[#858B95] font-mono-num shrink-0">
+                    ({slice.count})
+                  </span>
+                </div>
+                <div className="flex items-center gap-3 font-mono-num shrink-0">
+                  <span className="font-semibold">{formatStorageBytes(slice.bytes)}</span>
+                  <span className="w-11 text-right text-[#858B95]">
+                    {slice.percent.toFixed(1)}%
+                  </span>
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
+
+        {/* Right: Switchable Breakdown Graph & Dedicated Image / Text / Junk Pie Charts */}
+        <div className="lg:col-span-7 lg:pl-6 lg:border-l lg:border-[#E9EBEF] lg:dark:border-[#30333A] flex flex-col justify-between space-y-4">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div>
+              <h3 className="text-sm font-semibold">{subPieMeta.title}</h3>
+              <p className="text-xs text-[#858B95] mt-0.5">{subPieMeta.subtitle}</p>
+            </div>
+
+            {/* Interactive Segmented Chart Switcher */}
+            <div
+              role="tablist"
+              aria-label="Storage breakdown chart view"
+              className="inline-flex items-center gap-1 p-1 rounded-xl bg-[#F4F5F8] dark:bg-[#14161B] border border-[#E9EBEF] dark:border-[#2B2E36] self-start sm:self-auto"
+            >
+              {(
+                [
+                  { id: 'graph', label: 'All Graph' },
+                  { id: 'image', label: 'Image Pie' },
+                  { id: 'text', label: 'Text Pie' },
+                  { id: 'junk', label: 'Junk Pie' },
+                ] as const
+              ).map((tab) => {
+                const active = viewMode === tab.id;
+                return (
+                  <button
+                    key={tab.id}
+                    type="button"
+                    role="tab"
+                    aria-selected={active}
+                    onClick={() => setViewMode(tab.id)}
+                    className={`px-2.5 py-1.5 text-xs font-medium rounded-lg transition-colors whitespace-nowrap shrink-0 ${
+                      active
+                        ? 'bg-[var(--accent)] text-[var(--accent-foreground)] shadow-xs'
+                        : 'text-[#525866] dark:text-[#A1A5AE] hover:text-[#17191C] dark:hover:text-white'
+                    }`}
+                  >
+                    {tab.label}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          <div className="h-[260px] w-full">
+            {subPieMeta.items.length === 0 ? (
+              <div className="h-full flex flex-col items-center justify-center text-center gap-2 text-xs text-[#858B95] rounded-xl border border-dashed border-[#E9EBEF] dark:border-[#30333A] px-4">
+                <ShieldCheck className="w-6 h-6 text-emerald-500" />
+                <span className="font-medium text-[#17191C] dark:text-[#F5F5F5]">
+                  {subPieMeta.emptyText}
+                </span>
+              </div>
+            ) : viewMode === 'graph' ? (
+              <ResponsiveContainer width="100%" height="100%">
+                <BarChart
+                  key="storage-bar-graph"
+                  data={subPieMeta.items}
+                  layout="vertical"
+                  margin={{ top: 4, right: 16, left: 4, bottom: 4 }}
+                >
+                  <CartesianGrid
+                    strokeDasharray="3 3"
+                    horizontal={false}
+                    stroke="rgba(133,139,149,0.16)"
+                  />
+                  <XAxis
+                    type="number"
+                    tick={{ fontSize: 11, fill: '#858B95' }}
+                    tickFormatter={(v) => formatStorageBytes(Number(v || 0))}
+                  />
+                  <YAxis
+                    dataKey="label"
+                    type="category"
+                    width={172}
+                    interval={0}
+                    tick={{ fontSize: 11, fill: '#858B95' }}
+                    tickFormatter={(v: string) =>
+                      v.length > 24 ? `${v.slice(0, 23)}…` : v
+                    }
+                  />
+                  <Tooltip
+                    content={<StorageTooltip totalBytes={report.totalBytes} />}
+                  />
+                  <Bar
+                    dataKey="bytes"
+                    name="Storage Used"
+                    radius={[0, 6, 6, 0]}
+                    maxBarSize={20}
+                    animationDuration={420}
+                    animationEasing="ease-out"
+                  >
+                    {subPieMeta.items.map((item) => (
+                      <Cell
+                        key={item.id}
+                        fill={primaryColorMap[item.category]}
+                      />
+                    ))}
+                  </Bar>
+                </BarChart>
+              </ResponsiveContainer>
+            ) : (
+              <div className="grid grid-cols-1 sm:grid-cols-12 items-center h-full gap-4">
+                <div className="sm:col-span-5 h-[230px] relative">
+                  <ResponsiveContainer width="100%" height="100%">
+                    <PieChart key={`sub-pie-${viewMode}`}>
+                      <Pie
+                        data={subPieMeta.items}
+                        dataKey="bytes"
+                        nameKey="label"
+                        cx="50%"
+                        cy="50%"
+                        innerRadius={50}
+                        outerRadius={84}
+                        paddingAngle={subPieMeta.items.length > 1 ? 3 : 0}
+                        stroke="none"
+                        animationDuration={380}
+                        animationEasing="ease-out"
+                      >
+                        {subPieMeta.items.map((item, idx) => (
+                          <Cell
+                            key={item.id}
+                            fill={subPieMeta.colors[idx % subPieMeta.colors.length]}
+                          />
+                        ))}
+                      </Pie>
+                      <Tooltip
+                        content={<StorageTooltip totalBytes={subPieMeta.totalBytes} />}
+                      />
+                    </PieChart>
+                  </ResponsiveContainer>
+                  <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center text-center">
+                    <span className="text-[10px] text-[#858B95]">Subtotal</span>
+                    <span className="text-sm font-semibold font-mono-num">
+                      {formatStorageBytes(subPieMeta.totalBytes)}
+                    </span>
+                  </div>
+                </div>
+                <div className="sm:col-span-7 divide-y divide-[#E9EBEF] dark:divide-[#2B2E36] text-xs">
+                  {subPieMeta.items.map((item, idx) => {
+                    const pct =
+                      subPieMeta.totalBytes > 0
+                        ? (item.bytes / subPieMeta.totalBytes) * 100
+                        : 0;
+                    return (
+                      <div key={item.id} className="py-2.5 flex items-center justify-between gap-3">
+                        <div className="flex items-center gap-2 min-w-0">
+                          <span
+                            className="w-2.5 h-2.5 rounded-sm shrink-0"
+                            style={{
+                              backgroundColor:
+                                subPieMeta.colors[idx % subPieMeta.colors.length],
+                            }}
+                          />
+                          <span className="truncate font-medium">{item.label}</span>
+                        </div>
+                        <span className="font-mono-num text-[#525866] dark:text-[#A1A5AE] shrink-0">
+                          {formatStorageBytes(item.bytes)} · {pct.toFixed(0)}%
+                        </span>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
+          </div>
+
+          <div className="text-[11px] text-[#858B95] flex flex-wrap items-center justify-between gap-2 pt-1">
+            <span>
+              Switch tabs to inspect dedicated Pie Charts for Image, Text, and Junk storage.
+            </span>
+            <span className="font-mono-num">
+              {subPieMeta.items.length} active bucket{subPieMeta.items.length === 1 ? '' : 's'}
+            </span>
+          </div>
+        </div>
+      </div>
+
+      {/* Selectable Junk File Cleanup Checklist */}
+      <div className="pt-5 border-t border-[#E9EBEF] dark:border-[#30333A] space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <h3 className="text-sm font-semibold">Junk File Cleanup Options</h3>
+            <p className="text-xs text-[#858B95] mt-0.5">
+              Choose which junk categories to remove. Active orders, products, customers, ledgers, login, and theme are strictly protected.
+            </p>
+          </div>
+
+          <div className="flex items-center gap-3 text-xs">
+            <button
+              type="button"
+              onClick={() => setAllJunkSelection(true)}
+              className="font-medium text-[var(--accent)] hover:underline whitespace-nowrap"
+            >
+              Select All
+            </button>
+            <span className="text-[#D2D6DE] dark:text-[#3A3E47]" aria-hidden="true">
+              /
+            </span>
+            <button
+              type="button"
+              onClick={() => setAllJunkSelection(false)}
+              className="font-medium text-[#858B95] hover:text-[#17191C] dark:hover:text-white whitespace-nowrap"
+            >
+              Clear Selection
+            </button>
+          </div>
+        </div>
+
+        <div className="divide-y divide-[#E9EBEF] dark:divide-[#2B2E36] border-t border-b border-[#E9EBEF] dark:border-[#2B2E36]">
+          {report.junkBuckets.map((bucket) => {
+            const checked = selectedJunk[bucket.id];
+            const hasJunk = bucket.itemCount > 0 || bucket.bytes > 0;
+            return (
+              <label
+                key={bucket.id}
+                className="py-3.5 flex items-start justify-between gap-4 cursor-pointer hover:bg-[#FAFBFD] dark:hover:bg-[#14161B] -mx-2 px-2 rounded-lg transition-colors"
+              >
+                <div className="flex items-start gap-3 min-w-0">
+                  <input
+                    type="checkbox"
+                    checked={checked}
+                    onChange={() => toggleJunkCategory(bucket.id)}
+                    aria-label={`Select ${bucket.label} for cleanup`}
+                    className="mt-0.5 h-4 w-4 rounded border-[#D0D5DD] dark:border-[#3A3E47] shrink-0"
+                  />
+                  <div className="min-w-0 space-y-0.5">
+                    <div className="text-sm font-medium text-[#17191C] dark:text-[#F5F5F5]">
+                      {bucket.label}
+                    </div>
+                    <div className="text-xs text-[#858B95]">{bucket.description}</div>
+                    <div className="text-[11px] text-[#6B7280] dark:text-[#8E95A2]">
+                      {bucket.safeNote}
+                    </div>
+                  </div>
+                </div>
+
+                <div className="text-right shrink-0 font-mono-num">
+                  <div
+                    className={`text-sm font-semibold ${
+                      hasJunk
+                        ? 'text-amber-600 dark:text-amber-400'
+                        : 'text-emerald-600 dark:text-emerald-400'
+                    }`}
+                  >
+                    {formatStorageBytes(bucket.bytes)}
+                  </div>
+                  <div className="text-[11px] text-[#858B95]">
+                    {hasJunk
+                      ? `${bucket.itemCount} item${bucket.itemCount === 1 ? '' : 's'}`
+                      : 'Clean'}
+                  </div>
+                </div>
+              </label>
+            );
+          })}
+        </div>
+
+        {/* Bottom Action Footer */}
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pt-1">
+          <div className="flex items-center gap-2 text-xs text-[#858B95]">
+            <ShieldCheck className="w-4 h-4 text-emerald-500 shrink-0" />
+            <span>
+              {selectedJunkItems > 0 ? (
+                <>
+                  Ready to reclaim{' '}
+                  <strong className="text-[#17191C] dark:text-[#F5F5F5] font-mono-num">
+                    {formatStorageBytes(selectedJunkBytes)}
+                  </strong>{' '}
+                  across{' '}
+                  <strong className="text-[#17191C] dark:text-[#F5F5F5] font-mono-num">
+                    {selectedJunkItems}
+                  </strong>{' '}
+                  junk item{selectedJunkItems === 1 ? '' : 's'}.
+                </>
+              ) : (
+                'All selected junk categories are clean — zero unnecessary files found.'
+              )}
+            </span>
+          </div>
+
+          <button
+            type="button"
+            disabled={cleaning || selectedJunkItems === 0}
+            onClick={() => setConfirmOpen(true)}
+            className="inline-flex items-center justify-center gap-2 px-4 py-2.5 min-h-[40px] text-xs font-semibold rounded-xl bg-[var(--accent)] text-[var(--accent-foreground)] hover:opacity-95 transition-opacity disabled:opacity-45 disabled:cursor-not-allowed whitespace-nowrap shrink-0"
+          >
+            <Trash2 className="w-4 h-4" />
+            <span>
+              {cleaning
+                ? 'Cleaning Junk Files...'
+                : selectedJunkItems > 0
+                ? `Clean Selected Junk (${formatStorageBytes(selectedJunkBytes)})`
+                : 'System Junk Clean'}
+            </span>
+          </button>
+        </div>
+      </div>
+
+      {/* Confirmation Modal */}
+      <Modal
+        open={confirmOpen}
+        onClose={() => setConfirmOpen(false)}
+        title="Confirm Junk File Removal"
+        subtitle="Only removable junk files from the categories below will be deleted. All essential business data remains untouched."
+        maxWidth="max-w-lg"
+      >
+        <div className="space-y-4">
+          <div className="divide-y divide-[#E9EBEF] dark:divide-[#2B2E36] border-t border-b border-[#E9EBEF] dark:border-[#2B2E36] text-xs">
+            {selectedBuckets.map((b) => (
+              <div key={b.id} className="py-2.5 flex items-center justify-between gap-3">
+                <div>
+                  <div className="font-semibold text-[#17191C] dark:text-[#F5F5F5]">
+                    {b.label}
+                  </div>
+                  <div className="text-[#858B95]">{b.safeNote}</div>
+                </div>
+                <div className="text-right font-mono-num shrink-0">
+                  <div className="font-semibold text-amber-600 dark:text-amber-400">
+                    {formatStorageBytes(b.bytes)}
+                  </div>
+                  <div className="text-[#858B95]">
+                    {b.itemCount} item{b.itemCount === 1 ? '' : 's'}
+                  </div>
+                </div>
+              </div>
+            ))}
+          </div>
+
+          <div className="flex items-center justify-between text-xs px-3 py-2.5 rounded-xl bg-[#F7F8FA] dark:bg-[#14161B]">
+            <span className="text-[#858B95]">Total Space to Reclaim</span>
+            <span className="font-semibold font-mono-num text-[#17191C] dark:text-[#F5F5F5]">
+              {formatStorageBytes(selectedJunkBytes)} · {selectedJunkItems} item
+              {selectedJunkItems === 1 ? '' : 's'}
+            </span>
+          </div>
+
+          <div className="flex items-center justify-end gap-2.5 pt-2">
+            <button
+              type="button"
+              onClick={() => setConfirmOpen(false)}
+              className="px-4 py-2 text-xs font-medium rounded-xl border border-[#E9EBEF] dark:border-[#30333A] text-[#525866] dark:text-[#A1A5AE] hover:text-[#17191C] dark:hover:text-white"
+            >
+              Cancel
+            </button>
+            <button
+              type="button"
+              disabled={cleaning}
+              onClick={() => void handleConfirmCleanup()}
+              className="inline-flex items-center gap-2 px-4 py-2 text-xs font-semibold rounded-xl bg-[var(--accent)] text-[var(--accent-foreground)] hover:opacity-95 disabled:opacity-50"
+            >
+              <Trash2 className="w-3.5 h-3.5" />
+              <span>{cleaning ? 'Removing...' : 'Confirm Junk Removal'}</span>
+            </button>
+          </div>
+        </div>
+      </Modal>
+    </section>
+  );
+}
