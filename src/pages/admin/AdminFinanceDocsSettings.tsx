@@ -58,6 +58,7 @@ import {
   getUnconfirmedCollectionOrders,
   roundMoney,
 } from '../../utils/accounting';
+import { isStorefrontStockEnforced } from '../../utils/inventory';
 import { AdminLedgerWorkspace } from '../../components/ledger/LedgerStatementWorkspace';
 import {
   getLocalDateKey,
@@ -2574,6 +2575,8 @@ export function AdminProfileView({ onNavigate }: { onNavigate?: (tab: string) =>
 
 export function SystemSettingsView() {
   const { settings, updateSiteSettings } = useApp();
+  const stockEnforced = isStorefrontStockEnforced(settings);
+
   return (
     <div className="space-y-6 max-w-3xl">
       <SectionHeader title="System Settings" description="Core commerce, currency, and storefront catalog rules." />
@@ -2596,20 +2599,65 @@ export function SystemSettingsView() {
         </div>
 
         <div className="flex items-center justify-between gap-4 pt-4 border-t border-[#E9EBEF] dark:border-[#30333A]">
-          <div>
-            <div className="text-sm font-medium">Show Out-of-Stock Products in Shop Catalog</div>
-            <div className="text-xs text-[#858B95]">Shops can see out-of-stock SKUs (Add to Cart remains blocked).</div>
+          <div className="space-y-1">
+            <div className="text-sm font-medium">
+              Show Stock Count &amp; Block Out-of-Stock Orders on Shopping Web
+            </div>
+            <div className="text-xs text-[#858B95]">
+              {stockEnforced
+                ? 'ON — Live stock counts are shown on the shopping web and customers cannot place orders when an item is out of stock.'
+                : 'OFF — Stock counts are hidden on the shopping web and customers can place orders even when an item is out of stock.'}
+            </div>
           </div>
           <button
             type="button"
+            role="switch"
+            aria-checked={stockEnforced}
+            aria-label="Show stock count and block out-of-stock orders on shopping web"
+            onClick={() => void updateSiteSettings({ enforceStorefrontStock: !stockEnforced })}
+            className="inline-flex items-center gap-2.5 shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)] rounded-full"
+          >
+            <span
+              className={`text-xs font-semibold font-mono-num ${
+                stockEnforced ? 'text-[var(--accent)]' : 'text-[#858B95]'
+              }`}
+            >
+              {stockEnforced ? 'ON' : 'OFF'}
+            </span>
+            <span
+              className={`relative inline-flex h-6 w-11 items-center rounded-full transition-colors duration-200 ${
+                stockEnforced ? 'bg-[var(--accent)]' : 'bg-[#D6DAE2] dark:bg-[#3A3E47]'
+              }`}
+            >
+              <span
+                className={`inline-block h-4 w-4 transform rounded-full bg-white shadow-sm transition-transform duration-200 ${
+                  stockEnforced ? 'translate-x-6' : 'translate-x-1'
+                }`}
+              />
+            </span>
+          </button>
+        </div>
+
+        <div className="flex items-center justify-between gap-4 pt-4 border-t border-[#E9EBEF] dark:border-[#30333A]">
+          <div>
+            <div className="text-sm font-medium">Show Out-of-Stock Products in Shop Catalog</div>
+            <div className="text-xs text-[#858B95]">
+              {stockEnforced
+                ? 'Shops can see out-of-stock SKUs in the catalog (Add to Cart remains blocked while stock enforcement is ON).'
+                : 'All active products stay visible and orderable while stock visibility & out-of-stock blocking is OFF.'}
+            </div>
+          </div>
+          <button
+            type="button"
+            disabled={!stockEnforced}
             onClick={() => void updateSiteSettings({ showOutOfStock: !settings.showOutOfStock })}
-            className={`px-3.5 py-1.5 text-xs font-medium rounded-xl ${
-              settings.showOutOfStock
+            className={`px-3.5 py-1.5 text-xs font-medium rounded-xl transition-opacity disabled:opacity-45 disabled:cursor-not-allowed ${
+              !stockEnforced || settings.showOutOfStock
                 ? 'bg-[var(--accent)] text-white'
                 : 'border border-[#E9EBEF] dark:border-[#30333A] text-[#858B95]'
             }`}
           >
-            {settings.showOutOfStock ? 'Visible' : 'Hidden'}
+            {!stockEnforced ? 'Always Visible' : settings.showOutOfStock ? 'Visible' : 'Hidden'}
           </button>
         </div>
 

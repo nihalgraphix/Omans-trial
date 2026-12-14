@@ -12,7 +12,11 @@ import {
 import { useApp } from '../../contexts/AppContext';
 import { CategoryIcon, EmptyState, ProductImage } from '../../components/ui/Primitives';
 import { formatCurrency } from '../../utils/accounting';
-import { getEffectiveWholesalePrice } from '../../utils/inventory';
+import {
+  getEffectiveWholesalePrice,
+  isStorefrontStockEnforced,
+  MAX_UNRESTRICTED_ORDER_QTY,
+} from '../../utils/inventory';
 import {
   clampOrderQuantity,
   getProductGalleryImages,
@@ -55,21 +59,24 @@ export function ProductDetailView({
   const [qty, setQty] = useState(1);
   const [justAdded, setJustAdded] = useState(false);
 
+  const enforceStock = isStorefrontStockEnforced(settings);
+
   // Reset local selection and scroll to top when switching products
   useEffect(() => {
     setSelectedImageIdx(0);
-    setQty(product && product.availableStock > 0 ? 1 : 0);
+    setQty(product && (!enforceStock || product.availableStock > 0) ? 1 : 0);
     setJustAdded(false);
     window.scrollTo({ top: 0, behavior: 'smooth' });
-  }, [productId, product?.availableStock]);
+  }, [productId, product?.availableStock, enforceStock]);
 
   const relatedProducts = useMemo(() => {
     if (!product) return [];
     return getRelatedProducts(product, products, {
       showOutOfStock: settings.showOutOfStock,
+      enforceStock,
       limit: 6,
     });
-  }, [product, products, settings.showOutOfStock]);
+  }, [product, products, settings.showOutOfStock, enforceStock]);
 
   if (!product) {
     return (
@@ -101,20 +108,24 @@ export function ProductDetailView({
 
   const { unitPrice, discountPercent } = getEffectiveWholesalePrice(product, currentUser);
   const outOfStock = product.availableStock <= 0;
+  const orderBlocked = enforceStock && outOfStock;
+  const maxOrderQty = enforceStock ? product.availableStock : MAX_UNRESTRICTED_ORDER_QTY;
   const lowStock = !outOfStock && product.availableStock <= product.minStockLevel;
   const inCartQty = cart.find((item) => item.productId === product.id)?.quantity || 0;
-  const safeQty = clampOrderQuantity(qty, product.availableStock);
+  const safeQty = clampOrderQuantity(qty, product.availableStock, enforceStock);
   const lineTotal = unitPrice * safeQty;
   const activeImage = gallery[selectedImageIdx] || product.imageUrl;
 
   const handleAdd = () => {
-    if (outOfStock || safeQty <= 0) return;
+    if (orderBlocked || safeQty <= 0) return;
     addToCart(product.id, safeQty);
     setJustAdded(true);
     window.setTimeout(() => setJustAdded(false), 1800);
   };
 
-  const quickIncrements = [5, 10, 25].filter((step) => product.availableStock >= step);
+  const quickIncrements = enforceStock
+    ? [5, 10, 25].filter((step) => product.availableStock >= step)
+    : [5, 10, 25];
 
   return (
     <div className="space-y-8 pb-6">
@@ -255,28 +266,30 @@ export function ProductDetailView({
                 )}
               </div>
 
-              <div className="text-right">
-                <div
-                  className={`text-xs font-semibold font-mono-num ${
-                    outOfStock
-                      ? 'text-red-600 dark:text-red-400'
+              {enforceStock && (
+                <div className="text-right">
+                  <div
+                    className={`text-xs font-semibold font-mono-num ${
+                      outOfStock
+                        ? 'text-red-600 dark:text-red-400'
+                        : lowStock
+                        ? 'text-amber-600 dark:text-amber-400'
+                        : 'text-emerald-600 dark:text-emerald-400'
+                    }`}
+                  >
+                    {outOfStock
+                      ? 'Out of stock'
                       : lowStock
-                      ? 'text-amber-600 dark:text-amber-400'
-                      : 'text-emerald-600 dark:text-emerald-400'
-                  }`}
-                >
-                  {outOfStock
-                    ? 'Out of stock'
-                    : lowStock
-                    ? `Low stock · ${product.availableStock} left`
-                    : `${product.availableStock} ${product.unitType.toLowerCase()}s available`}
-                </div>
-                {product.reservedStock > 0 && (
-                  <div className="text-[11px] text-[#858B95] font-mono-num mt-0.5">
-                    {product.reservedStock} currently reserved
+                      ? `Low stock · ${product.availableStock} left`
+                      : `${product.availableStock} ${product.unitType.toLowerCase()}s available`}
                   </div>
-                )}
-              </div>
+                  {product.reservedStock > 0 && (
+                    <div className="text-[11px] text-[#858B95] font-mono-num mt-0.5">
+                      {product.reservedStock} currently reserved
+                    </div>
+                  )}
+                </div>
+              )}
             </div>
 
             {/* Quantity & Primary Purchase Controls */}
@@ -288,13 +301,13 @@ export function ProductDetailView({
                 >
                   Order Quantity ({product.unitType})
                 </label>
-                {quickIncrements.length > 0 && !outOfStock && (
+                {quickIncrements.length > 0 && !orderBlocked && (
                   <div className="flex items-center gap-1.5">
                     {quickIncrements.map((preset) => (
                       <button
                         key={preset}
                         type="button"
-                        onClick={() => setQty(clampOrderQuantity(preset, product.availableStock))}
+                        onClick={() => setQty(clampOrderQuantity(preset, product.availableStock, enforceStock))}
                         className={`px-2.5 py-1 text-[11px] font-mono-num font-semibold rounded-lg border transition-colors ${
                           safeQty === preset
                             ? 'border-[var(--accent)] text-[var(--accent)] bg-[var(--accent)]/5'
@@ -312,7 +325,7 @@ export function ProductDetailView({
                 <div className="flex items-center justify-between sm:justify-start border border-[#E9EBEF] dark:border-[#30333A] rounded-xl overflow-hidden bg-[#F7F8FA] dark:bg-[#101114] min-h-[46px]">
                   <button
                     type="button"
-                    disabled={outOfStock || safeQty <= 1}
+                    disabled={orderBlocked || safeQty <= 1}
                     onClick={() => setQty(Math.max(1, safeQty - 1))}
                     aria-label={`Decrease ${product.name} quantity`}
                     className="px-4 py-3 hover:bg-[#ECEFF4] dark:hover:bg-[#22252B] disabled:opacity-40 transition-colors"
@@ -322,20 +335,20 @@ export function ProductDetailView({
                   <input
                     id="product-detail-qty"
                     type="number"
-                    min={outOfStock ? 0 : 1}
-                    max={product.availableStock}
-                    disabled={outOfStock}
-                    value={outOfStock ? 0 : safeQty}
+                    min={orderBlocked ? 0 : 1}
+                    max={maxOrderQty}
+                    disabled={orderBlocked}
+                    value={orderBlocked ? 0 : safeQty}
                     onChange={(e) => {
                       const val = Number(e.target.value);
-                      setQty(clampOrderQuantity(val, product.availableStock));
+                      setQty(clampOrderQuantity(val, product.availableStock, enforceStock));
                     }}
                     className="w-16 text-center text-sm font-mono-num font-semibold bg-transparent focus:outline-none"
                   />
                   <button
                     type="button"
-                    disabled={outOfStock || safeQty >= product.availableStock}
-                    onClick={() => setQty(Math.min(product.availableStock, safeQty + 1))}
+                    disabled={orderBlocked || safeQty >= maxOrderQty}
+                    onClick={() => setQty(Math.min(maxOrderQty, safeQty + 1))}
                     aria-label={`Increase ${product.name} quantity`}
                     className="px-4 py-3 hover:bg-[#ECEFF4] dark:hover:bg-[#22252B] disabled:opacity-40 transition-colors"
                   >
@@ -345,7 +358,7 @@ export function ProductDetailView({
 
                 <button
                   type="button"
-                  disabled={outOfStock}
+                  disabled={orderBlocked}
                   onClick={handleAdd}
                   className="flex-1 min-h-[46px] px-6 py-3 rounded-xl text-sm font-semibold text-white bg-[var(--accent)] hover:opacity-95 disabled:opacity-40 transition-all inline-flex items-center justify-center gap-2 whitespace-nowrap"
                 >
@@ -358,7 +371,7 @@ export function ProductDetailView({
                     <>
                       <ShoppingCart className="w-4 h-4" />
                       <span>
-                        {outOfStock
+                        {orderBlocked
                           ? 'Out of Stock'
                           : `Add to Cart · ${formatCurrency(lineTotal, settings.currencySymbol)}`}
                       </span>
@@ -465,13 +478,15 @@ export function ProductDetailView({
                     <div className="text-xs sm:text-sm font-semibold font-mono-num">
                       {formatCurrency(relPrice, settings.currencySymbol)}
                     </div>
-                    <div
-                      className={`text-[10px] font-mono-num truncate ${
-                        relOut ? 'text-red-500' : 'text-[#858B95]'
-                      }`}
-                    >
-                      {relOut ? 'Out of stock' : `${rel.availableStock} ${rel.unitType}`}
-                    </div>
+                    {enforceStock && (
+                      <div
+                        className={`text-[10px] font-mono-num truncate ${
+                          relOut ? 'text-red-500' : 'text-[#858B95]'
+                        }`}
+                      >
+                        {relOut ? 'Out of stock' : `${rel.availableStock} ${rel.unitType}`}
+                      </div>
+                    )}
                   </div>
                 </button>
               );

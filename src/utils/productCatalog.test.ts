@@ -38,16 +38,22 @@ test('getProductGalleryImages deduplicates primary and extra images and ignores 
   assert.deepEqual(urls, ['https://cdn.example.com/a.jpg', 'https://cdn.example.com/b.jpg']);
 });
 
-test('clampOrderQuantity bounds requested quantities safely to stock limits', () => {
+test('clampOrderQuantity bounds requested quantities safely to stock limits or unrestricted cap', () => {
   assert.equal(clampOrderQuantity(5, 10), 5);
   assert.equal(clampOrderQuantity(0, 10), 1);
   assert.equal(clampOrderQuantity(-4, 10), 1);
   assert.equal(clampOrderQuantity(99, 10), 10);
   assert.equal(clampOrderQuantity(2.9, 10), 2);
   assert.equal(clampOrderQuantity(3, 0), 0);
+
+  // When stock enforcement is OFF, allow ordering even at 0 stock and above availableStock
+  assert.equal(clampOrderQuantity(3, 0, false), 3);
+  assert.equal(clampOrderQuantity(99, 10, false), 99);
+  assert.equal(clampOrderQuantity(0, 0, false), 1);
+  assert.equal(clampOrderQuantity(250000, 0, false), 100000);
 });
 
-test('getRelatedProducts prioritizes same category, excludes archived/disabled/self, and respects showOutOfStock', () => {
+test('getRelatedProducts prioritizes same category, excludes archived/disabled/self, and respects showOutOfStock & enforceStock', () => {
   const current = makeProduct({ id: 'p-main', categoryId: 'cat-chips' });
   const sameCat = makeProduct({ id: 'p-same', name: 'Banana Chips', categoryId: 'cat-chips', availableStock: 12 });
   const otherFeatured = makeProduct({ id: 'p-feat', name: 'Masala Mix', categoryId: 'cat-other', featured: true, availableStock: 15 });
@@ -72,6 +78,14 @@ test('getRelatedProducts prioritizes same category, excludes archived/disabled/s
     withoutOos.map((p) => p.id),
     ['p-same', 'p-feat']
   );
+
+  // When stock enforcement is OFF, 0-stock items stay visible regardless of showOutOfStock
+  const unenforced = getRelatedProducts(current, [current, otherFeatured, outOfStock, sameCat], {
+    showOutOfStock: false,
+    enforceStock: false,
+    limit: 4,
+  });
+  assert.equal(unenforced.some((p) => p.id === 'p-oos'), true);
 });
 
 test('summarizeOrderItems totals quantities, slices visible rows, and formats CSV summary', () => {

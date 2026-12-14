@@ -422,6 +422,8 @@ export interface SiteSettings {
   footerText: string;
   currencySymbol: string;
   showOutOfStock?: boolean;
+  /** Single switch: when true (default), show stock counts on the shopping web and block orders when out of stock; when false, hide stock counts on the shopping web and allow ordering even when out of stock. */
+  enforceStorefrontStock?: boolean;
   lowStockConfig?: LowStockThresholdConfig;
   adminDisplayName?: string;
   adminAvatarUrl?: string;

@@ -301,6 +301,21 @@ describe('Business Intelligence Engine', () => {
     assert.equal(oilLine.acceptedQty, 10);
     assert.equal(oilLine.cappedToStock, true);
     assert.equal(parsed.totalUnits, 14);
+
+    // When stock enforcement is OFF, 0-stock SKUs and above-stock quantities are accepted without capping
+    const withZeroStock = [
+      ...sampleProducts,
+      { ...sampleProducts[0], id: 'p-oos', sku: 'OOS-01', name: 'Zero Stock Oil', availableStock: 0 },
+    ];
+    const unrestricted = parseQuickOrderCsv('oil-15l, 25\nOOS-01, 6', withZeroStock, {
+      enforceStock: false,
+    });
+    assert.equal(unrestricted.errors.length, 0);
+    assert.equal(unrestricted.matched.length, 2);
+    assert.equal(unrestricted.matched[0].acceptedQty, 25);
+    assert.equal(unrestricted.matched[0].cappedToStock, false);
+    assert.equal(unrestricted.matched[1].acceptedQty, 6);
+    assert.equal(unrestricted.totalUnits, 31);
   });
 
   it('parses bulk admin product import CSV with validation and category lookup', () => {

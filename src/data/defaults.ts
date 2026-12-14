@@ -25,6 +25,7 @@ export const DEFAULT_SITE_SETTINGS: SiteSettings = {
   footerText: '© 2026 OMANS Food Products. All rights reserved.',
   currencySymbol: '₹',
   showOutOfStock: true,
+  enforceStorefrontStock: true,
   lowStockConfig: { ...DEFAULT_LOW_STOCK_CONFIG },
   updatedAt: new Date().toISOString(),
 };

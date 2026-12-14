@@ -60,13 +60,21 @@ export function getProductGalleryImages(product: Pick<Product, 'imageUrl' | 'ima
 }
 
 /**
- * Clamps a requested cart/order quantity safely against available stock.
- * Returns 0 when stock is depleted, otherwise an integer in [1, availableStock].
+ * Clamps a requested cart/order quantity safely against available stock (when
+ * enforceStock is true) or against the unrestricted order cap (100,000) when
+ * storefront stock enforcement is disabled.
  */
-export function clampOrderQuantity(requested: number, availableStock: number): number {
+export function clampOrderQuantity(
+  requested: number,
+  availableStock: number,
+  enforceStock = true
+): number {
+  const normalized = Number.isFinite(requested) ? Math.floor(requested) : 1;
+  if (!enforceStock) {
+    return Math.max(1, Math.min(100000, normalized));
+  }
   const maxStock = Math.max(0, Math.floor(Number.isFinite(availableStock) ? availableStock : 0));
   if (maxStock <= 0) return 0;
-  const normalized = Number.isFinite(requested) ? Math.floor(requested) : 1;
   return Math.max(1, Math.min(maxStock, normalized));
 }
 
@@ -77,13 +85,13 @@ export function clampOrderQuantity(requested: number, availableStock: number): n
 export function getRelatedProducts(
   current: Product,
   allProducts: Product[],
-  options: { showOutOfStock?: boolean; limit?: number } = {}
+  options: { showOutOfStock?: boolean; enforceStock?: boolean; limit?: number } = {}
 ): Product[] {
-  const { showOutOfStock = true, limit = 6 } = options;
+  const { showOutOfStock = true, enforceStock = true, limit = 6 } = options;
   const eligible = allProducts.filter((p) => {
     if (p.id === current.id) return false;
     if (p.archived || !p.enabled) return false;
-    if (!showOutOfStock && p.availableStock <= 0) return false;
+    if (enforceStock && !showOutOfStock && p.availableStock <= 0) return false;
     return true;
   });
 
@@ -92,9 +100,11 @@ export function getRelatedProducts(
     const bSameCat = b.categoryId === current.categoryId ? 1 : 0;
     if (aSameCat !== bSameCat) return bSameCat - aSameCat;
 
-    const aInStock = a.availableStock > 0 ? 1 : 0;
-    const bInStock = b.availableStock > 0 ? 1 : 0;
-    if (aInStock !== bInStock) return bInStock - aInStock;
+    if (enforceStock) {
+      const aInStock = a.availableStock > 0 ? 1 : 0;
+      const bInStock = b.availableStock > 0 ? 1 : 0;
+      if (aInStock !== bInStock) return bInStock - aInStock;
+    }
 
     const aFeatured = a.featured ? 1 : 0;
     const bFeatured = b.featured ? 1 : 0;

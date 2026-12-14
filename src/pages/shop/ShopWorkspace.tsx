@@ -42,6 +42,8 @@ import {
   canShopEditOrCancelOrder,
   canShopRequestAmendment,
   getEffectiveWholesalePrice,
+  isStorefrontStockEnforced,
+  MAX_UNRESTRICTED_ORDER_QTY,
 } from '../../utils/inventory';
 import { parseQuickOrderCsv } from '../../utils/intelligence';
 import { DeliveryLocationPicker } from '../../components/maps/GoogleMapsWidgets';
@@ -117,12 +119,17 @@ export function ShopDashboardView({
       .slice(0, 4);
   }, [orders, products]);
 
+  const enforceStock = isStorefrontStockEnforced(settings);
+
   const handleLoadSavedList = (list: SavedShoppingList) => {
     let added = 0;
     list.items.forEach((it) => {
-      const prod = products.find((p) => p.id === it.productId && !p.archived && p.enabled && p.availableStock > 0);
+      const prod = products.find(
+        (p) => p.id === it.productId && !p.archived && p.enabled && (!enforceStock || p.availableStock > 0)
+      );
       if (prod) {
-        addToCart(prod.id, Math.min(it.quantity, prod.availableStock));
+        const maxQty = enforceStock ? prod.availableStock : MAX_UNRESTRICTED_ORDER_QTY;
+        addToCart(prod.id, Math.min(it.quantity, maxQty));
         added++;
       }
     });
@@ -130,7 +137,12 @@ export function ShopDashboardView({
       notifyToast('success', `Loaded "${list.name}" (${added} SKU${added === 1 ? '' : 's'}) into cart.`);
       onNavigate('shop-cart');
     } else {
-      notifyToast('info', `No in-stock products found in "${list.name}".`);
+      notifyToast(
+        'info',
+        enforceStock
+          ? `No in-stock products found in "${list.name}".`
+          : `No active products found in "${list.name}".`
+      );
     }
   };
 
@@ -364,11 +376,11 @@ export function ShopDashboardView({
                 </div>
                 <button
                   type="button"
-                  disabled={p.availableStock <= 0}
+                  disabled={enforceStock && p.availableStock <= 0}
                   onClick={() => addToCart(p.id, 1)}
                   className="w-full py-2 text-xs font-medium rounded-xl bg-[#17191C] text-white dark:bg-[#F5F5F5] dark:text-[#101114] hover:opacity-90 disabled:opacity-40"
                 >
-                  {p.availableStock > 0 ? 'Quick Add to Cart' : 'Out of Stock'}
+                  {!enforceStock || p.availableStock > 0 ? 'Quick Add to Cart' : 'Out of Stock'}
                 </button>
               </div>
             );
@@ -410,9 +422,14 @@ export function ShopCatalogView({
     return rec;
   }, [products]);
 
+  const enforceStock = isStorefrontStockEnforced(settings);
+
   const parsedQuickOrder = useMemo(
-    () => (quickOrderText.trim() ? parseQuickOrderCsv(quickOrderText, products) : { matched: [], errors: [], totalUnits: 0 }),
-    [quickOrderText, products]
+    () =>
+      quickOrderText.trim()
+        ? parseQuickOrderCsv(quickOrderText, products, { enforceStock })
+        : { matched: [], errors: [], totalUnits: 0 },
+    [quickOrderText, products, enforceStock]
   );
 
   const quickOrderEstimate = useMemo(() => {
@@ -427,7 +444,7 @@ export function ShopCatalogView({
   const visibleProducts = useMemo(() => {
     const list = products.filter((p) => {
       if (p.archived || !p.enabled) return false;
-      if (!settings.showOutOfStock && p.availableStock <= 0) return false;
+      if (enforceStock && !settings.showOutOfStock && p.availableStock <= 0) return false;
       if (categoryId !== 'all' && p.categoryId !== categoryId) return false;
       return true;
     });
@@ -441,11 +458,11 @@ export function ShopCatalogView({
         (a, b) => getEffectiveWholesalePrice(b, currentUser).unitPrice - getEffectiveWholesalePrice(a, currentUser).unitPrice
       );
     }
-    if (sortBy === 'inStock') {
+    if (enforceStock && sortBy === 'inStock') {
       return [...list].sort((a, b) => b.availableStock - a.availableStock);
     }
     return list;
-  }, [products, settings.showOutOfStock, categoryId, sortBy, currentUser]);
+  }, [products, enforceStock, settings.showOutOfStock, categoryId, sortBy, currentUser]);
 
   const cartItemCount = cart.reduce((s, i) => s + i.quantity, 0);
 
@@ -489,14 +506,14 @@ export function ShopCatalogView({
         <div className="flex items-center gap-2 shrink-0">
           <select
             aria-label="Sort products"
-            value={sortBy}
+            value={!enforceStock && sortBy === 'inStock' ? 'default' : sortBy}
             onChange={(e) => setSortBy(e.target.value as typeof sortBy)}
             className="w-full sm:w-auto px-3 py-2.5 min-h-[42px] text-xs rounded-xl border border-[#E9EBEF] dark:border-[#30333A] bg-white dark:bg-[#191B20]"
           >
             <option value="default">Default Order</option>
             <option value="priceAsc">Price: Low to High</option>
             <option value="priceDesc">Price: High to Low</option>
-            <option value="inStock">Highest Stock</option>
+            {enforceStock && <option value="inStock">Highest Stock</option>}
           </select>
         </div>
 
@@ -559,6 +576,8 @@ export function ShopCatalogView({
             const { unitPrice, discountPercent } = getEffectiveWholesalePrice(prod, currentUser);
             const qty = qtyDraft[prod.id] ?? 1;
             const outOfStock = prod.availableStock <= 0;
+            const isOrderBlocked = enforceStock && outOfStock;
+            const maxCardQty = enforceStock ? prod.availableStock : MAX_UNRESTRICTED_ORDER_QTY;
             const inCartQty = cart.find((item) => item.productId === prod.id)?.quantity || 0;
             return (
               <motion.article
@@ -613,29 +632,31 @@ export function ShopCatalogView({
                         </div>
                       )}
                     </div>
-                    <div
-                      className={`hidden sm:block text-xs font-mono-num font-medium shrink-0 ${
-                        outOfStock
-                          ? 'text-red-500'
-                          : prod.availableStock <= prod.minStockLevel
-                          ? 'text-amber-600 dark:text-amber-400'
-                          : 'text-emerald-600 dark:text-emerald-400'
-                      }`}
-                    >
-                      {outOfStock ? 'Out of stock' : `${prod.availableStock} in stock`}
-                    </div>
+                    {enforceStock && (
+                      <div
+                        className={`hidden sm:block text-xs font-mono-num font-medium shrink-0 ${
+                          outOfStock
+                            ? 'text-red-500'
+                            : prod.availableStock <= prod.minStockLevel
+                            ? 'text-amber-600 dark:text-amber-400'
+                            : 'text-emerald-600 dark:text-emerald-400'
+                        }`}
+                      >
+                        {outOfStock ? 'Out of stock' : `${prod.availableStock} in stock`}
+                      </div>
+                    )}
                   </div>
 
                   {/* Mobile compact quick-add button */}
                   <div className="sm:hidden">
                     <button
                       type="button"
-                      disabled={outOfStock}
+                      disabled={isOrderBlocked}
                       onClick={() => addToCart(prod.id, 1)}
                       aria-label={`Add ${prod.name} to cart`}
                       className="w-full py-1.5 px-1.5 text-[10px] font-semibold rounded-lg bg-[var(--accent)] text-white hover:opacity-95 disabled:opacity-40 whitespace-nowrap truncate"
                     >
-                      {outOfStock ? 'Out' : inCartQty > 0 ? `+ Add (${inCartQty})` : 'Add'}
+                      {isOrderBlocked ? 'Out' : inCartQty > 0 ? `+ Add (${inCartQty})` : 'Add'}
                     </button>
                   </div>
 
@@ -644,7 +665,7 @@ export function ShopCatalogView({
                     <div className="flex items-center border border-[#E9EBEF] dark:border-[#30333A] rounded-xl overflow-hidden">
                       <button
                         type="button"
-                        disabled={outOfStock || qty <= 1}
+                        disabled={isOrderBlocked || qty <= 1}
                         onClick={() => setQtyDraft((prev) => ({ ...prev, [prod.id]: Math.max(1, qty - 1) }))}
                         aria-label={`Decrease ${prod.name} quantity`}
                         className="p-2 hover:bg-[#F7F8FA] dark:hover:bg-[#22252B] disabled:opacity-40"
@@ -654,9 +675,9 @@ export function ShopCatalogView({
                       <span className="px-3 text-xs font-mono-num font-semibold">{qty}</span>
                       <button
                         type="button"
-                        disabled={outOfStock || qty >= prod.availableStock}
+                        disabled={isOrderBlocked || qty >= maxCardQty}
                         onClick={() =>
-                          setQtyDraft((prev) => ({ ...prev, [prod.id]: Math.min(prod.availableStock, qty + 1) }))
+                          setQtyDraft((prev) => ({ ...prev, [prod.id]: Math.min(maxCardQty, qty + 1) }))
                         }
                         aria-label={`Increase ${prod.name} quantity`}
                         className="p-2 hover:bg-[#F7F8FA] dark:hover:bg-[#22252B] disabled:opacity-40"
@@ -666,7 +687,7 @@ export function ShopCatalogView({
                     </div>
                     <button
                       type="button"
-                      disabled={outOfStock}
+                      disabled={isOrderBlocked}
                       onClick={() => addToCart(prod.id, qty)}
                       className="flex-1 py-2 text-xs font-medium rounded-xl bg-[var(--accent)] text-white hover:opacity-95 active:scale-[0.97] transition-all disabled:opacity-40 whitespace-nowrap"
                     >
@@ -940,17 +961,26 @@ export function ShopCartView({
     }
   };
 
+  const cartEnforceStock = isStorefrontStockEnforced(settings);
+
   const handleLoadTemplate = (list: SavedShoppingList) => {
     let added = 0;
     list.items.forEach((it) => {
       const prod = productsById[it.productId];
-      if (prod && !prod.archived && prod.enabled && prod.availableStock > 0) {
-        addToCart(prod.id, Math.min(it.quantity, prod.availableStock));
+      if (prod && !prod.archived && prod.enabled && (!cartEnforceStock || prod.availableStock > 0)) {
+        const maxQty = cartEnforceStock ? prod.availableStock : MAX_UNRESTRICTED_ORDER_QTY;
+        addToCart(prod.id, Math.min(it.quantity, maxQty));
         added++;
       }
     });
     if (added > 0) notifyToast('success', `Loaded "${list.name}" into your cart.`);
-    else notifyToast('info', `Items in "${list.name}" are currently out of stock.`);
+    else
+      notifyToast(
+        'info',
+        cartEnforceStock
+          ? `Items in "${list.name}" are currently out of stock.`
+          : `No active products found in "${list.name}".`
+      );
   };
 
   const openEditTemplate = (list: SavedShoppingList) => {
@@ -1168,13 +1198,22 @@ export function ShopCartView({
     <div className="space-y-6">
       <SectionHeader
         title="Wholesale Shopping Cart"
-        description="Submitting an order atomically reserves stock until approved and dispatched. Save recurring carts as reorder templates."
+        description={
+          cartEnforceStock
+            ? 'Submitting an order atomically reserves stock until approved and dispatched. Save recurring carts as reorder templates.'
+            : 'Review bulk quantities, save recurring carts as reorder templates, and submit your wholesale order.'
+        }
       />
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
         <div className="lg:col-span-7 space-y-4">
           <div className="card-shell p-5 divide-y divide-[#E9EBEF] dark:divide-[#30333A]">
             {summary.items.map((item) => {
               const prod = productsById[item.productId];
+              const maxItemQty = prod
+                ? cartEnforceStock
+                  ? prod.availableStock
+                  : MAX_UNRESTRICTED_ORDER_QTY
+                : MAX_UNRESTRICTED_ORDER_QTY;
               return (
                 <div key={item.productId} className="py-4 first:pt-0 last:pb-0 flex items-center gap-4">
                   <ProductImage src={prod?.imageUrl} alt={item.productName} className="w-16 h-16 shrink-0" />
@@ -1196,7 +1235,7 @@ export function ShopCartView({
                     <span className="px-3 text-xs font-mono-num font-semibold">{item.quantity}</span>
                     <button
                       type="button"
-                      disabled={prod && item.quantity >= prod.availableStock}
+                      disabled={Boolean(prod && item.quantity >= maxItemQty)}
                       onClick={() => updateCartQty(item.productId, item.quantity + 1)}
                       className="p-2 hover:bg-[#F7F8FA] dark:hover:bg-[#22252B] disabled:opacity-40"
                     >

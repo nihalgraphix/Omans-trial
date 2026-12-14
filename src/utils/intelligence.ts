@@ -422,7 +422,12 @@ export interface QuickOrderParseResult {
   totalUnits: number;
 }
 
-export function parseQuickOrderCsv(rawText: string, products: Product[]): QuickOrderParseResult {
+export function parseQuickOrderCsv(
+  rawText: string,
+  products: Product[],
+  options?: { enforceStock?: boolean }
+): QuickOrderParseResult {
+  const enforceStock = options?.enforceStock !== false;
   const bySku = new Map<string, Product>();
   for (const p of products) {
     if (!p.archived && p.enabled) {
@@ -468,14 +473,16 @@ export function parseQuickOrderCsv(rawText: string, products: Product[]): QuickO
       return;
     }
 
-    if (prod.availableStock <= 0) {
+    if (enforceStock && prod.availableStock <= 0) {
       errors.push({ lineNumber, raw: trimmed, reason: `${prod.name} (${prod.sku}) is currently out of stock` });
       return;
     }
 
     const existing = matchedMap.get(prod.id);
     const combinedRequested = (existing?.requestedQty ?? 0) + qtyNum;
-    const acceptedQty = Math.min(combinedRequested, prod.availableStock);
+    const acceptedQty = enforceStock
+      ? Math.min(combinedRequested, prod.availableStock)
+      : Math.min(combinedRequested, 100000);
 
     matchedMap.set(prod.id, {
       lineNumber: existing?.lineNumber ?? lineNumber,
@@ -484,7 +491,7 @@ export function parseQuickOrderCsv(rawText: string, products: Product[]): QuickO
       productName: prod.name,
       requestedQty: combinedRequested,
       acceptedQty,
-      cappedToStock: combinedRequested > prod.availableStock,
+      cappedToStock: enforceStock && combinedRequested > prod.availableStock,
     });
   });
 

@@ -110,6 +110,8 @@ import {
   canShopEditOrCancelOrder,
   canShopRequestAmendment,
   deductReservedStock,
+  isStorefrontStockEnforced,
+  MAX_UNRESTRICTED_ORDER_QTY,
   releaseReservedStock,
   reserveProductStock,
 } from '../utils/inventory';
@@ -1072,6 +1074,9 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const cartRef = useRef<CartItem[]>(cart);
   cartRef.current = cart;
 
+  const settingsRef = useRef<SiteSettings>(settings);
+  settingsRef.current = settings;
+
   const appendAudit = useCallback(
     async (action: string, entityType: string, details: string, entityId?: string) => {
       if (!currentUser) return;
@@ -1306,12 +1311,18 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const addToCart = useCallback(
     (productId: string, qty = 1) => {
       const prod = productsByIdRef.current[productId];
-      if (!prod || prod.availableStock <= 0) {
+      if (!prod || prod.archived || !prod.enabled) {
+        notifyToast('error', 'This product is currently unavailable.');
+        return;
+      }
+      const enforceStock = isStorefrontStockEnforced(settingsRef.current);
+      if (enforceStock && prod.availableStock <= 0) {
         notifyToast('error', 'This product is currently out of stock.');
         return;
       }
       const existing = cartRef.current.find((i) => i.productId === productId);
-      const nextQty = Math.min(prod.availableStock, Math.max(1, (existing?.quantity ?? 0) + qty));
+      const maxAllowed = enforceStock ? prod.availableStock : MAX_UNRESTRICTED_ORDER_QTY;
+      const nextQty = Math.min(maxAllowed, Math.max(1, (existing?.quantity ?? 0) + Math.max(1, Math.floor(qty))));
       if (!firebaseUid) {
         const nextCart = existing
           ? cartRef.current.map((i) => (i.productId === productId ? { ...i, quantity: nextQty } : i))
@@ -1335,26 +1346,29 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
 
   const updateCartQty = useCallback(
     (productId: string, qty: number) => {
+      const enforceStock = isStorefrontStockEnforced(settingsRef.current);
+      const prod = productsByIdRef.current[productId];
+      const normalized = Math.floor(qty);
       if (!firebaseUid) {
-        if (qty <= 0) {
+        if (normalized <= 0 || (enforceStock && prod && prod.availableStock <= 0)) {
           setTemporaryGuestCart(cartRef.current.filter((i) => i.productId !== productId));
           return;
         }
-        const prod = productsByIdRef.current[productId];
-        const capped = prod ? Math.min(prod.availableStock, qty) : qty;
+        const maxAllowed = prod ? (enforceStock ? prod.availableStock : MAX_UNRESTRICTED_ORDER_QTY) : MAX_UNRESTRICTED_ORDER_QTY;
+        const capped = Math.max(1, Math.min(maxAllowed, normalized));
         setTemporaryGuestCart(
           cartRef.current.map((i) => (i.productId === productId ? { ...i, quantity: capped } : i))
         );
         return;
       }
-      if (qty <= 0) {
+      if (normalized <= 0 || (enforceStock && prod && prod.availableStock <= 0)) {
         deleteDoc(doc(db, 'users', firebaseUid, 'cart', productId)).catch((err) =>
           handleFirestoreError(err, OperationType.DELETE, `users/${firebaseUid}/cart/${productId}`)
         );
         return;
       }
-      const prod = productsByIdRef.current[productId];
-      const capped = prod ? Math.min(prod.availableStock, qty) : qty;
+      const maxAllowed = prod ? (enforceStock ? prod.availableStock : MAX_UNRESTRICTED_ORDER_QTY) : MAX_UNRESTRICTED_ORDER_QTY;
+      const capped = Math.max(1, Math.min(maxAllowed, normalized));
       setDoc(doc(db, 'users', firebaseUid, 'cart', productId), {
         productId,
         quantity: capped,
@@ -1491,7 +1505,14 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       const orderNumber = `ORD-${Math.floor(1050 + Math.random() * 8900)}`;
 
       try {
+        let reservedAnyStock = false;
         const createdOrder = await runTransaction(db, async (tx) => {
+          const siteSnap = await tx.get(doc(db, 'settings', 'site'));
+          const liveSettings = siteSnap.exists()
+            ? (siteSnap.data() as Partial<SiteSettings>)
+            : settingsRef.current;
+          const liveEnforceStock = isStorefrontStockEnforced(liveSettings);
+
           const loadedProducts: Record<string, Product> = {};
           for (const ci of targetItems) {
             const pRef = doc(db, 'products', ci.productId);
@@ -1502,12 +1523,17 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
 
           const built = buildOrderLineItems(targetItems, loadedProducts, currentUser);
           for (const ci of targetItems) {
-            const nextProd = reserveProductStock(loadedProducts[ci.productId], ci.quantity).updatedProduct;
-            tx.update(doc(db, 'products', ci.productId), {
-              availableStock: nextProd.availableStock,
-              reservedStock: nextProd.reservedStock,
-              updatedAt: now,
+            const res = reserveProductStock(loadedProducts[ci.productId], ci.quantity, {
+              enforceStock: liveEnforceStock,
             });
+            if (res.reservedDelta > 0) {
+              reservedAnyStock = true;
+              tx.update(doc(db, 'products', ci.productId), {
+                availableStock: res.updatedProduct.availableStock,
+                reservedStock: res.updatedProduct.reservedStock,
+                updatedAt: now,
+              });
+            }
           }
 
           const newOrder: Order = {
@@ -1556,7 +1582,12 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         if (!params.itemsOverride) {
           clearCart();
         }
-        notifyToast('success', `Order ${orderNumber} submitted and inventory reserved.`);
+        notifyToast(
+          'success',
+          reservedAnyStock
+            ? `Order ${orderNumber} submitted and inventory reserved.`
+            : `Order ${orderNumber} submitted.`
+        );
         return createdOrder;
       } catch (err) {
         const msg = err instanceof Error ? err.message : 'Order placement failed.';

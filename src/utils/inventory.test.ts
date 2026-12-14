@@ -6,6 +6,7 @@ import {
   canShopRequestAmendment,
   computeInventoryValuation,
   deductReservedStock,
+  isStorefrontStockEnforced,
   isValidAdminTransition,
   releaseReservedStock,
   reserveProductStock,
@@ -52,6 +53,41 @@ test('prevents overselling under concurrent shop reservations and handles releas
   const deducted = deductReservedStock(reserved, 4);
   assert.equal(deducted.availableStock, 6);
   assert.equal(deducted.reservedStock, 0);
+});
+
+test('storefront stock toggle helper defaults ON and allows backorders safely when OFF', () => {
+  assert.equal(isStorefrontStockEnforced(undefined), true);
+  assert.equal(isStorefrontStockEnforced({}), true);
+  assert.equal(isStorefrontStockEnforced({ enforceStorefrontStock: true }), true);
+  assert.equal(isStorefrontStockEnforced({ enforceStorefrontStock: false }), false);
+
+  // When stock enforcement is OFF, 0-stock product can be ordered without error or negative stock
+  const zeroStock = sampleProduct({ availableStock: 0, reservedStock: 2 });
+  const zeroRes = reserveProductStock(zeroStock, 5, { enforceStock: false });
+  assert.equal(zeroRes.reservedDelta, 0);
+  assert.equal(zeroRes.updatedProduct.availableStock, 0);
+  assert.equal(zeroRes.updatedProduct.reservedStock, 2);
+
+  // Partial stock reserves only what is available while preserving availableStock + reservedStock
+  const partialStock = sampleProduct({ availableStock: 3, reservedStock: 4 });
+  const partialRes = reserveProductStock(partialStock, 10, { enforceStock: false });
+  assert.equal(partialRes.reservedDelta, 3);
+  assert.equal(partialRes.updatedProduct.availableStock, 0);
+  assert.equal(partialRes.updatedProduct.reservedStock, 7);
+  assert.equal(
+    partialRes.updatedProduct.availableStock + partialRes.updatedProduct.reservedStock,
+    partialStock.availableStock + partialStock.reservedStock
+  );
+
+  // Disabled or archived products remain blocked even when stock enforcement is OFF
+  assert.throws(
+    () => reserveProductStock(sampleProduct({ enabled: false }), 2, { enforceStock: false }),
+    /currently unavailable/
+  );
+  assert.throws(
+    () => reserveProductStock(sampleProduct({ archived: true }), 2, { enforceStock: false }),
+    /currently unavailable/
+  );
 });
 
 test('applies shop custom pricing and role discount bonuses properly', () => {

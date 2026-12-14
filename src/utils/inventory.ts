@@ -1,31 +1,52 @@
-import type { OrderItem, OrderStatus, Product, UserProfile } from '../types';
+import type { OrderItem, OrderStatus, Product, SiteSettings, UserProfile } from '../types';
 import { ROLE_CONFIGS } from '../types';
 import { roundMoney } from './accounting';
+
+export const MAX_UNRESTRICTED_ORDER_QTY = 100000;
+
+/**
+ * Single storefront stock policy switch:
+ * - true (default): show stock counts on the shopping web and block orders when out of stock.
+ * - false: hide stock counts on the shopping web and allow ordering even when out of stock.
+ */
+export function isStorefrontStockEnforced(
+  settings?: Pick<SiteSettings, 'enforceStorefrontStock'> | null
+): boolean {
+  return settings?.enforceStorefrontStock !== false;
+}
 
 export interface StockReservationResult {
   updatedProduct: Product;
   reservedDelta: number;
 }
 
-export function reserveProductStock(product: Product, quantity: number): StockReservationResult {
+export function reserveProductStock(
+  product: Product,
+  quantity: number,
+  options?: { enforceStock?: boolean }
+): StockReservationResult {
+  const enforceStock = options?.enforceStock !== false;
   if (!Number.isInteger(quantity) || quantity <= 0) {
     throw new Error('Quantity must be a positive whole number.');
   }
   if (!product.enabled || product.archived) {
     throw new Error(`Product "${product.name}" is currently unavailable.`);
   }
-  if (product.availableStock < quantity) {
+  if (enforceStock && product.availableStock < quantity) {
     throw new Error(
       `Insufficient stock for "${product.name}". Available: ${product.availableStock}, requested: ${quantity}.`
     );
   }
+  const reservable = enforceStock
+    ? quantity
+    : Math.min(Math.max(0, product.availableStock), quantity);
   return {
     updatedProduct: {
       ...product,
-      availableStock: product.availableStock - quantity,
-      reservedStock: product.reservedStock + quantity,
+      availableStock: product.availableStock - reservable,
+      reservedStock: product.reservedStock + reservable,
     },
-    reservedDelta: quantity,
+    reservedDelta: reservable,
   };
 }
 
