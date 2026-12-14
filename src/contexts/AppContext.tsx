@@ -136,14 +136,48 @@ function makeId(prefix: string): string {
   return `${prefix}-${Date.now().toString(36)}-${rand}`;
 }
 
-function stripUndefined<T extends Record<string, unknown>>(obj: T): T {
-  const result: Record<string, unknown> = {};
-  for (const [key, val] of Object.entries(obj)) {
-    if (val !== undefined) {
-      result[key] = val;
-    }
+function deepStripUndefinedValue(value: unknown): unknown {
+  if (Array.isArray(value)) {
+    return value
+      .filter((item) => item !== undefined)
+      .map((item) => deepStripUndefinedValue(item));
   }
-  return result as T;
+  if (value !== null && typeof value === 'object' && Object.getPrototypeOf(value) === Object.prototype) {
+    const out: Record<string, unknown> = {};
+    for (const [k, v] of Object.entries(value as Record<string, unknown>)) {
+      if (v !== undefined) {
+        out[k] = deepStripUndefinedValue(v);
+      }
+    }
+    return out;
+  }
+  return value;
+}
+
+function stripUndefined<T extends Record<string, unknown>>(obj: T): T {
+  return deepStripUndefinedValue(obj) as T;
+}
+
+function isValidFirestoreDocId(id: unknown): id is string {
+  return typeof id === 'string' && id.trim().length > 0 && !id.includes('/');
+}
+
+function extractReadableErrorMessage(err: unknown, fallback: string): string {
+  if (err instanceof Error && err.message) {
+    const raw = err.message.trim();
+    if (raw.startsWith('{') && raw.endsWith('}')) {
+      try {
+        const parsed = JSON.parse(raw) as { error?: string };
+        if (parsed.error && typeof parsed.error === 'string') {
+          return parsed.error;
+        }
+      } catch {
+        // Fall through to raw message
+      }
+    }
+    return raw;
+  }
+  return fallback;
 }
 
 function formatAuthError(err: unknown): string {
@@ -483,6 +517,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const [notifications, setNotifications] = useState<AppNotification[]>([]);
   const [auditLogs, setAuditLogs] = useState<AuditLog[]>([]);
   const [activeConvSub, setActiveConvSub] = useState<string | null>(null);
+  const suppressNextBrandCacheRef = useRef(false);
 
   const [cart, setCart] = useState<CartItem[]>([]);
   const [toasts, setToasts] = useState<ToastItem[]>([]);
@@ -719,12 +754,16 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
               heroSlides: filterCustomHeroSlides(raw.heroSlides),
             };
             setSettings(nextSettings);
-            writeCachedBrandIdentity({
-              logoUrl: nextSettings.logoUrl,
-              brandName: nextSettings.brandName,
-              tagline: nextSettings.tagline,
-              accentColor: nextSettings.accentColor,
-            });
+            if (suppressNextBrandCacheRef.current) {
+              suppressNextBrandCacheRef.current = false;
+            } else {
+              writeCachedBrandIdentity({
+                logoUrl: nextSettings.logoUrl,
+                brandName: nextSettings.brandName,
+                tagline: nextSettings.tagline,
+                accentColor: nextSettings.accentColor,
+              });
+            }
           }
         },
         () => {}
@@ -891,8 +930,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
           (snap) =>
             setNotifications(
               snap.docs
-                .map((d) => d.data() as AppNotification)
-                .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
+                .map((d) => ({ ...(d.data() as AppNotification), id: d.id }))
+                .sort((a, b) => (b.createdAt || '').localeCompare(a.createdAt || ''))
             ),
           (err) => handleFirestoreError(err, OperationType.LIST, 'adminNotifications')
         )
@@ -957,8 +996,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
           (snap) =>
             setAuditLogs(
               snap.docs
-                .map((d) => d.data() as AuditLog)
-                .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
+                .map((d) => ({ ...(d.data() as AuditLog), id: d.id }))
+                .sort((a, b) => (b.createdAt || '').localeCompare(a.createdAt || ''))
             ),
           (err) => handleFirestoreError(err, OperationType.LIST, 'auditLogs')
         )
@@ -3726,9 +3765,101 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         return { ok: true, removedItems: 0, freedBytes: 0, byCategory };
       }
 
-      try {
-        // 1. Browser Cache & Temporary Client Files
-        if (selected.has('browser_cache')) {
+      const categoryErrors: string[] = [];
+
+      // 1. Read & Archived Executive Notifications (isolated collection batch)
+      if (selected.has('stale_notifications')) {
+        try {
+          const { removable } = partitionNotificationsForCleanup(notifications);
+          const validRemovable = removable.filter((n) => isValidFirestoreDocId(n.id));
+          if (validRemovable.length > 0) {
+            const chunks = chunkArray(validRemovable, 300);
+            for (const chunk of chunks) {
+              const batch = writeBatch(db);
+              for (const notif of chunk) {
+                batch.delete(doc(db, 'adminNotifications', notif.id));
+              }
+              await batch.commit();
+              for (const notif of chunk) {
+                byCategory.stale_notifications.items += 1;
+                byCategory.stale_notifications.bytes += measureJsonBytes(notif);
+              }
+            }
+          }
+        } catch (err) {
+          const detail = extractReadableErrorMessage(err, 'Permission or network error');
+          console.error('Junk cleanup error (adminNotifications):', err);
+          categoryErrors.push(`Notifications: ${detail}`);
+        }
+      }
+
+      // 2. Old & Excess Activity Logs (isolated collection batch, preserving newest 25)
+      if (selected.has('old_audit_logs')) {
+        try {
+          const { removable } = partitionAuditLogsForCleanup(auditLogs);
+          const validRemovable = removable.filter((l) => isValidFirestoreDocId(l.id));
+          if (validRemovable.length > 0) {
+            const chunks = chunkArray(validRemovable, 300);
+            for (const chunk of chunks) {
+              const batch = writeBatch(db);
+              for (const log of chunk) {
+                batch.delete(doc(db, 'auditLogs', log.id));
+              }
+              await batch.commit();
+              for (const log of chunk) {
+                byCategory.old_audit_logs.items += 1;
+                byCategory.old_audit_logs.bytes += measureJsonBytes(log);
+              }
+            }
+          }
+        } catch (err) {
+          const detail = extractReadableErrorMessage(err, 'Permission or network error');
+          console.error('Junk cleanup error (auditLogs):', err);
+          categoryErrors.push(`Activity logs: ${detail}`);
+        }
+      }
+
+      // 3. Disabled / Inactive Hero Banner Slides (direct Firestore update without cache/audit side effects)
+      if (selected.has('inactive_hero_slides')) {
+        try {
+          const { inactive, active } = partitionHeroSlidesForCleanup(settings.heroSlides);
+          if (inactive.length > 0) {
+            const cleanedActive = active.map((slide) =>
+              stripUndefined(slide as unknown as Record<string, unknown>)
+            );
+            const nowIso = new Date().toISOString();
+            if (selected.has('browser_cache')) {
+              suppressNextBrandCacheRef.current = true;
+            }
+            const nextSettings: SiteSettings = {
+              ...settings,
+              heroSlides: active,
+              updatedAt: nowIso,
+            };
+            await setDoc(
+              doc(db, 'settings', 'site'),
+              stripUndefined({
+                ...nextSettings,
+                heroSlides: cleanedActive,
+              } as unknown as Record<string, unknown>)
+            );
+            setSettings(nextSettings);
+            byCategory.inactive_hero_slides = {
+              items: inactive.length,
+              bytes: inactive.reduce((sum, s) => sum + measureJsonBytes(s), 0),
+            };
+          }
+        } catch (err) {
+          suppressNextBrandCacheRef.current = false;
+          const detail = extractReadableErrorMessage(err, 'Could not update hero slides');
+          console.error('Junk cleanup error (inactive_hero_slides):', err);
+          categoryErrors.push(`Disabled hero slides: ${detail}`);
+        }
+      }
+
+      // 4. Browser Cache & Temporary Client Files (run last so browser stays clean)
+      if (selected.has('browser_cache')) {
+        try {
           const cacheReport = await clearAppCachesSafely();
           // Preserve live accent styling in memory without re-writing cache
           applyAccentTokensToDocument(settings.accentColor, false);
@@ -3736,96 +3867,56 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
             items: cacheReport.totalItemsCleared,
             bytes: cacheReport.freedBytes,
           };
+        } catch (err) {
+          const detail = extractReadableErrorMessage(err, 'Could not clear browser cache');
+          console.error('Junk cleanup error (browser_cache):', err);
+          categoryErrors.push(`Browser cache: ${detail}`);
         }
+      }
 
-        // 2. Read & Archived Executive Notifications
-        const firestoreDeleteRefs: Array<{ ref: ReturnType<typeof doc>; path: string }> = [];
-        if (selected.has('stale_notifications')) {
-          const { removable } = partitionNotificationsForCleanup(notifications);
-          for (const notif of removable) {
-            firestoreDeleteRefs.push({
-              ref: doc(db, 'adminNotifications', notif.id),
-              path: 'adminNotifications',
-            });
-            byCategory.stale_notifications.items += 1;
-            byCategory.stale_notifications.bytes += measureJsonBytes(notif);
-          }
-        }
+      const removedItems = Object.values(byCategory).reduce((sum, v) => sum + v.items, 0);
+      const freedBytes = Object.values(byCategory).reduce((sum, v) => sum + v.bytes, 0);
 
-        // 3. Old & Excess Activity Logs (preserving the 25 newest recent entries)
-        if (selected.has('old_audit_logs')) {
-          const { removable } = partitionAuditLogsForCleanup(auditLogs);
-          for (const log of removable) {
-            firestoreDeleteRefs.push({
-              ref: doc(db, 'auditLogs', log.id),
-              path: 'auditLogs',
-            });
-            byCategory.old_audit_logs.items += 1;
-            byCategory.old_audit_logs.bytes += measureJsonBytes(log);
-          }
-        }
-
-        if (firestoreDeleteRefs.length > 0) {
-          const chunks = chunkArray(firestoreDeleteRefs, 300);
-          for (const chunk of chunks) {
-            const batch = writeBatch(db);
-            for (const entry of chunk) {
-              batch.delete(entry.ref);
-            }
-            try {
-              await batch.commit();
-            } catch (err) {
-              handleFirestoreError(err, OperationType.DELETE, chunk[0]?.path || 'adminNotifications');
-            }
-          }
-        }
-
-        // 4. Disabled / Inactive Hero Banner Slides
-        if (selected.has('inactive_hero_slides')) {
-          const { inactive, active } = partitionHeroSlidesForCleanup(settings.heroSlides);
-          if (inactive.length > 0) {
-            const freed = inactive.reduce((sum, s) => sum + measureJsonBytes(s), 0);
-            await updateSiteSettings({ heroSlides: active });
-            byCategory.inactive_hero_slides = {
-              items: inactive.length,
-              bytes: freed,
-            };
-          }
-        }
-
-        const removedItems = Object.values(byCategory).reduce((sum, v) => sum + v.items, 0);
-        const freedBytes = Object.values(byCategory).reduce((sum, v) => sum + v.bytes, 0);
-
+      if (categoryErrors.length > 0) {
+        const errorSummary = categoryErrors.join(' · ');
         if (removedItems > 0) {
           notifyToast(
-            'success',
-            `Removed ${removedItems} junk item${removedItems === 1 ? '' : 's'} (${formatStorageBytes(
+            'error',
+            `Cleaned ${removedItems} item${removedItems === 1 ? '' : 's'} (${formatStorageBytes(
               freedBytes
-            )} reclaimed). All business data kept safe.`
+            )}), but some items could not be removed: ${errorSummary}`
           );
         } else {
-          notifyToast('info', 'No junk files found in the selected categories.');
+          notifyToast('error', `Junk cleanup failed: ${errorSummary}`);
         }
-
         return {
-          ok: true,
+          ok: false,
           removedItems,
           freedBytes,
           byCategory,
-        };
-      } catch (err) {
-        const message = err instanceof Error ? err.message : 'Failed to remove junk files.';
-        notifyToast('error', `Junk cleanup failed: ${message}`);
-        return {
-          ok: false,
-          removedItems: 0,
-          freedBytes: 0,
-          byCategory,
-          error: message,
+          error: errorSummary,
         };
       }
+
+      if (removedItems > 0) {
+        notifyToast(
+          'success',
+          `Removed ${removedItems} junk item${removedItems === 1 ? '' : 's'} (${formatStorageBytes(
+            freedBytes
+          )} reclaimed). All business data kept safe.`
+        );
+      } else {
+        notifyToast('info', 'No junk files found in the selected categories.');
+      }
+
+      return {
+        ok: true,
+        removedItems,
+        freedBytes,
+        byCategory,
+      };
     },
-    [isSuperAdmin, currentUser, settings, notifications, auditLogs, updateSiteSettings, notifyToast]
+    [isSuperAdmin, currentUser, settings, notifications, auditLogs, notifyToast]
   );
 
   // --- Comprehensive Edit & Delete Operations Across All Saved Collections ---

@@ -12,6 +12,7 @@ import {
   YAxis,
 } from 'recharts';
 import {
+  AlertCircle,
   CheckCircle2,
   Database,
   FileText,
@@ -110,6 +111,7 @@ export interface StorageAnalyticsContentProps {
     ok: boolean;
     removedItems: number;
     freedBytes: number;
+    error?: string;
   }>;
 }
 
@@ -200,6 +202,7 @@ export function StorageAnalyticsContent({
     freedBytes: number;
     cleanedAt: string;
   } | null>(null);
+  const [cleanupError, setCleanupError] = useState<string | null>(null);
 
   const runBrowserScan = useCallback(async () => {
     setScanning(true);
@@ -288,10 +291,10 @@ export function StorageAnalyticsContent({
     }
     setConfirmOpen(false);
     setCleaning(true);
+    setCleanupError(null);
     try {
       const result = await onPurgeJunk(idsToPurge);
-      await runBrowserScan();
-      if (result.ok) {
+      if (result.removedItems > 0) {
         setLastCleanup({
           removedItems: result.removedItems,
           freedBytes: result.freedBytes,
@@ -301,7 +304,15 @@ export function StorageAnalyticsContent({
           }),
         });
       }
+      if (!result.ok) {
+        setCleanupError(result.error || 'Some junk files could not be removed. Please try again.');
+      }
+    } catch (err) {
+      setCleanupError(
+        err instanceof Error ? err.message : 'Unexpected error while removing junk files.'
+      );
     } finally {
+      await runBrowserScan();
       setCleaning(false);
     }
   };
@@ -585,6 +596,15 @@ export function StorageAnalyticsContent({
             </span>
           )}
         </div>
+        {cleanupError && (
+          <div
+            role="alert"
+            className="flex items-start gap-2 rounded-xl border border-red-200 dark:border-red-900/50 bg-red-50/70 dark:bg-red-950/30 px-3 py-2 text-xs text-red-700 dark:text-red-300"
+          >
+            <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
+            <span>{cleanupError}</span>
+          </div>
+        )}
       </div>
 
       {/* 2-Column Interactive Pie Chart & Category Breakdown Graphs */}
