@@ -3,12 +3,12 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>OMANS — Food Products &amp; Business Management</title>
+    <title>Oman's — Food Products &amp; Business Management</title>
     <meta
       name="description"
       content="Centralized wholesale e-commerce and business management platform with real-time order lifecycle, cash ledger accounting, inventory control, delivery route optimization, and PDF invoicing."
     />
-    <meta property="og:title" content="OMANS — Food Products &amp; Business Management" />
+    <meta property="og:title" content="Oman's — Food Products &amp; Business Management" />
     <meta
       property="og:description"
       content="Centralized wholesale e-commerce and business management platform with real-time order lifecycle, cash ledger accounting, inventory control, delivery route optimization, and PDF invoicing."
@@ -32,7 +32,13 @@
 
           var rawBrand = window.localStorage.getItem('omans_brand_cache_v1');
           var brand = rawBrand ? JSON.parse(rawBrand) : null;
-          var brandName = (brand && typeof brand.brandName === 'string' && brand.brandName.trim()) || 'OMANS';
+          var cachedBrandName = brand && typeof brand.brandName === 'string' ? brand.brandName.trim() : '';
+          var brandName =
+            !cachedBrandName ||
+            cachedBrandName.toLowerCase() === 'omans' ||
+            cachedBrandName.toLowerCase() === 'verve wholesale'
+              ? "Oman's"
+              : cachedBrandName;
           var tagline = (brand && typeof brand.tagline === 'string' && brand.tagline.trim()) || 'Food Products';
           var rawAccent =
             window.localStorage.getItem('verve_accent_color') ||

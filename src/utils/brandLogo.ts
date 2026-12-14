@@ -14,6 +14,14 @@ export interface CachedBrandIdentity {
   accentColor?: string;
 }
 
+export function normalizeBrandName(brandName?: string): string {
+  const clean = (brandName || '').trim();
+  if (!clean) return "Oman's";
+  const lower = clean.toLowerCase();
+  if (lower === 'omans' || lower === 'verve wholesale') return "Oman's";
+  return clean;
+}
+
 export function getBrandMonogram(brandName?: string): string {
   const clean = (brandName || '').trim();
   if (!clean) return 'OM';
@@ -46,9 +54,15 @@ export function parseBrandCache(raw: string | null | undefined): CachedBrandIden
     const parsed = JSON.parse(raw) as Partial<CachedBrandIdentity> | null;
     if (!parsed || typeof parsed !== 'object') return null;
     const logoCheck = validateBrandLogoUrl(typeof parsed.logoUrl === 'string' ? parsed.logoUrl : '');
+    const rawBrandName = typeof parsed.brandName === 'string' ? parsed.brandName.trim().slice(0, 80) : '';
+    const brandName = rawBrandName
+      ? rawBrandName.toLowerCase() === 'omans' || rawBrandName.toLowerCase() === 'verve wholesale'
+        ? "Oman's"
+        : rawBrandName
+      : '';
     return {
       logoUrl: logoCheck.valid ? logoCheck.normalized : '',
-      brandName: typeof parsed.brandName === 'string' ? parsed.brandName.trim().slice(0, 80) : '',
+      brandName,
       tagline: typeof parsed.tagline === 'string' ? parsed.tagline.trim().slice(0, 140) : '',
       accentColor:
         typeof parsed.accentColor === 'string' ? parsed.accentColor.trim().slice(0, 16) : undefined,

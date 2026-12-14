@@ -2283,14 +2283,14 @@ export function WebsiteCustomizationView() {
               <div className="flex items-center gap-2.5 px-3 py-2 rounded-xl bg-white border border-[#E9EBEF] text-[#17191C] flex-1 min-w-0">
                 <BrandLogo src={form.logoUrl} brandName={form.brandName} size="md" />
                 <div className="min-w-0">
-                  <div className="text-xs font-semibold truncate">{form.brandName || 'OMANS'}</div>
+                  <div className="text-xs font-semibold truncate">{form.brandName || "Oman's"}</div>
                   <div className="text-[10px] text-[#858B95]">Light Header</div>
                 </div>
               </div>
               <div className="flex items-center gap-2.5 px-3 py-2 rounded-xl bg-[#191B20] border border-[#30333A] text-white flex-1 min-w-0">
                 <BrandLogo src={form.logoUrl} brandName={form.brandName} size="md" />
                 <div className="min-w-0">
-                  <div className="text-xs font-semibold truncate">{form.brandName || 'OMANS'}</div>
+                  <div className="text-xs font-semibold truncate">{form.brandName || "Oman's"}</div>
                   <div className="text-[10px] text-[#A1A5AE]">Dark Header</div>
                 </div>
               </div>
@@ -3091,7 +3091,7 @@ export function BackupExportView() {
             <div>
               <h3 className="font-semibold">Restore Data from Backup JSON</h3>
               <p className="text-xs text-[#858B95]">
-                Re-upload any previously downloaded OMANS JSON backup file to recover lost, deleted, or corrupted database records.
+                Re-upload any previously downloaded Oman's JSON backup file to recover lost, deleted, or corrupted database records.
               </p>
             </div>
           </div>

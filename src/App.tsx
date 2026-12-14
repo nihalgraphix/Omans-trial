@@ -985,9 +985,9 @@ function AppShell() {
               <Menu className="w-4 h-4" />
             </button>
             <BrandLogo src={settings.logoUrl} brandName={settings.brandName} size="sm" className="lg:hidden" />
-            <div className="min-w-0">
+            <div className="min-w-0 hidden md:block">
               <div className="text-sm font-semibold truncate">{activeNavLabel}</div>
-              <div className="text-[11px] text-[#858B95] truncate hidden sm:block">
+              <div className="text-[11px] text-[#858B95] truncate">
                 {settings.brandName} ·{' '}
                 {isSuperAdmin
                   ? 'Super Admin'
@@ -1011,7 +1011,7 @@ function AppShell() {
             </button>
 
             {isSuperAdmin && (
-              <div className="relative">
+              <div className="relative hidden md:block">
                 <button
                   type="button"
                   onClick={() => setAccentMenuOpen((v) => !v)}

@@ -677,7 +677,7 @@ export function UserProfileHub({ onNavigate }: UserProfileHubProps) {
           animate={TAB_PANEL_TRANSITION.animate}
           exit={TAB_PANEL_TRANSITION.exit}
         >
-      {/* TAB 1: OVERVIEW (3-Column Showcase Grid connected to the entire OMANS system) */}
+      {/* TAB 1: OVERVIEW (3-Column Showcase Grid connected to the entire Oman's system) */}
       {activeTab === 'overview' && (
         <div className="space-y-6">
           {!isSuperAdmin ? (
@@ -753,7 +753,7 @@ export function UserProfileHub({ onNavigate }: UserProfileHubProps) {
                     <div className="space-y-1">
                       <h3 className="text-sm font-semibold">No wholesale orders placed yet</h3>
                       <p className="text-xs text-[#858B95] max-w-md mx-auto">
-                        Pin your exact delivery gate in the Delivery Map tab, then browse OMANS Food Products to submit your first order.
+                        Pin your exact delivery gate in the Delivery Map tab, then browse Oman's Food Products to submit your first order.
                       </p>
                     </div>
                     <div className="flex flex-wrap justify-center gap-2 pt-1">

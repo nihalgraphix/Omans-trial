@@ -31,7 +31,7 @@ function addHeader(doc: jsPDF, settings: SiteSettings, title: string, subtitle: 
   doc.setTextColor(255, 255, 255);
   doc.setFontSize(17);
   doc.setFont('helvetica', 'bold');
-  doc.text(settings.brandName || 'OMANS', 14, 14);
+  doc.text(settings.brandName || "Oman's", 14, 14);
   doc.setFontSize(9);
   doc.setFont('helvetica', 'normal');
   doc.text(`${settings.businessAddress} | ${settings.contactPhone} | ${settings.contactEmail}`, 14, 21);

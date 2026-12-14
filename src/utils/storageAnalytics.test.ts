@@ -295,6 +295,18 @@ test('computeStorageAnalytics cleanly separates Image, Text, and Junk storage wi
     report.capacity.cloudCapacityBytes
   );
   assert.ok(report.capacity.cloudFreePercent >= 99.9);
+
+  // Verify Available Space is included in both Overall Storage Distribution pie chart and category bar graph
+  const freePieSlice = report.primaryPie.find((s) => s.key === 'free');
+  assert.ok(freePieSlice, 'primaryPie should include Available Space slice');
+  assert.equal(freePieSlice.name, 'Available Space');
+  assert.equal(freePieSlice.bytes, report.capacity.cloudFreeBytes);
+  assert.equal(freePieSlice.percent, report.capacity.cloudFreePercent);
+
+  const freeBarItem = report.topConsumersBar.find((b) => b.category === 'free');
+  assert.ok(freeBarItem, 'topConsumersBar should include Available Space bar');
+  assert.equal(freeBarItem.label, 'Available Space');
+  assert.equal(freeBarItem.bytes, report.capacity.cloudFreeBytes);
 });
 
 test('computeStorageAnalytics calculates browser storage quota and clamps over-capacity safely', () => {
@@ -309,6 +321,8 @@ test('computeStorageAnalytics calculates browser storage quota and clamps over-c
   assert.equal(report.capacity.cloudFreeBytes, 0);
   assert.equal(report.capacity.cloudUsedPercent, 100);
   assert.equal(report.capacity.cloudFreePercent, 0);
+  assert.equal(report.primaryPie.find((s) => s.key === 'free')?.bytes, 0);
+  assert.equal(report.topConsumersBar.some((b) => b.category === 'free'), false);
   assert.equal(report.capacity.browserQuotaBytes, 2 * 1024 * 1024 * 1024);
   assert.equal(report.capacity.browserFreeBytes, 1.5 * 1024 * 1024 * 1024);
   assert.equal(report.capacity.browserUsedPercent, 25);

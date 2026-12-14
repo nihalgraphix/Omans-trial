@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {
   getBrandMonogram,
   MAX_LOGO_DATA_URL_CHARS,
+  normalizeBrandName,
   parseBrandCache,
   serializeBrandCache,
   validateBrandLogoUrl,
@@ -10,9 +11,17 @@ import {
 
 test('Brand logo utilities', async (t) => {
   await t.test('generates crisp two-letter monograms from brand names', () => {
-    assert.equal(getBrandMonogram('OMANS'), 'OM');
+    assert.equal(getBrandMonogram("Oman's"), 'OM');
     assert.equal(getBrandMonogram('Al Noor Foods'), 'AN');
     assert.equal(getBrandMonogram('  '), 'OM');
+  });
+
+  await t.test('normalizes legacy OMANS and Verve Wholesale brand names to Oman\'s', () => {
+    assert.equal(normalizeBrandName('OMANS'), "Oman's");
+    assert.equal(normalizeBrandName('omans'), "Oman's");
+    assert.equal(normalizeBrandName('Verve Wholesale'), "Oman's");
+    assert.equal(normalizeBrandName(''), "Oman's");
+    assert.equal(normalizeBrandName("Oman's Foods"), "Oman's Foods");
   });
 
   await t.test('accepts empty, https, local path, and valid base64 image logo URLs', () => {
@@ -34,25 +43,27 @@ test('Brand logo utilities', async (t) => {
   await t.test('serializes and safely parses cached brand identity for instant loading screens', () => {
     const raw = serializeBrandCache({
       logoUrl: 'data:image/png;base64,iVBORw0KGgo=',
-      brandName: 'OMANS Foods',
+      brandName: "Oman's Foods",
       tagline: 'Wholesale Distribution',
       accentColor: '#1F6FEB',
     });
     const parsed = parseBrandCache(raw);
     assert.deepEqual(parsed, {
       logoUrl: 'data:image/png;base64,iVBORw0KGgo=',
-      brandName: 'OMANS Foods',
+      brandName: "Oman's Foods",
       tagline: 'Wholesale Distribution',
       accentColor: '#1F6FEB',
     });
 
-    // Strips unsafe logo URLs during parse/serialize
+    // Strips unsafe logo URLs and upgrades legacy OMANS brand cache to Oman's
     const tampered = JSON.stringify({
       logoUrl: 'javascript:alert(1)',
       brandName: 'OMANS',
       tagline: 'Foods',
     });
-    assert.equal(parseBrandCache(tampered)?.logoUrl, '');
+    const parsedTampered = parseBrandCache(tampered);
+    assert.equal(parsedTampered?.logoUrl, '');
+    assert.equal(parsedTampered?.brandName, "Oman's");
 
     // Handles malformed JSON safely
     assert.equal(parseBrandCache('{not-json'), null);

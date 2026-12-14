@@ -596,14 +596,24 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       .then((snap) => {
         if (snap.exists()) {
           const raw = snap.data() as SiteSettings;
+          const rawName = (raw.brandName || '').trim();
           const normalizedBrand =
-            !raw.brandName || raw.brandName.trim().toLowerCase() === 'verve wholesale'
-              ? 'OMANS'
+            !rawName ||
+            rawName.toLowerCase() === 'verve wholesale' ||
+            rawName.toLowerCase() === 'omans'
+              ? "Oman's"
               : raw.brandName;
+          const normalizedFooter =
+            raw.footerText && /verve wholesale|\bomans\b/i.test(raw.footerText)
+              ? raw.footerText
+                  .replace(/verve wholesale(\s+distribution)?/gi, "Oman's Food Products")
+                  .replace(/\bOMANS\b/gi, "Oman's")
+              : raw.footerText || DEFAULT_SITE_SETTINGS.footerText;
           const nextSettings: SiteSettings = {
             ...DEFAULT_SITE_SETTINGS,
             ...raw,
             brandName: normalizedBrand,
+            footerText: normalizedFooter,
             heroSlides: filterCustomHeroSlides(raw.heroSlides),
           };
           setSettings(nextSettings);
@@ -656,7 +666,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
                 businessTitle: 'Super Administrator',
                 accountStatus: 'active',
                 profileComplete: true,
-                shopName: 'OMANS HQ',
+                shopName: "Oman's HQ",
                 creditLimit: 0,
                 createdAt: now,
                 updatedAt: now,
@@ -738,13 +748,18 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         (snap) => {
           if (snap.exists()) {
             const raw = snap.data() as SiteSettings;
+            const rawName = (raw.brandName || '').trim();
             const normalizedBrand =
-              !raw.brandName || raw.brandName.trim().toLowerCase() === 'verve wholesale'
-                ? 'OMANS'
+              !rawName ||
+              rawName.toLowerCase() === 'verve wholesale' ||
+              rawName.toLowerCase() === 'omans'
+                ? "Oman's"
                 : raw.brandName;
             const normalizedFooter =
-              raw.footerText && /verve wholesale/i.test(raw.footerText)
-                ? raw.footerText.replace(/verve wholesale(\s+distribution)?/gi, 'OMANS Food Products')
+              raw.footerText && /verve wholesale|\bomans\b/i.test(raw.footerText)
+                ? raw.footerText
+                    .replace(/verve wholesale(\s+distribution)?/gi, "Oman's Food Products")
+                    .replace(/\bOMANS\b/gi, "Oman's")
                 : raw.footerText || DEFAULT_SITE_SETTINGS.footerText;
             const nextSettings: SiteSettings = {
               ...DEFAULT_SITE_SETTINGS,

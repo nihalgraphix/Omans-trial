@@ -45,6 +45,14 @@ const ALL_JUNK_IDS: JunkCategoryId[] = [
   'inactive_hero_slides',
 ];
 
+function formatCompactPercent(pct: number, bytes?: number): string {
+  if (typeof bytes === 'number' && bytes > 0 && pct < 0.01) return '<0.01%';
+  if (!Number.isFinite(pct) || pct <= 0) return '0%';
+  if (pct < 0.01) return '<0.01%';
+  if (pct < 0.1) return `${pct.toFixed(2)}%`;
+  return `${pct.toFixed(1)}%`;
+}
+
 function StorageTooltip({
   active,
   payload,
@@ -75,7 +83,7 @@ function StorageTooltip({
     typeof data.percent === 'number'
       ? data.percent
       : totalBytes > 0
-      ? Math.round((bytes / totalBytes) * 1000) / 10
+      ? Math.round((bytes / totalBytes) * 10000) / 100
       : 0;
   const count = data.count ?? data.itemCount;
 
@@ -87,8 +95,8 @@ function StorageTooltip({
           {formatStorageBytes(bytes)}
         </span>
         <span aria-hidden="true">·</span>
-        <span>{pct.toFixed(1)}%</span>
-        {typeof count === 'number' && (
+        <span>{formatCompactPercent(pct, bytes)}</span>
+        {typeof count === 'number' && count > 0 && (
           <>
             <span aria-hidden="true">·</span>
             <span>
@@ -230,11 +238,12 @@ export function StorageAnalyticsContent({
   // Harmonized palette driven by Executive Admin's active accent color
   const accentHex = normalizeHexColor(accentColor);
   const basePalette = useMemo(() => getChartPalette(accentHex), [accentHex]);
-  const primaryColorMap: Record<'image' | 'text' | 'junk', string> = useMemo(
+  const primaryColorMap: Record<'image' | 'text' | 'junk' | 'free', string> = useMemo(
     () => ({
       image: accentHex,
       text: '#10B981',
       junk: '#F59E0B',
+      free: '#94A3B8',
     }),
     [accentHex]
   );
@@ -256,6 +265,35 @@ export function StorageAnalyticsContent({
     () => report.primaryPie.filter((s) => s.bytes > 0),
     [report.primaryPie]
   );
+
+  const capacityTotalBytes = Math.max(
+    report.capacity.cloudCapacityBytes,
+    report.totalBytes + report.capacity.cloudFreeBytes
+  );
+
+  const graphBarData = useMemo(
+    () =>
+      report.topConsumersBar.map((item) => ({
+        ...item,
+        logBytes:
+          item.bytes > 0 ? Math.log(Math.max(1, item.bytes)) / Math.log(1024) : 0,
+      })),
+    [report.topConsumersBar]
+  );
+
+  const maxLogTick = useMemo(() => {
+    const maxBytes = Math.max(report.capacity.cloudCapacityBytes, 1024 * 1024);
+    const units = Math.log(maxBytes) / Math.log(1024);
+    return Math.max(2, Math.ceil(units - 1e-9));
+  }, [report.capacity.cloudCapacityBytes]);
+
+  const logAxisTicks = useMemo(() => {
+    const ticks: number[] = [];
+    for (let i = 0; i <= maxLogTick; i++) {
+      ticks.push(i);
+    }
+    return ticks;
+  }, [maxLogTick]);
 
   const selectedBuckets = useMemo(
     () => report.junkBuckets.filter((b) => selectedJunk[b.id] && b.itemCount > 0),
@@ -368,10 +406,10 @@ export function StorageAnalyticsContent({
     }
     return {
       title: 'Storage Footprint by Category',
-      subtitle: 'Top image, text, and junk storage consumers compared side by side',
+      subtitle: 'Available Space compared alongside top Image, Text, and Junk storage buckets',
       items: report.topConsumersBar,
       colors: basePalette,
-      totalBytes: report.totalBytes,
+      totalBytes: capacityTotalBytes,
       emptyText: 'No storage usage recorded yet.',
     };
   }, [
@@ -381,6 +419,7 @@ export function StorageAnalyticsContent({
     textPalette,
     junkPalette,
     basePalette,
+    capacityTotalBytes,
   ]);
 
   return (
@@ -521,38 +560,54 @@ export function StorageAnalyticsContent({
         </div>
 
         <div
-          className="h-3 w-full rounded-full bg-[#F1F3F6] dark:bg-[#22252C] overflow-hidden flex"
+          className="h-3 w-full rounded-full bg-[#E5E9F0] dark:bg-[#262A33] overflow-hidden flex gap-0.5"
           role="img"
-          aria-label={`Storage split: Image ${report.imagePercent.toFixed(1)}%, Text ${report.textPercent.toFixed(1)}%, Junk ${report.junkPercent.toFixed(1)}% out of ${formatStorageBytes(report.capacity.cloudCapacityBytes)} total capacity`}
+          aria-label={`Storage allocation: Image ${formatStorageBytes(report.imageBytes)}, Text ${formatStorageBytes(report.textBytes)}, Junk ${formatStorageBytes(report.junkBytes)}, Available Space ${formatStorageBytes(report.capacity.cloudFreeBytes)} out of ${formatStorageBytes(report.capacity.cloudCapacityBytes)}`}
         >
-          {report.imagePercent > 0 && (
+          {report.imageBytes > 0 && (
             <div
               className="h-full transition-all duration-300"
               style={{
-                width: `${Math.max(report.imagePercent, 1.5)}%`,
+                width: `${Math.max(
+                  (report.imageBytes / capacityTotalBytes) * 100,
+                  2
+                )}%`,
                 backgroundColor: primaryColorMap.image,
               }}
-              title={`Image Storage: ${formatStorageBytes(report.imageBytes)} (${report.imagePercent.toFixed(1)}%)`}
+              title={`Image Storage: ${formatStorageBytes(report.imageBytes)} (${report.imagePercent.toFixed(1)}% of used)`}
             />
           )}
-          {report.textPercent > 0 && (
+          {report.textBytes > 0 && (
             <div
               className="h-full transition-all duration-300"
               style={{
-                width: `${Math.max(report.textPercent, 1.5)}%`,
+                width: `${Math.max(
+                  (report.textBytes / capacityTotalBytes) * 100,
+                  1.5
+                )}%`,
                 backgroundColor: primaryColorMap.text,
               }}
-              title={`Text Storage: ${formatStorageBytes(report.textBytes)} (${report.textPercent.toFixed(1)}%)`}
+              title={`Text Storage: ${formatStorageBytes(report.textBytes)} (${report.textPercent.toFixed(1)}% of used)`}
             />
           )}
-          {report.junkPercent > 0 && (
+          {report.junkBytes > 0 && (
             <div
               className="h-full transition-all duration-300"
               style={{
-                width: `${Math.max(report.junkPercent, 1.5)}%`,
+                width: `${Math.max(
+                  (report.junkBytes / capacityTotalBytes) * 100,
+                  1.5
+                )}%`,
                 backgroundColor: primaryColorMap.junk,
               }}
-              title={`Junk Files Storage: ${formatStorageBytes(report.junkBytes)} (${report.junkPercent.toFixed(1)}%)`}
+              title={`Junk Files Storage: ${formatStorageBytes(report.junkBytes)} (${report.junkPercent.toFixed(1)}% of used)`}
+            />
+          )}
+          {report.capacity.cloudFreeBytes > 0 && (
+            <div
+              className="h-full flex-1 transition-all duration-300"
+              style={{ backgroundColor: primaryColorMap.free, opacity: 0.45 }}
+              title={`Available Space: ${formatStorageBytes(report.capacity.cloudFreeBytes)} (${report.capacity.cloudFreePercent.toFixed(2)}%)`}
             />
           )}
         </div>
@@ -580,9 +635,12 @@ export function StorageAnalyticsContent({
               <span>Junk ({report.junkPercent.toFixed(1)}%)</span>
             </span>
             <span className="inline-flex items-center gap-1.5">
-              <span className="w-2.5 h-2.5 rounded-sm shrink-0 bg-[#D4D8E0] dark:bg-[#3A3E48]" />
+              <span
+                className="w-2.5 h-2.5 rounded-sm shrink-0"
+                style={{ backgroundColor: primaryColorMap.free }}
+              />
               <span className="font-mono-num">
-                Free ({formatStorageBytes(report.capacity.cloudFreeBytes)})
+                Available Space ({formatStorageBytes(report.capacity.cloudFreeBytes)})
               </span>
             </span>
           </div>
@@ -609,12 +667,12 @@ export function StorageAnalyticsContent({
 
       {/* 2-Column Interactive Pie Chart & Category Breakdown Graphs */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 pt-5 border-t border-[#E9EBEF] dark:border-[#30333A]">
-        {/* Left: Primary Overall Storage Pie Chart (Image vs Text vs Junk) */}
+        {/* Left: Primary Overall Storage Pie Chart (Image, Text, Junk & Available Space) */}
         <div className="lg:col-span-5 flex flex-col justify-between space-y-4">
           <div>
             <h3 className="text-sm font-semibold">Overall Storage Distribution</h3>
             <p className="text-xs text-[#858B95] mt-0.5">
-              Share of Image, Text, and Junk storage within {formatStorageBytes(report.capacity.cloudCapacityBytes)} capacity
+              Image, Text, Junk, and Available Space within {formatStorageBytes(report.capacity.cloudCapacityBytes)} capacity
             </p>
           </div>
 
@@ -635,6 +693,7 @@ export function StorageAnalyticsContent({
                       cy="50%"
                       innerRadius={64}
                       outerRadius={98}
+                      minAngle={10}
                       paddingAngle={activePrimaryPie.length > 1 ? 3 : 0}
                       stroke="none"
                       animationDuration={420}
@@ -648,7 +707,7 @@ export function StorageAnalyticsContent({
                       ))}
                     </Pie>
                     <Tooltip
-                      content={<StorageTooltip totalBytes={report.totalBytes} />}
+                      content={<StorageTooltip totalBytes={capacityTotalBytes} />}
                     />
                   </PieChart>
                 </ResponsiveContainer>
@@ -675,32 +734,28 @@ export function StorageAnalyticsContent({
                     style={{ backgroundColor: primaryColorMap[slice.key] }}
                   />
                   <span className="font-medium truncate">{slice.name}</span>
-                  <span className="text-[#858B95] font-mono-num shrink-0">
-                    ({slice.count})
-                  </span>
+                  {slice.key !== 'free' && (
+                    <span className="text-[#858B95] font-mono-num shrink-0">
+                      ({slice.count})
+                    </span>
+                  )}
                 </div>
                 <div className="flex items-center gap-3 font-mono-num shrink-0">
-                  <span className="font-semibold">{formatStorageBytes(slice.bytes)}</span>
-                  <span className="w-11 text-right text-[#858B95]">
-                    {slice.percent.toFixed(1)}%
+                  <span
+                    className={`font-semibold ${
+                      slice.key === 'free'
+                        ? 'text-emerald-600 dark:text-emerald-400'
+                        : ''
+                    }`}
+                  >
+                    {formatStorageBytes(slice.bytes)}
+                  </span>
+                  <span className="w-14 text-right text-[#858B95]">
+                    {formatCompactPercent(slice.percent, slice.bytes)}
                   </span>
                 </div>
               </div>
             ))}
-            <div className="py-2 flex items-center justify-between gap-3">
-              <div className="flex items-center gap-2 min-w-0">
-                <span className="w-2.5 h-2.5 rounded-sm shrink-0 bg-[#D4D8E0] dark:bg-[#3A3E48]" />
-                <span className="font-medium truncate">Available Capacity</span>
-              </div>
-              <div className="flex items-center gap-3 font-mono-num shrink-0">
-                <span className="font-semibold text-emerald-600 dark:text-emerald-400">
-                  {formatStorageBytes(report.capacity.cloudFreeBytes)}
-                </span>
-                <span className="w-11 text-right text-[#858B95]">
-                  {report.capacity.cloudFreePercent.toFixed(1)}%
-                </span>
-              </div>
-            </div>
           </div>
         </div>
 
@@ -759,7 +814,7 @@ export function StorageAnalyticsContent({
               <ResponsiveContainer width="100%" height="100%">
                 <BarChart
                   key="storage-bar-graph"
-                  data={subPieMeta.items}
+                  data={graphBarData}
                   layout="vertical"
                   margin={{ top: 4, right: 16, left: 4, bottom: 4 }}
                 >
@@ -770,31 +825,41 @@ export function StorageAnalyticsContent({
                   />
                   <XAxis
                     type="number"
+                    domain={[0, maxLogTick]}
+                    ticks={logAxisTicks}
                     tick={{ fontSize: 11, fill: '#858B95' }}
-                    tickFormatter={(v) => formatStorageBytes(Number(v || 0))}
+                    tickFormatter={(v) => {
+                      const n = Number(v || 0);
+                      if (n <= 0) return '0 B';
+                      if (n === 1) return '1 KB';
+                      if (n === 2) return '1 MB';
+                      if (n === 3) return '1 GB';
+                      return formatStorageBytes(Math.pow(1024, n));
+                    }}
                   />
                   <YAxis
                     dataKey="label"
                     type="category"
-                    width={172}
+                    width={162}
                     interval={0}
                     tick={{ fontSize: 11, fill: '#858B95' }}
                     tickFormatter={(v: string) =>
-                      v.length > 24 ? `${v.slice(0, 23)}…` : v
+                      v.length > 21 ? `${v.slice(0, 20)}…` : v
                     }
                   />
                   <Tooltip
-                    content={<StorageTooltip totalBytes={report.totalBytes} />}
+                    content={<StorageTooltip totalBytes={capacityTotalBytes} />}
                   />
                   <Bar
-                    dataKey="bytes"
-                    name="Storage Used"
+                    dataKey="logBytes"
+                    name="Storage Footprint"
                     radius={[0, 6, 6, 0]}
                     maxBarSize={20}
+                    minPointSize={8}
                     animationDuration={420}
                     animationEasing="ease-out"
                   >
-                    {subPieMeta.items.map((item) => (
+                    {graphBarData.map((item) => (
                       <Cell
                         key={item.id}
                         fill={primaryColorMap[item.category]}
@@ -871,7 +936,9 @@ export function StorageAnalyticsContent({
 
           <div className="text-[11px] text-[#858B95] flex flex-wrap items-center justify-between gap-2 pt-1">
             <span>
-              Switch tabs to inspect dedicated Pie Charts for Image, Text, and Junk storage.
+              {viewMode === 'graph'
+                ? 'Log scale (0 B → 1 GB) compares Available Space alongside KB/MB storage buckets.'
+                : 'Switch tabs to inspect dedicated Pie Charts for Image, Text, and Junk storage.'}
             </span>
             <span className="font-mono-num">
               {subPieMeta.items.length} active bucket{subPieMeta.items.length === 1 ? '' : 's'}

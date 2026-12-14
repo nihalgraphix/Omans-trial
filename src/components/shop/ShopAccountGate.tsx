@@ -95,7 +95,7 @@ const GATE_COPY: Record<string, GateConfig> = {
     highlights: [
       'Instant dispatch and order status change alerts',
       'Cash receipt confirmation notifications',
-      'Direct announcements from OMANS administration',
+      "Direct announcements from Oman's administration",
     ],
   },
   messages: {

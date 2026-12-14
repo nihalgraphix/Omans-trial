@@ -275,7 +275,7 @@ export function buildBackupPayload(input: {
   };
   return {
     backupVersion: BACKUP_SCHEMA_VERSION,
-    appName: input.settings.brandName || 'OMANS',
+    appName: input.settings.brandName || "Oman's",
     exportedAt: input.exportedAt || new Date().toISOString(),
     storageArchitecture: 'per-user-subcollections',
     counts: computeBackupCounts(base),
@@ -292,7 +292,7 @@ export function parseAndValidateBackupJson(rawText: string): BackupParseResult {
   try {
     parsed = JSON.parse(rawText);
   } catch {
-    return { valid: false, error: 'Invalid JSON syntax. Please select a valid OMANS backup file.' };
+    return { valid: false, error: "Invalid JSON syntax. Please select a valid Oman's backup file." };
   }
 
   if (!isObjectRecord(parsed)) {
@@ -319,7 +319,7 @@ export function parseAndValidateBackupJson(rawText: string): BackupParseResult {
   if (!hasAnyRecognizedKey) {
     return {
       valid: false,
-      error: 'This JSON file does not match the OMANS platform backup schema.',
+      error: "This JSON file does not match the Oman's platform backup schema.",
     };
   }
 
@@ -406,7 +406,7 @@ export function parseAndValidateBackupJson(rawText: string): BackupParseResult {
 
   const backup: FullBackupPayload = {
     backupVersion: typeof parsed.backupVersion === 'number' ? parsed.backupVersion : 1,
-    appName: typeof parsed.appName === 'string' ? parsed.appName : settings?.brandName || 'OMANS',
+    appName: typeof parsed.appName === 'string' ? parsed.appName : settings?.brandName || "Oman's",
     exportedAt: typeof parsed.exportedAt === 'string' ? parsed.exportedAt : new Date().toISOString(),
     storageArchitecture:
       typeof parsed.storageArchitecture === 'string'

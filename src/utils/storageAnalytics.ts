@@ -72,7 +72,7 @@ export interface StorageCapacitySummary {
 export interface StorageBreakdownItem {
   id: string;
   label: string;
-  category: 'image' | 'text' | 'junk';
+  category: 'image' | 'text' | 'junk' | 'free';
   bytes: number;
   itemCount: number;
   detail: string;
@@ -89,7 +89,7 @@ export interface JunkBucketSummary {
 }
 
 export interface PrimaryStorageSlice {
-  key: 'image' | 'text' | 'junk';
+  key: 'image' | 'text' | 'junk' | 'free';
   name: string;
   bytes: number;
   percent: number;
@@ -589,46 +589,6 @@ export function computeStorageAnalytics(input: StorageSnapshotInput): StorageAna
   const textPercent = roundPercent(textBytes, totalBytes);
   const junkPercent = roundPercent(junkBytes, totalBytes);
 
-  const primaryPie: PrimaryStorageSlice[] = [
-    {
-      key: 'image',
-      name: 'Image Storage',
-      bytes: imageBytes,
-      percent: imagePercent,
-      count: imageAssetCount,
-    },
-    {
-      key: 'text',
-      name: 'Text Storage',
-      bytes: textBytes,
-      percent: textPercent,
-      count: textRecordCount,
-    },
-    {
-      key: 'junk',
-      name: 'Junk Files Storage',
-      bytes: junkBytes,
-      percent: junkPercent,
-      count: junkItemCount,
-    },
-  ];
-
-  const junkAsBreakdown: StorageBreakdownItem[] = junkBuckets
-    .filter((b) => b.bytes > 0 || b.itemCount > 0)
-    .map((b) => ({
-      id: `junk_${b.id}`,
-      label: b.label,
-      category: 'junk',
-      bytes: b.bytes,
-      itemCount: b.itemCount,
-      detail: `${b.itemCount} removable item${b.itemCount === 1 ? '' : 's'}`,
-    }));
-
-  const topConsumersBar = [...imageSubPie, ...textSubPie, ...junkAsBreakdown]
-    .filter((item) => item.bytes > 0)
-    .sort((a, b) => b.bytes - a.bytes)
-    .slice(0, 8);
-
   const cloudCapacityBytes =
     typeof input.cloudCapacityBytes === 'number' && input.cloudCapacityBytes > 0
       ? input.cloudCapacityBytes
@@ -644,6 +604,76 @@ export function computeStorageAnalytics(input: StorageSnapshotInput): StorageAna
     0,
     Math.round((100 - cloudUsedPercent) * 100) / 100
   );
+
+  const capacityDenominator = Math.max(cloudCapacityBytes, totalBytes + cloudFreeBytes);
+  const roundCapacityPercent = (part: number): number => {
+    if (capacityDenominator <= 0 || part <= 0) return 0;
+    const rawPct = (part / capacityDenominator) * 100;
+    return Math.min(100, Math.round(rawPct * 10000) / 10000);
+  };
+
+  const primaryPie: PrimaryStorageSlice[] = [
+    {
+      key: 'image',
+      name: 'Image Storage',
+      bytes: imageBytes,
+      percent: roundCapacityPercent(imageBytes),
+      count: imageAssetCount,
+    },
+    {
+      key: 'text',
+      name: 'Text Storage',
+      bytes: textBytes,
+      percent: roundCapacityPercent(textBytes),
+      count: textRecordCount,
+    },
+    {
+      key: 'junk',
+      name: 'Junk Files Storage',
+      bytes: junkBytes,
+      percent: roundCapacityPercent(junkBytes),
+      count: junkItemCount,
+    },
+    {
+      key: 'free',
+      name: 'Available Space',
+      bytes: cloudFreeBytes,
+      percent: cloudFreePercent,
+      count: 0,
+    },
+  ];
+
+  const junkAsBreakdown: StorageBreakdownItem[] = junkBuckets
+    .filter((b) => b.bytes > 0 || b.itemCount > 0)
+    .map((b) => ({
+      id: `junk_${b.id}`,
+      label: b.label,
+      category: 'junk',
+      bytes: b.bytes,
+      itemCount: b.itemCount,
+      detail: `${b.itemCount} removable item${b.itemCount === 1 ? '' : 's'}`,
+    }));
+
+  const usedConsumersBar = [...imageSubPie, ...textSubPie, ...junkAsBreakdown]
+    .filter((item) => item.bytes > 0)
+    .sort((a, b) => b.bytes - a.bytes)
+    .slice(0, 7);
+
+  const availableSpaceBarItem: StorageBreakdownItem | null =
+    cloudFreeBytes > 0
+      ? {
+          id: 'cap_available_space',
+          label: 'Available Space',
+          category: 'free',
+          bytes: cloudFreeBytes,
+          itemCount: 0,
+          detail: `${cloudFreePercent.toFixed(2)}% of ${formatStorageBytes(cloudCapacityBytes)} capacity free`,
+        }
+      : null;
+
+  const topConsumersBar = availableSpaceBarItem
+    ? [availableSpaceBarItem, ...usedConsumersBar]
+    : usedConsumersBar;
 
   const browserQuotaBytes =
     typeof browserJunk.browserQuotaBytes === 'number' && browserJunk.browserQuotaBytes > 0
