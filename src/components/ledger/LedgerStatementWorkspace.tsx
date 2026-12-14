@@ -23,6 +23,12 @@ import {
   type LedgerPeriodPreset,
 } from '../../utils/ledgerEngine';
 import { generateShopLedgerPdf } from '../../utils/pdf';
+import {
+  DEFAULT_FINANCE_CALENDAR,
+  toLedgerPeriodArgs,
+  type FinanceCalendarValue,
+} from '../../utils/financeCalendar';
+import { FinanceCalendarFilter } from '../admin/FinanceCalendarFilter';
 import { ConfirmDeleteModal } from '../ui/ConfirmDeleteModal';
 import { EmptyState, Modal, SectionHeader, StatCard, UserAvatar } from '../ui/Primitives';
 
@@ -77,9 +83,11 @@ export function AdminLedgerWorkspace({ initialShopId }: { initialShopId?: string
   const [shopBalanceFilter, setShopBalanceFilter] = useState<'all' | 'due' | 'settled'>('all');
 
   // Statement filters
-  const [periodPreset, setPeriodPreset] = useState<LedgerPeriodPreset>('all');
-  const [customStart, setCustomStart] = useState('');
-  const [customEnd, setCustomEnd] = useState('');
+  const [calendarFilter, setCalendarFilter] = useState<FinanceCalendarValue>(DEFAULT_FINANCE_CALENDAR);
+  const { periodPreset, customStart, customEnd } = useMemo(
+    () => toLedgerPeriodArgs(calendarFilter),
+    [calendarFilter]
+  );
   const [categoryFilter, setCategoryFilter] = useState<LedgerCategoryFilter>('all');
   const [entrySearch, setEntrySearch] = useState('');
 
@@ -133,6 +141,11 @@ export function AdminLedgerWorkspace({ initialShopId }: { initialShopId?: string
       return name.includes(q) || item.shop.email.toLowerCase().includes(q);
     });
   }, [directory.items, shopSearch, shopBalanceFilter]);
+
+  const activeShopEntryDates = useMemo(
+    () => shopLedgers.filter((e) => e.shopId === activeShopId).map((e) => e.createdAt),
+    [shopLedgers, activeShopId]
+  );
 
   const statement = useMemo(
     () =>
@@ -635,38 +648,15 @@ export function AdminLedgerWorkspace({ initialShopId }: { initialShopId?: string
               <div className="card-shell p-5 space-y-4">
                 <div className="flex flex-wrap items-center justify-between gap-2.5">
                   <div className="flex flex-wrap items-center gap-2">
-                    <select
-                      aria-label="Statement period"
-                      value={periodPreset}
-                      onChange={(e) => setPeriodPreset(e.target.value as LedgerPeriodPreset)}
-                      className="px-3 py-2 text-xs rounded-xl border border-[#E9EBEF] dark:border-[#30333A] bg-white dark:bg-[#191B20]"
-                    >
-                      {PERIOD_OPTIONS.map((opt) => (
-                        <option key={opt.value} value={opt.value}>
-                          {opt.label}
-                        </option>
-                      ))}
-                    </select>
-
-                    {periodPreset === 'custom' && (
-                      <div className="flex items-center gap-1.5">
-                        <input
-                          type="date"
-                          aria-label="Start date"
-                          value={customStart}
-                          onChange={(e) => setCustomStart(e.target.value)}
-                          className="px-2.5 py-1.5 text-xs rounded-xl border border-[#E9EBEF] dark:border-[#30333A] bg-white dark:bg-[#191B20]"
-                        />
-                        <span className="text-xs text-[#858B95]">to</span>
-                        <input
-                          type="date"
-                          aria-label="End date"
-                          value={customEnd}
-                          onChange={(e) => setCustomEnd(e.target.value)}
-                          className="px-2.5 py-1.5 text-xs rounded-xl border border-[#E9EBEF] dark:border-[#30333A] bg-white dark:bg-[#191B20]"
-                        />
-                      </div>
-                    )}
+                    <FinanceCalendarFilter
+                      value={calendarFilter}
+                      onChange={setCalendarFilter}
+                      activityDates={activeShopEntryDates}
+                      matchCount={statement.visibleRows.length}
+                      itemLabel="entries"
+                      compact
+                      ariaLabel="Shop ledger calendar filter"
+                    />
 
                     <select
                       aria-label="Filter transaction type"

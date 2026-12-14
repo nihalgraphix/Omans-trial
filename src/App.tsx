@@ -195,7 +195,15 @@ function AppShell() {
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
   const [accentMenuOpen, setAccentMenuOpen] = useState(false);
+  const [customAccentDraft, setCustomAccentDraft] = useState(() =>
+    normalizeHexColor(settings.accentColor)
+  );
+  const [applyingHeaderAccent, setApplyingHeaderAccent] = useState(false);
   const [sidebarFilter, setSidebarFilter] = useState('');
+
+  useEffect(() => {
+    setCustomAccentDraft(normalizeHexColor(settings.accentColor));
+  }, [settings.accentColor, accentMenuOpen]);
   const [searchOpen, setSearchOpen] = useState(false);
   const [globalQuery, setGlobalQuery] = useState('');
   const [ledgerShopFocus, setLedgerShopFocus] = useState<string | null>(null);
@@ -1069,27 +1077,56 @@ function AppShell() {
                             );
                           })}
                         </div>
-                        <div className="flex items-center justify-between gap-2 pt-2 border-t border-[#E9EBEF] dark:border-[#30333A]">
-                          <label className="inline-flex items-center gap-2 text-xs text-[#858B95] cursor-pointer">
-                            <span>Custom</span>
-                            <input
-                              type="color"
-                              value={normalizeHexColor(settings.accentColor)}
-                              onChange={(e) => void updateSiteSettings({ accentColor: e.target.value })}
-                              aria-label="Pick custom platform accent color"
-                              className="w-7 h-7 rounded-lg cursor-pointer bg-transparent border-0"
-                            />
-                          </label>
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setAccentMenuOpen(false);
-                              handleNavigate('customization');
-                            }}
-                            className="text-xs font-semibold text-[var(--accent)] hover:underline"
-                          >
-                            All Branding
-                          </button>
+                        <div className="pt-2.5 border-t border-[#E9EBEF] dark:border-[#30333A] space-y-2.5">
+                          <div className="flex items-center justify-between gap-2">
+                            <label className="inline-flex items-center gap-2 text-xs text-[#858B95] cursor-pointer">
+                              <span>Custom</span>
+                              <input
+                                type="color"
+                                value={normalizeHexColor(customAccentDraft)}
+                                onChange={(e) => setCustomAccentDraft(normalizeHexColor(e.target.value))}
+                                aria-label="Pick custom platform accent color"
+                                className="w-7 h-7 rounded-lg cursor-pointer bg-transparent border-0"
+                              />
+                              <span className="text-[11px] font-mono-num text-[#17191C] dark:text-[#F5F5F5]">
+                                {normalizeHexColor(customAccentDraft)}
+                              </span>
+                            </label>
+                            <button
+                              type="button"
+                              disabled={
+                                applyingHeaderAccent ||
+                                normalizeHexColor(customAccentDraft) ===
+                                  normalizeHexColor(settings.accentColor)
+                              }
+                              onClick={async () => {
+                                setApplyingHeaderAccent(true);
+                                try {
+                                  await updateSiteSettings({
+                                    accentColor: normalizeHexColor(customAccentDraft),
+                                  });
+                                  setAccentMenuOpen(false);
+                                } finally {
+                                  setApplyingHeaderAccent(false);
+                                }
+                              }}
+                              className="px-2.5 py-1 rounded-lg text-xs font-semibold bg-[var(--accent)] text-[var(--accent-foreground)] hover:opacity-95 disabled:opacity-45 transition-opacity"
+                            >
+                              {applyingHeaderAccent ? 'Applying...' : 'Apply'}
+                            </button>
+                          </div>
+                          <div className="flex items-center justify-end">
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setAccentMenuOpen(false);
+                                handleNavigate('customization');
+                              }}
+                              className="text-xs font-semibold text-[var(--accent)] hover:underline"
+                            >
+                              All Branding
+                            </button>
+                          </div>
                         </div>
                       </motion.div>
                     </>

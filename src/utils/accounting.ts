@@ -66,8 +66,17 @@ export function getDateRangeBounds(
         end: endOfDay(now),
       };
     case 'custom': {
-      const s = customStart ? startOfDay(new Date(customStart)) : null;
-      const e = customEnd ? endOfDay(new Date(customEnd)) : null;
+      const parseLocal = (raw?: string): Date | null => {
+        if (!raw) return null;
+        const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(raw.trim());
+        if (m) return new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]));
+        const fallback = new Date(raw);
+        return Number.isNaN(fallback.getTime()) ? null : fallback;
+      };
+      const sParsed = parseLocal(customStart);
+      const eParsed = parseLocal(customEnd);
+      const s = sParsed ? startOfDay(sParsed) : null;
+      const e = eParsed ? endOfDay(eParsed) : null;
       return {
         start: s && !Number.isNaN(s.getTime()) ? s : null,
         end: e && !Number.isNaN(e.getTime()) ? e : null,

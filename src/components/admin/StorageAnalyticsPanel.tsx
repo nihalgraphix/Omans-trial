@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import { AnimatePresence, motion } from 'motion/react';
 import {
   Bar,
   BarChart,
@@ -197,6 +198,10 @@ export function StorageAnalyticsContent({
   const [browserJunk, setBrowserJunk] = useState<BrowserJunkMetrics>(EMPTY_BROWSER_JUNK);
   const [scanning, setScanning] = useState(false);
   const [viewMode, setViewMode] = useState<BreakdownViewMode>('graph');
+  const [hoveredPrimaryKey, setHoveredPrimaryKey] = useState<
+    'image' | 'text' | 'junk' | 'free' | null
+  >(null);
+  const [hoveredSubId, setHoveredSubId] = useState<string | null>(null);
   const [selectedJunk, setSelectedJunk] = useState<Record<JunkCategoryId, boolean>>({
     browser_cache: true,
     stale_notifications: true,
@@ -262,8 +267,16 @@ export function StorageAnalyticsContent({
   );
 
   const activePrimaryPie = useMemo(
-    () => report.primaryPie.filter((s) => s.bytes > 0),
+    () => report.primaryPie.filter((s) => s.bytes > 0 && s.pieWeight > 0),
     [report.primaryPie]
+  );
+
+  const focusedPrimarySlice = useMemo(
+    () =>
+      hoveredPrimaryKey
+        ? report.primaryPie.find((s) => s.key === hoveredPrimaryKey) || null
+        : null,
+    [hoveredPrimaryKey, report.primaryPie]
   );
 
   const capacityTotalBytes = Math.max(
@@ -687,75 +700,131 @@ export function StorageAnalyticsContent({
                   <PieChart>
                     <Pie
                       data={activePrimaryPie}
-                      dataKey="bytes"
+                      dataKey="pieWeight"
                       nameKey="name"
                       cx="50%"
                       cy="50%"
+                      startAngle={90}
+                      endAngle={-270}
                       innerRadius={64}
                       outerRadius={98}
-                      minAngle={10}
-                      paddingAngle={activePrimaryPie.length > 1 ? 3 : 0}
+                      paddingAngle={activePrimaryPie.length > 1 ? 2.5 : 0}
+                      cornerRadius={4}
                       stroke="none"
-                      animationDuration={420}
+                      isAnimationActive={true}
+                      animationBegin={0}
+                      animationDuration={520}
                       animationEasing="ease-out"
+                      onMouseEnter={(_, idx) => {
+                        const target = activePrimaryPie[idx];
+                        if (target) setHoveredPrimaryKey(target.key);
+                      }}
+                      onMouseLeave={() => setHoveredPrimaryKey(null)}
                     >
-                      {activePrimaryPie.map((slice) => (
-                        <Cell
-                          key={slice.key}
-                          fill={primaryColorMap[slice.key]}
-                        />
-                      ))}
+                      {activePrimaryPie.map((slice) => {
+                        const isDimmed =
+                          hoveredPrimaryKey !== null && hoveredPrimaryKey !== slice.key;
+                        return (
+                          <Cell
+                            key={slice.key}
+                            fill={primaryColorMap[slice.key]}
+                            fillOpacity={isDimmed ? 0.34 : 1}
+                            style={{
+                              transition: 'fill-opacity 200ms ease, filter 200ms ease',
+                              cursor: 'pointer',
+                              filter:
+                                hoveredPrimaryKey === slice.key
+                                  ? 'drop-shadow(0 4px 10px rgba(15, 23, 42, 0.16))'
+                                  : 'none',
+                            }}
+                          />
+                        );
+                      })}
                     </Pie>
                     <Tooltip
                       content={<StorageTooltip totalBytes={capacityTotalBytes} />}
                     />
                   </PieChart>
                 </ResponsiveContainer>
-                <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center text-center">
-                  <span className="text-[10px] text-[#858B95]">Used</span>
-                  <span className="text-base font-semibold font-mono-num text-[#17191C] dark:text-[#F5F5F5]">
-                    {formatStorageBytes(report.totalBytes)}
-                  </span>
-                  <span className="text-[10px] text-[#858B95] font-mono-num">
-                    of {formatStorageBytes(report.capacity.cloudCapacityBytes)}
-                  </span>
+                <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center text-center px-4 transition-opacity duration-200">
+                  {focusedPrimarySlice ? (
+                    <>
+                      <span className="text-[10px] font-medium text-[#858B95] truncate max-w-[110px]">
+                        {focusedPrimarySlice.name}
+                      </span>
+                      <span className="text-base font-semibold font-mono-num text-[#17191C] dark:text-[#F5F5F5]">
+                        {formatStorageBytes(focusedPrimarySlice.bytes)}
+                      </span>
+                      <span className="text-[10px] text-[#858B95] font-mono-num">
+                        {formatCompactPercent(
+                          focusedPrimarySlice.percent,
+                          focusedPrimarySlice.bytes
+                        )}
+                      </span>
+                    </>
+                  ) : (
+                    <>
+                      <span className="text-[10px] text-[#858B95]">Used</span>
+                      <span className="text-base font-semibold font-mono-num text-[#17191C] dark:text-[#F5F5F5]">
+                        {formatStorageBytes(report.totalBytes)}
+                      </span>
+                      <span className="text-[10px] text-[#858B95] font-mono-num">
+                        of {formatStorageBytes(report.capacity.cloudCapacityBytes)}
+                      </span>
+                    </>
+                  )}
                 </div>
               </>
             )}
           </div>
 
-          {/* Structured Legend Rows */}
+          {/* Structured Legend Rows (hover-synced with Pie slices) */}
           <div className="divide-y divide-[#E9EBEF] dark:divide-[#2B2E36] text-xs">
-            {report.primaryPie.map((slice) => (
-              <div key={slice.key} className="py-2 flex items-center justify-between gap-3">
-                <div className="flex items-center gap-2 min-w-0">
-                  <span
-                    className="w-2.5 h-2.5 rounded-sm shrink-0"
-                    style={{ backgroundColor: primaryColorMap[slice.key] }}
-                  />
-                  <span className="font-medium truncate">{slice.name}</span>
-                  {slice.key !== 'free' && (
-                    <span className="text-[#858B95] font-mono-num shrink-0">
-                      ({slice.count})
+            {report.primaryPie.map((slice) => {
+              const isHighlighted = hoveredPrimaryKey === slice.key;
+              return (
+                <div
+                  key={slice.key}
+                  onMouseEnter={() => slice.bytes > 0 && setHoveredPrimaryKey(slice.key)}
+                  onMouseLeave={() => setHoveredPrimaryKey(null)}
+                  className={`py-2 px-2 -mx-2 rounded-lg flex items-center justify-between gap-3 transition-colors duration-150 cursor-pointer ${
+                    isHighlighted
+                      ? 'bg-[#F4F6FA] dark:bg-[#1E2128]'
+                      : 'hover:bg-[#FAFBFD] dark:hover:bg-[#16181E]'
+                  }`}
+                >
+                  <div className="flex items-center gap-2 min-w-0">
+                    <span
+                      className="w-2.5 h-2.5 rounded-sm shrink-0 transition-transform duration-150"
+                      style={{
+                        backgroundColor: primaryColorMap[slice.key],
+                        transform: isHighlighted ? 'scale(1.25)' : 'scale(1)',
+                      }}
+                    />
+                    <span className="font-medium truncate">{slice.name}</span>
+                    {slice.key !== 'free' && (
+                      <span className="text-[#858B95] font-mono-num shrink-0">
+                        ({slice.count})
+                      </span>
+                    )}
+                  </div>
+                  <div className="flex items-center gap-3 font-mono-num shrink-0">
+                    <span
+                      className={`font-semibold ${
+                        slice.key === 'free'
+                          ? 'text-emerald-600 dark:text-emerald-400'
+                          : ''
+                      }`}
+                    >
+                      {formatStorageBytes(slice.bytes)}
                     </span>
-                  )}
+                    <span className="w-14 text-right text-[#858B95]">
+                      {formatCompactPercent(slice.percent, slice.bytes)}
+                    </span>
+                  </div>
                 </div>
-                <div className="flex items-center gap-3 font-mono-num shrink-0">
-                  <span
-                    className={`font-semibold ${
-                      slice.key === 'free'
-                        ? 'text-emerald-600 dark:text-emerald-400'
-                        : ''
-                    }`}
-                  >
-                    {formatStorageBytes(slice.bytes)}
-                  </span>
-                  <span className="w-14 text-right text-[#858B95]">
-                    {formatCompactPercent(slice.percent, slice.bytes)}
-                  </span>
-                </div>
-              </div>
-            ))}
+              );
+            })}
           </div>
         </div>
 
@@ -802,136 +871,176 @@ export function StorageAnalyticsContent({
             </div>
           </div>
 
-          <div className="h-[260px] w-full">
-            {subPieMeta.items.length === 0 ? (
-              <div className="h-full flex flex-col items-center justify-center text-center gap-2 text-xs text-[#858B95] rounded-xl border border-dashed border-[#E9EBEF] dark:border-[#30333A] px-4">
-                <ShieldCheck className="w-6 h-6 text-emerald-500" />
-                <span className="font-medium text-[#17191C] dark:text-[#F5F5F5]">
-                  {subPieMeta.emptyText}
-                </span>
-              </div>
-            ) : viewMode === 'graph' ? (
-              <ResponsiveContainer width="100%" height="100%">
-                <BarChart
-                  key="storage-bar-graph"
-                  data={graphBarData}
-                  layout="vertical"
-                  margin={{ top: 4, right: 16, left: 4, bottom: 4 }}
-                >
-                  <CartesianGrid
-                    strokeDasharray="3 3"
-                    horizontal={false}
-                    stroke="rgba(133,139,149,0.16)"
-                  />
-                  <XAxis
-                    type="number"
-                    domain={[0, maxLogTick]}
-                    ticks={logAxisTicks}
-                    tick={{ fontSize: 11, fill: '#858B95' }}
-                    tickFormatter={(v) => {
-                      const n = Number(v || 0);
-                      if (n <= 0) return '0 B';
-                      if (n === 1) return '1 KB';
-                      if (n === 2) return '1 MB';
-                      if (n === 3) return '1 GB';
-                      return formatStorageBytes(Math.pow(1024, n));
-                    }}
-                  />
-                  <YAxis
-                    dataKey="label"
-                    type="category"
-                    width={162}
-                    interval={0}
-                    tick={{ fontSize: 11, fill: '#858B95' }}
-                    tickFormatter={(v: string) =>
-                      v.length > 21 ? `${v.slice(0, 20)}…` : v
-                    }
-                  />
-                  <Tooltip
-                    content={<StorageTooltip totalBytes={capacityTotalBytes} />}
-                  />
-                  <Bar
-                    dataKey="logBytes"
-                    name="Storage Footprint"
-                    radius={[0, 6, 6, 0]}
-                    maxBarSize={20}
-                    minPointSize={8}
-                    animationDuration={420}
-                    animationEasing="ease-out"
-                  >
-                    {graphBarData.map((item) => (
-                      <Cell
-                        key={item.id}
-                        fill={primaryColorMap[item.category]}
-                      />
-                    ))}
-                  </Bar>
-                </BarChart>
-              </ResponsiveContainer>
-            ) : (
-              <div className="grid grid-cols-1 sm:grid-cols-12 items-center h-full gap-4">
-                <div className="sm:col-span-5 h-[230px] relative">
-                  <ResponsiveContainer width="100%" height="100%">
-                    <PieChart key={`sub-pie-${viewMode}`}>
-                      <Pie
-                        data={subPieMeta.items}
-                        dataKey="bytes"
-                        nameKey="label"
-                        cx="50%"
-                        cy="50%"
-                        innerRadius={50}
-                        outerRadius={84}
-                        paddingAngle={subPieMeta.items.length > 1 ? 3 : 0}
-                        stroke="none"
-                        animationDuration={380}
-                        animationEasing="ease-out"
-                      >
-                        {subPieMeta.items.map((item, idx) => (
-                          <Cell
-                            key={item.id}
-                            fill={subPieMeta.colors[idx % subPieMeta.colors.length]}
-                          />
-                        ))}
-                      </Pie>
-                      <Tooltip
-                        content={<StorageTooltip totalBytes={subPieMeta.totalBytes} />}
-                      />
-                    </PieChart>
-                  </ResponsiveContainer>
-                  <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center text-center">
-                    <span className="text-[10px] text-[#858B95]">Subtotal</span>
-                    <span className="text-sm font-semibold font-mono-num">
-                      {formatStorageBytes(subPieMeta.totalBytes)}
+          <div className="h-[260px] w-full overflow-hidden">
+            <AnimatePresence mode="wait">
+              <motion.div
+                key={viewMode}
+                initial={{ opacity: 0, y: 6 }}
+                animate={{ opacity: 1, y: 0 }}
+                exit={{ opacity: 0, y: -6 }}
+                transition={{ duration: 0.2, ease: 'easeOut' }}
+                className="h-full w-full"
+              >
+                {subPieMeta.items.length === 0 ? (
+                  <div className="h-full flex flex-col items-center justify-center text-center gap-2 text-xs text-[#858B95] rounded-xl border border-dashed border-[#E9EBEF] dark:border-[#30333A] px-4">
+                    <ShieldCheck className="w-6 h-6 text-emerald-500" />
+                    <span className="font-medium text-[#17191C] dark:text-[#F5F5F5]">
+                      {subPieMeta.emptyText}
                     </span>
                   </div>
-                </div>
-                <div className="sm:col-span-7 divide-y divide-[#E9EBEF] dark:divide-[#2B2E36] text-xs">
-                  {subPieMeta.items.map((item, idx) => {
-                    const pct =
-                      subPieMeta.totalBytes > 0
-                        ? (item.bytes / subPieMeta.totalBytes) * 100
-                        : 0;
-                    return (
-                      <div key={item.id} className="py-2.5 flex items-center justify-between gap-3">
-                        <div className="flex items-center gap-2 min-w-0">
-                          <span
-                            className="w-2.5 h-2.5 rounded-sm shrink-0"
-                            style={{
-                              backgroundColor:
-                                subPieMeta.colors[idx % subPieMeta.colors.length],
-                            }}
+                ) : viewMode === 'graph' ? (
+                  <ResponsiveContainer width="100%" height="100%">
+                    <BarChart
+                      key="storage-bar-graph"
+                      data={graphBarData}
+                      layout="vertical"
+                      margin={{ top: 4, right: 16, left: 4, bottom: 4 }}
+                    >
+                      <CartesianGrid
+                        strokeDasharray="3 3"
+                        horizontal={false}
+                        stroke="rgba(133,139,149,0.16)"
+                      />
+                      <XAxis
+                        type="number"
+                        domain={[0, maxLogTick]}
+                        ticks={logAxisTicks}
+                        tick={{ fontSize: 11, fill: '#858B95' }}
+                        tickFormatter={(v) => {
+                          const n = Number(v || 0);
+                          if (n <= 0) return '0 B';
+                          if (n === 1) return '1 KB';
+                          if (n === 2) return '1 MB';
+                          if (n === 3) return '1 GB';
+                          return formatStorageBytes(Math.pow(1024, n));
+                        }}
+                      />
+                      <YAxis
+                        dataKey="label"
+                        type="category"
+                        width={162}
+                        interval={0}
+                        tick={{ fontSize: 11, fill: '#858B95' }}
+                        tickFormatter={(v: string) =>
+                          v.length > 21 ? `${v.slice(0, 20)}…` : v
+                        }
+                      />
+                      <Tooltip
+                        content={<StorageTooltip totalBytes={capacityTotalBytes} />}
+                      />
+                      <Bar
+                        dataKey="logBytes"
+                        name="Storage Footprint"
+                        radius={[0, 6, 6, 0]}
+                        maxBarSize={20}
+                        minPointSize={8}
+                        animationDuration={460}
+                        animationEasing="ease-out"
+                      >
+                        {graphBarData.map((item) => (
+                          <Cell
+                            key={item.id}
+                            fill={primaryColorMap[item.category]}
+                            fillOpacity={
+                              hoveredPrimaryKey && hoveredPrimaryKey !== item.category
+                                ? 0.35
+                                : 1
+                            }
+                            style={{ transition: 'fill-opacity 200ms ease', cursor: 'pointer' }}
+                            onMouseEnter={() => setHoveredPrimaryKey(item.category)}
+                            onMouseLeave={() => setHoveredPrimaryKey(null)}
                           />
-                          <span className="truncate font-medium">{item.label}</span>
-                        </div>
-                        <span className="font-mono-num text-[#525866] dark:text-[#A1A5AE] shrink-0">
-                          {formatStorageBytes(item.bytes)} · {pct.toFixed(0)}%
+                        ))}
+                      </Bar>
+                    </BarChart>
+                  </ResponsiveContainer>
+                ) : (
+                  <div className="grid grid-cols-1 sm:grid-cols-12 items-center h-full gap-4">
+                    <div className="sm:col-span-5 h-[230px] relative">
+                      <ResponsiveContainer width="100%" height="100%">
+                        <PieChart key={`sub-pie-${viewMode}`}>
+                          <Pie
+                            data={subPieMeta.items}
+                            dataKey="bytes"
+                            nameKey="label"
+                            cx="50%"
+                            cy="50%"
+                            startAngle={90}
+                            endAngle={-270}
+                            innerRadius={50}
+                            outerRadius={84}
+                            paddingAngle={subPieMeta.items.length > 1 ? 2.5 : 0}
+                            cornerRadius={3}
+                            stroke="none"
+                            isAnimationActive={true}
+                            animationDuration={460}
+                            animationEasing="ease-out"
+                            onMouseEnter={(_, idx) => {
+                              const item = subPieMeta.items[idx];
+                              if (item) setHoveredSubId(item.id);
+                            }}
+                            onMouseLeave={() => setHoveredSubId(null)}
+                          >
+                            {subPieMeta.items.map((item, idx) => (
+                              <Cell
+                                key={item.id}
+                                fill={subPieMeta.colors[idx % subPieMeta.colors.length]}
+                                fillOpacity={
+                                  hoveredSubId && hoveredSubId !== item.id ? 0.35 : 1
+                                }
+                                style={{ transition: 'fill-opacity 200ms ease', cursor: 'pointer' }}
+                              />
+                            ))}
+                          </Pie>
+                          <Tooltip
+                            content={<StorageTooltip totalBytes={subPieMeta.totalBytes} />}
+                          />
+                        </PieChart>
+                      </ResponsiveContainer>
+                      <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center text-center px-2">
+                        <span className="text-[10px] text-[#858B95]">Subtotal</span>
+                        <span className="text-sm font-semibold font-mono-num">
+                          {formatStorageBytes(subPieMeta.totalBytes)}
                         </span>
                       </div>
-                    );
-                  })}
-                </div>
-              </div>
-            )}
+                    </div>
+                    <div className="sm:col-span-7 divide-y divide-[#E9EBEF] dark:divide-[#2B2E36] text-xs">
+                      {subPieMeta.items.map((item, idx) => {
+                        const pct =
+                          subPieMeta.totalBytes > 0
+                            ? (item.bytes / subPieMeta.totalBytes) * 100
+                            : 0;
+                        const active = hoveredSubId === item.id;
+                        return (
+                          <div
+                            key={item.id}
+                            onMouseEnter={() => setHoveredSubId(item.id)}
+                            onMouseLeave={() => setHoveredSubId(null)}
+                            className={`py-2.5 px-2 -mx-2 rounded-lg flex items-center justify-between gap-3 transition-colors duration-150 cursor-pointer ${
+                              active ? 'bg-[#F4F6FA] dark:bg-[#1E2128]' : ''
+                            }`}
+                          >
+                            <div className="flex items-center gap-2 min-w-0">
+                              <span
+                                className="w-2.5 h-2.5 rounded-sm shrink-0"
+                                style={{
+                                  backgroundColor:
+                                    subPieMeta.colors[idx % subPieMeta.colors.length],
+                                }}
+                              />
+                              <span className="truncate font-medium">{item.label}</span>
+                            </div>
+                            <span className="font-mono-num text-[#525866] dark:text-[#A1A5AE] shrink-0">
+                              {formatStorageBytes(item.bytes)} · {pct.toFixed(0)}%
+                            </span>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </div>
+                )}
+              </motion.div>
+            </AnimatePresence>
           </div>
 
           <div className="text-[11px] text-[#858B95] flex flex-wrap items-center justify-between gap-2 pt-1">

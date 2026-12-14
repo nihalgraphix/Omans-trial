@@ -93,6 +93,8 @@ export interface PrimaryStorageSlice {
   name: string;
   bytes: number;
   percent: number;
+  /** Visual arc weight so Image, Text, and Junk slices match relative bar proportions while Available Space stays dominant */
+  pieWeight: number;
   count: number;
 }
 
@@ -195,6 +197,67 @@ function isNonEmptyImagePayload(url: string | undefined | null): url is string {
 function roundPercent(part: number, total: number): number {
   if (total <= 0 || part <= 0) return 0;
   return Math.round((part / total) * 1000) / 10;
+}
+
+/**
+ * Computes balanced pie-chart visual weights (summing to 100) so:
+ * - Available Space remains visually dominant when capacity is mostly free,
+ * - Image, Text, and Junk slices are strictly ordered and scaled to match their relative bar sizes
+ *   (larger buckets get noticeably wider slices than smaller buckets instead of identical minimum slivers),
+ * - Once real usage exceeds 30% of capacity, the used arc expands smoothly to match real capacity share.
+ */
+export function computeStoragePieWeights(input: {
+  imageBytes: number;
+  textBytes: number;
+  junkBytes: number;
+  freeBytes: number;
+}): Record<'image' | 'text' | 'junk' | 'free', number> {
+  const image = Math.max(0, input.imageBytes);
+  const text = Math.max(0, input.textBytes);
+  const junk = Math.max(0, input.junkBytes);
+  const free = Math.max(0, input.freeBytes);
+  const used = image + text + junk;
+
+  if (used <= 0 && free <= 0) {
+    return { image: 0, text: 0, junk: 0, free: 0 };
+  }
+  if (used <= 0) {
+    return { image: 0, text: 0, junk: 0, free: 100 };
+  }
+  if (free <= 0) {
+    const imgW = (image / used) * 100;
+    const txtW = (text / used) * 100;
+    const jnkW = (junk / used) * 100;
+    return {
+      image: Math.round(imgW * 100) / 100,
+      text: Math.round(txtW * 100) / 100,
+      junk: Math.round(jnkW * 100) / 100,
+      free: 0,
+    };
+  }
+
+  const realUsedPct = (used / (used + free)) * 100;
+  // Smooth hybrid arc: at low usage (~0.02%–30%), allocate ~30% arc to used buckets so
+  // Image, Junk, and Text show true size hierarchy next to a dominant ~70% Available Space arc.
+  const usedArc = Math.min(95, Math.max(30, realUsedPct));
+  const freeArc = 100 - usedArc;
+
+  // Power curve (bytes^0.45) mirrors the bar graph's monotonic ordering while preventing tiny KB
+  // buckets from disappearing when another bucket is 100x larger.
+  const power = (b: number) => (b > 0 ? Math.pow(b, 0.45) : 0);
+  const pImage = power(image);
+  const pText = power(text);
+  const pJunk = power(junk);
+  const pSum = pImage + pText + pJunk;
+
+  const alloc = (p: number) => (pSum > 0 && p > 0 ? (p / pSum) * usedArc : 0);
+
+  return {
+    image: Math.round(alloc(pImage) * 100) / 100,
+    text: Math.round(alloc(pText) * 100) / 100,
+    junk: Math.round(alloc(pJunk) * 100) / 100,
+    free: Math.round(freeArc * 100) / 100,
+  };
 }
 
 /**
@@ -612,12 +675,20 @@ export function computeStorageAnalytics(input: StorageSnapshotInput): StorageAna
     return Math.min(100, Math.round(rawPct * 10000) / 10000);
   };
 
+  const pieWeights = computeStoragePieWeights({
+    imageBytes,
+    textBytes,
+    junkBytes,
+    freeBytes: cloudFreeBytes,
+  });
+
   const primaryPie: PrimaryStorageSlice[] = [
     {
       key: 'image',
       name: 'Image Storage',
       bytes: imageBytes,
       percent: roundCapacityPercent(imageBytes),
+      pieWeight: pieWeights.image,
       count: imageAssetCount,
     },
     {
@@ -625,6 +696,7 @@ export function computeStorageAnalytics(input: StorageSnapshotInput): StorageAna
       name: 'Text Storage',
       bytes: textBytes,
       percent: roundCapacityPercent(textBytes),
+      pieWeight: pieWeights.text,
       count: textRecordCount,
     },
     {
@@ -632,6 +704,7 @@ export function computeStorageAnalytics(input: StorageSnapshotInput): StorageAna
       name: 'Junk Files Storage',
       bytes: junkBytes,
       percent: roundCapacityPercent(junkBytes),
+      pieWeight: pieWeights.junk,
       count: junkItemCount,
     },
     {
@@ -639,6 +712,7 @@ export function computeStorageAnalytics(input: StorageSnapshotInput): StorageAna
       name: 'Available Space',
       bytes: cloudFreeBytes,
       percent: cloudFreePercent,
+      pieWeight: pieWeights.free,
       count: 0,
     },
   ];

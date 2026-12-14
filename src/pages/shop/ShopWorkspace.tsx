@@ -423,6 +423,11 @@ export function ShopCatalogView({
   }, [products]);
 
   const enforceStock = isStorefrontStockEnforced(settings);
+  const [outOfStockAlertProduct, setOutOfStockAlertProduct] = useState<{
+    name: string;
+    sku: string;
+    availableStock: number;
+  } | null>(null);
 
   const parsedQuickOrder = useMemo(
     () =>
@@ -672,12 +677,25 @@ export function ShopCatalogView({
                   <div className="sm:hidden">
                     <button
                       type="button"
-                      disabled={isOrderBlocked}
-                      onClick={() => addToCart(prod.id, 1)}
-                      aria-label={`Add ${prod.name} to cart`}
-                      className="w-full py-1.5 px-1.5 text-[10px] font-semibold rounded-lg bg-[var(--accent)] text-[var(--accent-foreground)] hover:opacity-95 disabled:opacity-40 whitespace-nowrap truncate"
+                      onClick={() => {
+                        if (isOrderBlocked) {
+                          setOutOfStockAlertProduct({
+                            name: prod.name,
+                            sku: prod.sku,
+                            availableStock: prod.availableStock,
+                          });
+                          return;
+                        }
+                        addToCart(prod.id, 1);
+                      }}
+                      aria-label={isOrderBlocked ? `${prod.name} is out of stock` : `Add ${prod.name} to cart`}
+                      className={`w-full py-1.5 px-1.5 text-[10px] font-semibold rounded-lg whitespace-nowrap truncate transition-opacity ${
+                        isOrderBlocked
+                          ? 'bg-red-50 dark:bg-red-950/40 text-red-600 dark:text-red-400 border border-red-200 dark:border-red-900/50'
+                          : 'bg-[var(--accent)] text-[var(--accent-foreground)] hover:opacity-95'
+                      }`}
                     >
-                      {isOrderBlocked ? 'Out' : inCartQty > 0 ? `+ Add (${inCartQty})` : 'Add'}
+                      {isOrderBlocked ? 'Out of Stock' : inCartQty > 0 ? `+ Add (${inCartQty})` : 'Add'}
                     </button>
                   </div>
 
@@ -708,11 +726,24 @@ export function ShopCatalogView({
                     </div>
                     <button
                       type="button"
-                      disabled={isOrderBlocked}
-                      onClick={() => addToCart(prod.id, qty)}
-                      className="flex-1 py-2 text-xs font-medium rounded-xl bg-[var(--accent)] text-[var(--accent-foreground)] hover:opacity-95 active:scale-[0.97] transition-all disabled:opacity-40 whitespace-nowrap"
+                      onClick={() => {
+                        if (isOrderBlocked) {
+                          setOutOfStockAlertProduct({
+                            name: prod.name,
+                            sku: prod.sku,
+                            availableStock: prod.availableStock,
+                          });
+                          return;
+                        }
+                        addToCart(prod.id, qty);
+                      }}
+                      className={`flex-1 py-2 text-xs font-medium rounded-xl active:scale-[0.97] transition-all whitespace-nowrap ${
+                        isOrderBlocked
+                          ? 'bg-red-50 dark:bg-red-950/40 text-red-600 dark:text-red-400 border border-red-200 dark:border-red-900/50 hover:bg-red-100/70'
+                          : 'bg-[var(--accent)] text-[var(--accent-foreground)] hover:opacity-95'
+                      }`}
                     >
-                      Add to Cart
+                      {isOrderBlocked ? 'Out of Stock' : 'Add to Cart'}
                     </button>
                   </div>
                 </div>
@@ -721,6 +752,37 @@ export function ShopCatalogView({
           })}
         </div>
       )}
+
+      {/* Out-of-Stock Order Alert Popup */}
+      <Modal
+        open={Boolean(outOfStockAlertProduct)}
+        onClose={() => setOutOfStockAlertProduct(null)}
+        title="Product Out of Stock"
+        subtitle="Ordering is currently blocked while stock protection is active."
+        maxWidth="max-w-md"
+      >
+        {outOfStockAlertProduct && (
+          <div className="space-y-4">
+            <div className="rounded-xl border border-red-200 dark:border-red-900/60 bg-red-50/80 dark:bg-red-950/30 p-3.5 text-xs text-red-800 dark:text-red-200 space-y-1">
+              <div className="font-semibold">
+                {outOfStockAlertProduct.name} ({outOfStockAlertProduct.sku})
+              </div>
+              <p>
+                Available stock is currently <strong className="font-mono-num">0</strong>. Please check back once stock is replenished or contact dispatch for restock timing.
+              </p>
+            </div>
+            <div className="flex justify-end">
+              <button
+                type="button"
+                onClick={() => setOutOfStockAlertProduct(null)}
+                className="px-4 py-2 text-xs font-semibold rounded-xl bg-[var(--accent)] text-[var(--accent-foreground)]"
+              >
+                OK, Understood
+              </button>
+            </div>
+          </div>
+        )}
+      </Modal>
 
       {/* Quick Order Pad Modal */}
       <Modal

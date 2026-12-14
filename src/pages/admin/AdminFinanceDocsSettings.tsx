@@ -39,7 +39,6 @@ import {
 } from 'lucide-react';
 import { useApp } from '../../contexts/AppContext';
 import type {
-  DateRangePreset,
   Expense,
   ExpenseCategory,
   PaymentCollectionStatus,
@@ -73,13 +72,21 @@ import {
   generateOrderInvoicePdf,
   generateShopLedgerPdf,
 } from '../../utils/pdf';
-import { BrandLogo, DateFilterBar, EmptyState, Modal, SectionHeader, StatCard, StatusText, UserAvatar } from '../../components/ui/Primitives';
+import { BrandLogo, EmptyState, Modal, SectionHeader, StatCard, StatusText, UserAvatar } from '../../components/ui/Primitives';
 import { ConfirmDeleteModal } from '../../components/ui/ConfirmDeleteModal';
 import { DeliveryLocationPicker } from '../../components/maps/GoogleMapsWidgets';
 import { DangerZoneResetPanel } from '../../components/admin/DangerZoneResetPanel';
 import { ClearCacheControl } from '../../components/ui/ClearCacheControl';
 import { HeroSlideManager } from '../../components/admin/HeroSlideManager';
 import { StorageAnalyticsPanel } from '../../components/admin/StorageAnalyticsPanel';
+import { FinanceCalendarFilter } from '../../components/admin/FinanceCalendarFilter';
+import {
+  DEFAULT_FINANCE_CALENDAR,
+  formatCalendarFilterLabel,
+  isIsoInCalendarFilter,
+  resolveCalendarFilterBounds,
+  type FinanceCalendarValue,
+} from '../../utils/financeCalendar';
 import { UserProfileHub } from '../../components/profile/UserProfileHub';
 import { filterCustomHeroSlides, sanitizeHeroSlides } from '../../utils/heroSlides';
 import { compressLogoFile, validateBrandLogoUrl } from '../../utils/brandLogo';
@@ -145,6 +152,7 @@ export function AdminPaymentsView() {
   const [confirmingOrder, setConfirmingOrder] = useState(false);
 
   // Saved Payment Records & All Orders Ledger Tabs
+  const [calendarFilter, setCalendarFilter] = useState<FinanceCalendarValue>(DEFAULT_FINANCE_CALENDAR);
   const [historyTab, setHistoryTab] = useState<'records' | 'orders'>('records');
   const [recordStatusFilter, setRecordStatusFilter] = useState<'All' | PaymentCollectionStatus>('All');
   const [recordSearch, setRecordSearch] = useState('');
@@ -187,6 +195,21 @@ export function AdminPaymentsView() {
     [orders]
   );
 
+  const paymentActivityDates = useMemo(
+    () => [...payments.map((p) => p.createdAt), ...activeOrders.map((o) => o.createdAt)],
+    [payments, activeOrders]
+  );
+
+  const dateFilteredPayments = useMemo(
+    () => payments.filter((p) => isIsoInCalendarFilter(p.createdAt, calendarFilter)),
+    [payments, calendarFilter]
+  );
+
+  const dateFilteredActiveOrders = useMemo(
+    () => activeOrders.filter((o) => isIsoInCalendarFilter(o.createdAt, calendarFilter)),
+    [activeOrders, calendarFilter]
+  );
+
   // Unconfirmed orders shown in the Executive Admin dropdown list until payment === order total
   const unconfirmedOrders = useMemo(() => getUnconfirmedCollectionOrders(orders), [orders]);
 
@@ -195,17 +218,26 @@ export function AdminPaymentsView() {
     return unconfirmedOrders.filter((o) => getOrderPaymentCollectionState(o).status === queueFilter);
   }, [unconfirmedOrders, queueFilter]);
 
+  const queueNotCompletedCount = useMemo(
+    () => unconfirmedOrders.filter((o) => getOrderPaymentCollectionState(o).status === 'Not Completed').length,
+    [unconfirmedOrders]
+  );
+  const queuePendingPaymentCount = useMemo(
+    () => unconfirmedOrders.filter((o) => getOrderPaymentCollectionState(o).status === 'Pending Payment').length,
+    [unconfirmedOrders]
+  );
+
   const notCompletedCount = useMemo(
-    () => activeOrders.filter((o) => getOrderPaymentCollectionState(o).status === 'Not Completed').length,
-    [activeOrders]
+    () => dateFilteredActiveOrders.filter((o) => getOrderPaymentCollectionState(o).status === 'Not Completed').length,
+    [dateFilteredActiveOrders]
   );
   const pendingPaymentCount = useMemo(
-    () => activeOrders.filter((o) => getOrderPaymentCollectionState(o).status === 'Pending Payment').length,
-    [activeOrders]
+    () => dateFilteredActiveOrders.filter((o) => getOrderPaymentCollectionState(o).status === 'Pending Payment').length,
+    [dateFilteredActiveOrders]
   );
   const completedOrdersCount = useMemo(
-    () => activeOrders.filter((o) => getOrderPaymentCollectionState(o).status === 'Completed').length,
-    [activeOrders]
+    () => dateFilteredActiveOrders.filter((o) => getOrderPaymentCollectionState(o).status === 'Completed').length,
+    [dateFilteredActiveOrders]
   );
 
   // Keep selected dropdown order valid whenever orders change (e.g. once an order becomes Completed and leaves the dropdown!)
@@ -267,11 +299,11 @@ export function AdminPaymentsView() {
     [unpaidOrdersForModalShop, orderId]
   );
 
-  const totalCollected = payments.reduce((sum, p) => sum + p.amount, 0);
+  const totalCollected = dateFilteredPayments.reduce((sum, p) => sum + p.amount, 0);
 
   // Resolve items & live/saved status for every payment record (including legacy records via ordersById fallback)
   const enrichedPayments = useMemo(() => {
-    return payments.map((p) => {
+    return dateFilteredPayments.map((p) => {
       const linkedOrder = p.orderId ? ordersById[p.orderId] : undefined;
       const items: PaymentRecordItem[] =
         p.items && p.items.length > 0
@@ -309,7 +341,7 @@ export function AdminPaymentsView() {
         cumulativeReceived,
       };
     });
-  }, [payments, ordersById]);
+  }, [dateFilteredPayments, ordersById]);
 
   const filteredPayments = useMemo(() => {
     const q = recordSearch.trim().toLowerCase();
@@ -330,7 +362,7 @@ export function AdminPaymentsView() {
 
   const filteredAllOrders = useMemo(() => {
     const q = recordSearch.trim().toLowerCase();
-    return activeOrders.filter((ord) => {
+    return dateFilteredActiveOrders.filter((ord) => {
       const st = getOrderPaymentCollectionState(ord).status;
       if (recordStatusFilter !== 'All' && st !== recordStatusFilter) return false;
       if (!q) return true;
@@ -343,7 +375,7 @@ export function AdminPaymentsView() {
         itemMatch
       );
     });
-  }, [activeOrders, recordStatusFilter, recordSearch]);
+  }, [dateFilteredActiveOrders, recordStatusFilter, recordSearch]);
 
   const handleConfirmSelectedOrderPayment = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -464,11 +496,20 @@ export function AdminPaymentsView() {
         }
       />
 
+      <FinanceCalendarFilter
+        value={calendarFilter}
+        onChange={setCalendarFilter}
+        activityDates={paymentActivityDates}
+        matchCount={historyTab === 'records' ? filteredPayments.length : filteredAllOrders.length}
+        itemLabel={historyTab === 'records' ? 'receipts' : 'orders'}
+        ariaLabel="Payments and collections calendar filter"
+      />
+
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
         <StatCard
           label="Total Cash Confirmed"
           value={formatCurrency(totalCollected, sym)}
-          subtext={`${payments.length} saved payment receipt${payments.length === 1 ? '' : 's'}`}
+          subtext={`${dateFilteredPayments.length} saved payment receipt${dateFilteredPayments.length === 1 ? '' : 's'}`}
           tone="positive"
           icon={<Banknote className="w-4 h-4" />}
         />
@@ -510,8 +551,8 @@ export function AdminPaymentsView() {
             {(
               [
                 { id: 'all', label: `All Open (${unconfirmedOrders.length})` },
-                { id: 'Not Completed', label: `Not Completed (${notCompletedCount})` },
-                { id: 'Pending Payment', label: `Pending Payment (${pendingPaymentCount})` },
+                { id: 'Not Completed', label: `Not Completed (${queueNotCompletedCount})` },
+                { id: 'Pending Payment', label: `Pending Payment (${queuePendingPaymentCount})` },
               ] as const
             ).map((tab) => (
               <button
@@ -1461,6 +1502,7 @@ export function AdminShopLedgersView({ initialShopId }: { initialShopId?: string
 export function AdminExpensesView() {
   const { expenses, settings, createExpense, updateExpense, reverseExpense, deleteExpense } = useApp();
   const [sourceFilter, setSourceFilter] = useState<'all' | 'online' | 'offline' | 'shared'>('all');
+  const [calendarFilter, setCalendarFilter] = useState<FinanceCalendarValue>(DEFAULT_FINANCE_CALENDAR);
   const [modalOpen, setModalOpen] = useState(false);
   const [editingExp, setEditingExp] = useState<Expense | null>(null);
   const [deleteExpTarget, setDeleteExpTarget] = useState<Expense | null>(null);
@@ -1472,9 +1514,22 @@ export function AdminExpensesView() {
     source: 'shared' as 'online' | 'offline' | 'shared',
   });
 
-  const filtered = useMemo(
-    () => expenses.filter((e) => sourceFilter === 'all' || e.source === sourceFilter),
+  const expenseActivityDates = useMemo(
+    () =>
+      expenses
+        .filter((e) => sourceFilter === 'all' || e.source === sourceFilter)
+        .map((e) => e.createdAt),
     [expenses, sourceFilter]
+  );
+
+  const filtered = useMemo(
+    () =>
+      expenses.filter(
+        (e) =>
+          (sourceFilter === 'all' || e.source === sourceFilter) &&
+          isIsoInCalendarFilter(e.createdAt, calendarFilter)
+      ),
+    [expenses, sourceFilter, calendarFilter]
   );
 
   const activeExpenses = filtered.filter((e) => !e.reversed);
@@ -1535,6 +1590,15 @@ export function AdminExpensesView() {
             Log Expense
           </button>
         }
+      />
+
+      <FinanceCalendarFilter
+        value={calendarFilter}
+        onChange={setCalendarFilter}
+        activityDates={expenseActivityDates}
+        matchCount={filtered.length}
+        itemLabel="expenses"
+        ariaLabel="Expenses calendar filter"
       />
 
       <div className="flex items-center gap-1.5">
@@ -1600,7 +1664,14 @@ export function AdminExpensesView() {
               </tr>
             </thead>
             <tbody className="divide-y divide-[#E9EBEF] dark:divide-[#30333A]">
-              {filtered.map((exp) => (
+              {filtered.length === 0 ? (
+                <tr>
+                  <td colSpan={5} className="py-10 text-center text-xs text-[#858B95]">
+                    No operating expenses recorded for {formatCalendarFilterLabel(calendarFilter)}.
+                  </td>
+                </tr>
+              ) : (
+                filtered.map((exp) => (
                 <tr key={exp.id} className={exp.reversed ? 'opacity-50 line-through' : ''}>
                   <td className="py-3 pr-3">
                     <div className="font-mono-num text-xs font-medium">{exp.transactionId}</div>
@@ -1658,7 +1729,8 @@ export function AdminExpensesView() {
                     </div>
                   </td>
                 </tr>
-              ))}
+                ))
+              )}
             </tbody>
           </table>
         </div>
@@ -1757,17 +1829,43 @@ export function AdminExpensesView() {
 
 export function AdminFinancialReportsView() {
   const { orders, offlineSales, expenses, settings } = useApp();
-  const [preset, setPreset] = useState<DateRangePreset>('all');
-  const [customStart, setCustomStart] = useState('');
-  const [customEnd, setCustomEnd] = useState('');
+  const [calendarFilter, setCalendarFilter] = useState<FinanceCalendarValue>(DEFAULT_FINANCE_CALENDAR);
 
   const bounds = useMemo(
-    () => getDateRangeBounds(preset, customStart, customEnd),
-    [preset, customStart, customEnd]
+    () => resolveCalendarFilterBounds(calendarFilter),
+    [calendarFilter]
+  );
+  const periodLabel = useMemo(
+    () => formatCalendarFilterLabel(calendarFilter),
+    [calendarFilter]
   );
   const metrics = useMemo(
     () => computeCombinedMetrics(orders, offlineSales, expenses, bounds),
     [orders, offlineSales, expenses, bounds]
+  );
+
+  const filteredExpensesForReport = useMemo(
+    () => expenses.filter((e) => isIsoInCalendarFilter(e.createdAt, calendarFilter)),
+    [expenses, calendarFilter]
+  );
+  const filteredOfflineSalesForReport = useMemo(
+    () => offlineSales.filter((s) => isIsoInCalendarFilter(s.createdAt, calendarFilter)),
+    [offlineSales, calendarFilter]
+  );
+  const reportActivityDates = useMemo(
+    () => [
+      ...orders.map((o) => o.createdAt),
+      ...offlineSales.map((s) => s.createdAt),
+      ...expenses.map((e) => e.createdAt),
+    ],
+    [orders, offlineSales, expenses]
+  );
+  const matchingTransactionsCount = useMemo(
+    () =>
+      orders.filter((o) => isIsoInCalendarFilter(o.createdAt, calendarFilter)).length +
+      filteredOfflineSalesForReport.length +
+      filteredExpensesForReport.length,
+    [orders, calendarFilter, filteredOfflineSalesForReport.length, filteredExpensesForReport.length]
   );
 
   const chartData = [
@@ -1786,6 +1884,10 @@ export function AdminFinancialReportsView() {
     ['Net Profit', metrics.online.netProfit, metrics.offline.netProfit, metrics.combinedNetProfit],
   ];
 
+  const exportFileSlug = calendarFilter.preset === 'custom'
+    ? `${calendarFilter.startDate || 'start'}-to-${calendarFilter.endDate || 'end'}`
+    : calendarFilter.preset;
+
   return (
     <div className="space-y-6">
       <SectionHeader
@@ -1797,7 +1899,7 @@ export function AdminFinancialReportsView() {
               type="button"
               onClick={() =>
                 exportRowsToCsv(
-                  `financial-pnl-${preset}.csv`,
+                  `financial-pnl-${exportFileSlug}.csv`,
                   ['Metric', 'Online', 'Offline', 'Combined'],
                   rows.map(([label, a, b, c]) => [label, a, b, c])
                 )
@@ -1809,7 +1911,15 @@ export function AdminFinancialReportsView() {
             </button>
             <button
               type="button"
-              onClick={() => generateFinancialReportPdf(metrics, expenses, offlineSales, settings, preset.toUpperCase())}
+              onClick={() =>
+                generateFinancialReportPdf(
+                  metrics,
+                  filteredExpensesForReport,
+                  filteredOfflineSalesForReport,
+                  settings,
+                  periodLabel.toUpperCase()
+                )
+              }
               className="inline-flex items-center gap-2 px-4 py-2.5 text-sm font-medium rounded-xl bg-[var(--accent)] text-[var(--accent-foreground)]"
             >
               <Download className="w-4 h-4" />
@@ -1819,13 +1929,13 @@ export function AdminFinancialReportsView() {
         }
       />
 
-      <DateFilterBar
-        preset={preset}
-        onPresetChange={setPreset}
-        customStart={customStart}
-        customEnd={customEnd}
-        onCustomStartChange={setCustomStart}
-        onCustomEndChange={setCustomEnd}
+      <FinanceCalendarFilter
+        value={calendarFilter}
+        onChange={setCalendarFilter}
+        activityDates={reportActivityDates}
+        matchCount={matchingTransactionsCount}
+        itemLabel="transactions"
+        ariaLabel="Financial reports calendar filter"
       />
 
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
@@ -2580,6 +2690,61 @@ export function AdminProfileView({ onNavigate }: { onNavigate?: (tab: string) =>
 export function SystemSettingsView() {
   const { settings, updateSiteSettings } = useApp();
   const stockEnforced = isStorefrontStockEnforced(settings);
+  const savedAccent = normalizeHexColor(settings.accentColor);
+  const [customAccentDraft, setCustomAccentDraft] = useState(savedAccent);
+  const [customHexInput, setCustomHexInput] = useState(savedAccent);
+  const [applyingCustomAccent, setApplyingCustomAccent] = useState(false);
+  const [stockEnableAlertOpen, setStockEnableAlertOpen] = useState(false);
+  const [stockActiveAlertOpen, setStockActiveAlertOpen] = useState(false);
+  const [togglingStock, setTogglingStock] = useState(false);
+
+  useEffect(() => {
+    setCustomAccentDraft(savedAccent);
+    setCustomHexInput(savedAccent);
+  }, [savedAccent]);
+
+  const customAccentDirty = normalizeHexColor(customAccentDraft) !== savedAccent;
+
+  // Live preview the draft accent while selecting custom color; revert if unapplied on unmount
+  useEffect(() => {
+    if (customAccentDirty) {
+      applyAccentTokensToDocument(customAccentDraft, false);
+    }
+    return () => {
+      applyAccentTokensToDocument(savedAccent, false);
+    };
+  }, [customAccentDraft, customAccentDirty, savedAccent]);
+
+  const handleApplyCustomAccent = async () => {
+    const normalized = normalizeHexColor(customHexInput, customAccentDraft);
+    setCustomAccentDraft(normalized);
+    setCustomHexInput(normalized);
+    setApplyingCustomAccent(true);
+    try {
+      await updateSiteSettings({ accentColor: normalized });
+    } finally {
+      setApplyingCustomAccent(false);
+    }
+  };
+
+  const handleStockToggleClick = () => {
+    if (!stockEnforced) {
+      setStockEnableAlertOpen(true);
+    } else {
+      void updateSiteSettings({ enforceStorefrontStock: false });
+    }
+  };
+
+  const handleConfirmEnableStockBlock = async () => {
+    setTogglingStock(true);
+    try {
+      await updateSiteSettings({ enforceStorefrontStock: true });
+      setStockEnableAlertOpen(false);
+      setStockActiveAlertOpen(true);
+    } finally {
+      setTogglingStock(false);
+    }
+  };
 
   return (
     <div className="space-y-6 max-w-5xl">
@@ -2610,16 +2775,16 @@ export function SystemSettingsView() {
                 <span>Platform Accent Color</span>
               </div>
               <div className="text-xs text-[#858B95]">
-                Updates buttons, active navigation, tabs, badges, charts, map pins, and PDF stripes across the entire web in real time.
+                Pick a preset or choose a custom color and click Apply to update buttons, active navigation, tabs, charts, map pins, and PDFs across the entire web.
               </div>
             </div>
             <span className="text-xs font-mono-num px-2.5 py-1 rounded-lg bg-[var(--accent-soft)] text-[var(--accent)] font-semibold">
-              {normalizeHexColor(settings.accentColor)}
+              {customAccentDirty ? `Preview ${customAccentDraft}` : savedAccent}
             </span>
           </div>
           <div className="flex flex-wrap items-center gap-2">
             {ACCENT_THEME_PRESETS.map((preset) => {
-              const active = normalizeHexColor(settings.accentColor) === preset.hex;
+              const active = !customAccentDirty && savedAccent === preset.hex;
               return (
                 <button
                   key={preset.hex}
@@ -2641,57 +2806,131 @@ export function SystemSettingsView() {
                 </button>
               );
             })}
-            <label className="inline-flex items-center gap-2 px-2.5 py-1.5 rounded-xl border border-[#E9EBEF] dark:border-[#30333A] bg-white dark:bg-[#101114] text-xs font-medium text-[#525866] dark:text-[#A1A5AE] cursor-pointer hover:border-[var(--accent)]">
-              <span>Custom</span>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2.5 pt-2">
+            <label className="inline-flex items-center gap-2 px-3 py-1.5 rounded-xl border border-[#E9EBEF] dark:border-[#30333A] bg-white dark:bg-[#101114] text-xs font-medium text-[#525866] dark:text-[#A1A5AE] cursor-pointer hover:border-[var(--accent)]">
+              <span>Custom Color</span>
               <input
                 type="color"
-                value={normalizeHexColor(settings.accentColor)}
-                onChange={(e) => void updateSiteSettings({ accentColor: e.target.value })}
+                value={normalizeHexColor(customAccentDraft)}
+                onChange={(e) => {
+                  const next = normalizeHexColor(e.target.value);
+                  setCustomAccentDraft(next);
+                  setCustomHexInput(next);
+                }}
                 aria-label="Choose custom system accent color"
-                className="w-5 h-5 rounded cursor-pointer bg-transparent border-0"
+                className="w-6 h-6 rounded cursor-pointer bg-transparent border-0"
               />
             </label>
+            <input
+              type="text"
+              value={customHexInput}
+              onChange={(e) => {
+                const val = e.target.value;
+                setCustomHexInput(val);
+                if (/^#?[0-9a-fA-F]{6}$/.test(val.trim())) {
+                  setCustomAccentDraft(normalizeHexColor(val));
+                }
+              }}
+              onBlur={() => {
+                const normalized = normalizeHexColor(customHexInput, customAccentDraft);
+                setCustomHexInput(normalized);
+                setCustomAccentDraft(normalized);
+              }}
+              aria-label="Custom system accent hex code"
+              placeholder="#2563EB"
+              className="w-28 px-3 py-2 text-xs font-mono-num uppercase rounded-xl border border-[#E9EBEF] dark:border-[#30333A] bg-white dark:bg-[#101114]"
+            />
+            <button
+              type="button"
+              disabled={applyingCustomAccent || !customAccentDirty}
+              onClick={() => void handleApplyCustomAccent()}
+              className="px-4 py-2 rounded-xl text-xs font-semibold bg-[var(--accent)] text-[var(--accent-foreground)] hover:opacity-95 disabled:opacity-45 transition-opacity whitespace-nowrap"
+            >
+              {applyingCustomAccent
+                ? 'Applying...'
+                : customAccentDirty
+                ? 'Apply Custom Accent'
+                : 'Applied'}
+            </button>
+            {customAccentDirty && (
+              <button
+                type="button"
+                onClick={() => {
+                  setCustomAccentDraft(savedAccent);
+                  setCustomHexInput(savedAccent);
+                  applyAccentTokensToDocument(savedAccent, false);
+                }}
+                className="px-3 py-2 rounded-xl text-xs font-medium border border-[#E9EBEF] dark:border-[#30333A] text-[#525866] dark:text-[#A1A5AE] hover:text-[#17191C] dark:hover:text-white"
+              >
+                Reset
+              </button>
+            )}
           </div>
         </div>
 
-        <div className="flex items-center justify-between gap-4 pt-4 border-t border-[#E9EBEF] dark:border-[#30333A]">
-          <div className="space-y-1">
-            <div className="text-sm font-medium">
-              Show Stock Count &amp; Block Out-of-Stock Orders on Shopping Web
+        <div className="pt-4 border-t border-[#E9EBEF] dark:border-[#30333A] space-y-3">
+          <div className="flex items-center justify-between gap-4">
+            <div className="space-y-1">
+              <div className="text-sm font-medium">
+                Show Stock Count &amp; Block Out-of-Stock Orders on Shopping Web
+              </div>
+              <div className="text-xs text-[#858B95]">
+                {stockEnforced
+                  ? 'ON — Live stock counts are shown on the shopping web and customers receive an alert popup blocking out-of-stock orders.'
+                  : 'OFF — Stock counts are hidden on the shopping web and customers can place orders even when an item is out of stock.'}
+              </div>
             </div>
-            <div className="text-xs text-[#858B95]">
-              {stockEnforced
-                ? 'ON — Live stock counts are shown on the shopping web and customers cannot place orders when an item is out of stock.'
-                : 'OFF — Stock counts are hidden on the shopping web and customers can place orders even when an item is out of stock.'}
-            </div>
-          </div>
-          <button
-            type="button"
-            role="switch"
-            aria-checked={stockEnforced}
-            aria-label="Show stock count and block out-of-stock orders on shopping web"
-            onClick={() => void updateSiteSettings({ enforceStorefrontStock: !stockEnforced })}
-            className="inline-flex items-center gap-2.5 shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)] rounded-full"
-          >
-            <span
-              className={`text-xs font-semibold font-mono-num ${
-                stockEnforced ? 'text-[var(--accent)]' : 'text-[#858B95]'
-              }`}
-            >
-              {stockEnforced ? 'ON' : 'OFF'}
-            </span>
-            <span
-              className={`relative inline-flex h-6 w-11 items-center rounded-full transition-colors duration-200 ${
-                stockEnforced ? 'bg-[var(--accent)]' : 'bg-[#D6DAE2] dark:bg-[#3A3E47]'
-              }`}
+            <button
+              type="button"
+              role="switch"
+              aria-checked={stockEnforced}
+              aria-label="Show stock count and block out-of-stock orders on shopping web"
+              onClick={handleStockToggleClick}
+              className="inline-flex items-center gap-2.5 shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)] rounded-full"
             >
               <span
-                className={`inline-block h-4 w-4 transform rounded-full bg-white shadow-sm transition-transform duration-200 ${
-                  stockEnforced ? 'translate-x-6' : 'translate-x-1'
+                className={`text-xs font-semibold font-mono-num ${
+                  stockEnforced ? 'text-[var(--accent)]' : 'text-[#858B95]'
                 }`}
-              />
-            </span>
-          </button>
+              >
+                {stockEnforced ? 'ON' : 'OFF'}
+              </span>
+              <span
+                className={`relative inline-flex h-6 w-11 items-center rounded-full transition-colors duration-200 ${
+                  stockEnforced ? 'bg-[var(--accent)]' : 'bg-[#D6DAE2] dark:bg-[#3A3E47]'
+                }`}
+              >
+                <span
+                  className={`inline-block h-4 w-4 transform rounded-full bg-white shadow-sm transition-transform duration-200 ${
+                    stockEnforced ? 'translate-x-6' : 'translate-x-1'
+                  }`}
+                />
+              </span>
+            </button>
+          </div>
+
+          {stockEnforced && (
+            <div
+              role="status"
+              className="flex items-start justify-between gap-3 rounded-xl border border-amber-200 dark:border-amber-800/60 bg-amber-50/80 dark:bg-amber-950/30 px-3.5 py-2.5 text-xs text-amber-900 dark:text-amber-200"
+            >
+              <div className="flex items-start gap-2">
+                <AlertCircle className="w-4 h-4 text-amber-600 dark:text-amber-400 shrink-0 mt-0.5" />
+                <span>
+                  <strong>Active Alert Rule:</strong> Shopping web visitors see live stock counts and an alert popup blocks ordering any out-of-stock item.
+                </span>
+              </div>
+              <button
+                type="button"
+                onClick={() => setStockActiveAlertOpen(true)}
+                className="text-[11px] font-semibold underline shrink-0 hover:opacity-80"
+              >
+                View Alert
+              </button>
+            </div>
+          )}
         </div>
 
         <div className="flex items-center justify-between gap-4 pt-4 border-t border-[#E9EBEF] dark:border-[#30333A]">
@@ -2699,7 +2938,7 @@ export function SystemSettingsView() {
             <div className="text-sm font-medium">Show Out-of-Stock Products in Shop Catalog</div>
             <div className="text-xs text-[#858B95]">
               {stockEnforced
-                ? 'Shops can see out-of-stock SKUs in the catalog (Add to Cart remains blocked while stock enforcement is ON).'
+                ? 'Shops can see out-of-stock SKUs in the catalog (Add to Cart remains blocked with an alert popup while stock enforcement is ON).'
                 : 'All active products stay visible and orderable while stock visibility & out-of-stock blocking is OFF.'}
             </div>
           </div>
@@ -2730,6 +2969,74 @@ export function SystemSettingsView() {
       <StorageAnalyticsPanel />
 
       <DangerZoneResetPanel />
+
+      {/* Alert Popup when Executive turns ON Show Stock Count & Block Out-of-Stock Orders */}
+      <Modal
+        open={stockEnableAlertOpen}
+        onClose={() => !togglingStock && setStockEnableAlertOpen(false)}
+        title="Enable Stock Count & Out-of-Stock Order Blocking?"
+        subtitle="Please confirm activating live stock protection across the Oman's shopping web."
+        maxWidth="max-w-md"
+      >
+        <div className="space-y-4">
+          <div className="flex items-start gap-3 rounded-xl border border-amber-200 dark:border-amber-800/60 bg-amber-50/80 dark:bg-amber-950/30 p-3.5 text-xs text-amber-900 dark:text-amber-200">
+            <AlertCircle className="w-5 h-5 text-amber-600 dark:text-amber-400 shrink-0 mt-0.5" />
+            <div className="space-y-1.5">
+              <p className="font-semibold">When this toggle is ON:</p>
+              <ul className="list-disc pl-4 space-y-1">
+                <li>Exact live stock counts are displayed on every product card and product detail page.</li>
+                <li>Out-of-stock products are blocked from checkout and trigger an alert popup if a shopper attempts to order them.</li>
+                <li>Order quantities are capped to available warehouse stock.</li>
+              </ul>
+            </div>
+          </div>
+          <div className="flex items-center justify-end gap-2">
+            <button
+              type="button"
+              disabled={togglingStock}
+              onClick={() => setStockEnableAlertOpen(false)}
+              className="px-4 py-2 text-xs font-medium rounded-xl border border-[#E9EBEF] dark:border-[#30333A] text-[#525866] dark:text-[#A1A5AE]"
+            >
+              Cancel
+            </button>
+            <button
+              type="button"
+              disabled={togglingStock}
+              onClick={() => void handleConfirmEnableStockBlock()}
+              className="px-4 py-2 text-xs font-semibold rounded-xl bg-[var(--accent)] text-[var(--accent-foreground)] hover:opacity-95 disabled:opacity-50"
+            >
+              {togglingStock ? 'Turning ON...' : 'Confirm & Turn ON'}
+            </button>
+          </div>
+        </div>
+      </Modal>
+
+      {/* Active Status Alert Popup once turned ON */}
+      <Modal
+        open={stockActiveAlertOpen}
+        onClose={() => setStockActiveAlertOpen(false)}
+        title="Stock Protection Is Active"
+        subtitle="Show Stock Count & Block Out-of-Stock Orders on Shopping Web is currently ON."
+        maxWidth="max-w-md"
+      >
+        <div className="space-y-4">
+          <div className="flex items-start gap-3 rounded-xl border border-emerald-200 dark:border-emerald-800/60 bg-emerald-50/80 dark:bg-emerald-950/30 p-3.5 text-xs text-emerald-900 dark:text-emerald-200">
+            <CheckCircle2 className="w-5 h-5 text-emerald-600 dark:text-emerald-400 shrink-0 mt-0.5" />
+            <p>
+              Live inventory counts are now visible on the shopping web, and shoppers will see an out-of-stock alert popup whenever they try to order unavailable items.
+            </p>
+          </div>
+          <div className="flex justify-end">
+            <button
+              type="button"
+              onClick={() => setStockActiveAlertOpen(false)}
+              className="px-4 py-2 text-xs font-semibold rounded-xl bg-[var(--accent)] text-[var(--accent-foreground)]"
+            >
+              Got It
+            </button>
+          </div>
+        </div>
+      </Modal>
     </div>
   );
 }

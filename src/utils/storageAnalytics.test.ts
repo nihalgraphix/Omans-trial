@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {
   AUDIT_LOG_KEEP_RECENT,
   computeStorageAnalytics,
+  computeStoragePieWeights,
   formatStorageBytes,
   measureUtf8Bytes,
   partitionAuditLogsForCleanup,
@@ -326,4 +327,19 @@ test('computeStorageAnalytics calculates browser storage quota and clamps over-c
   assert.equal(report.capacity.browserQuotaBytes, 2 * 1024 * 1024 * 1024);
   assert.equal(report.capacity.browserFreeBytes, 1.5 * 1024 * 1024 * 1024);
   assert.equal(report.capacity.browserUsedPercent, 25);
+});
+
+test('computeStoragePieWeights orders slices proportionally to bar sizes while keeping Available Space dominant', () => {
+  const weights = computeStoragePieWeights({
+    imageBytes: 212 * 1024,
+    junkBytes: 41 * 1024,
+    textBytes: 2 * 1024,
+    freeBytes: 1023 * 1024 * 1024,
+  });
+  assert.ok(weights.free > weights.image, 'Available Space slice should be largest');
+  assert.ok(weights.image > weights.junk, 'Image slice (212 KB) should be wider than Junk (41 KB)');
+  assert.ok(weights.junk > weights.text, 'Junk slice (41 KB) should be wider than Text (2 KB)');
+  assert.ok(weights.text > 0, 'Non-zero Text slice should still remain visible');
+  const sum = weights.image + weights.text + weights.junk + weights.free;
+  assert.ok(Math.abs(sum - 100) <= 0.1, `Expected weights to sum to ~100, got ${sum}`);
 });
