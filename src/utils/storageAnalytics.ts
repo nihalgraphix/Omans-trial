@@ -30,6 +30,8 @@ export type JunkCategoryId =
 
 export const AUDIT_LOG_KEEP_RECENT = 25;
 export const AUDIT_LOG_RETENTION_DAYS = 30;
+/** Standard Cloud Firestore free-tier (Spark) stored data capacity: 1 GiB (1,073,741,824 bytes). */
+export const CLOUD_STORAGE_CAPACITY_BYTES = 1024 * 1024 * 1024;
 
 export interface BrowserJunkMetrics {
   localCacheKeys: string[];
@@ -40,6 +42,31 @@ export interface BrowserJunkMetrics {
   cacheBucketBytes: number;
   totalBytes: number;
   totalItems: number;
+  /** Real browser origin storage quota reported by navigator.storage.estimate(), if available */
+  browserQuotaBytes?: number | null;
+  /** Real browser origin storage usage reported by navigator.storage.estimate(), if available */
+  browserUsageBytes?: number | null;
+}
+
+export interface StorageCapacitySummary {
+  /** Cloud database storage capacity in bytes (default 1 GiB Cloud Firestore quota) */
+  cloudCapacityBytes: number;
+  /** Cloud database bytes currently stored (Image + Text + Cloud Junk) */
+  cloudUsedBytes: number;
+  /** Remaining free space inside the Cloud storage capacity */
+  cloudFreeBytes: number;
+  /** Percentage of total cloud storage capacity used (0 to 100, 2-decimal precision) */
+  cloudUsedPercent: number;
+  /** Percentage of total cloud storage capacity remaining free (0 to 100, 2-decimal precision) */
+  cloudFreePercent: number;
+  /** Real browser device storage quota for this web origin, when reported by the browser */
+  browserQuotaBytes: number | null;
+  /** Real browser origin usage, when reported by the browser */
+  browserUsageBytes: number | null;
+  /** Remaining free browser origin storage, when reported */
+  browserFreeBytes: number | null;
+  /** Browser origin usage percentage, when reported */
+  browserUsedPercent: number | null;
 }
 
 export interface StorageBreakdownItem {
@@ -85,6 +112,7 @@ export interface StorageAnalyticsReport {
   textSubPie: StorageBreakdownItem[];
   junkBuckets: JunkBucketSummary[];
   topConsumersBar: StorageBreakdownItem[];
+  capacity: StorageCapacitySummary;
 }
 
 export interface StorageSnapshotInput {
@@ -104,6 +132,7 @@ export interface StorageSnapshotInput {
   notifications: AppNotification[];
   auditLogs: AuditLog[];
   browserJunk?: BrowserJunkMetrics;
+  cloudCapacityBytes?: number;
   nowMs?: number;
 }
 
@@ -116,6 +145,8 @@ export const EMPTY_BROWSER_JUNK: BrowserJunkMetrics = {
   cacheBucketBytes: 0,
   totalBytes: 0,
   totalItems: 0,
+  browserQuotaBytes: null,
+  browserUsageBytes: null,
 };
 
 const utf8Encoder = typeof TextEncoder !== 'undefined' ? new TextEncoder() : null;
@@ -598,6 +629,51 @@ export function computeStorageAnalytics(input: StorageSnapshotInput): StorageAna
     .sort((a, b) => b.bytes - a.bytes)
     .slice(0, 8);
 
+  const cloudCapacityBytes =
+    typeof input.cloudCapacityBytes === 'number' && input.cloudCapacityBytes > 0
+      ? input.cloudCapacityBytes
+      : CLOUD_STORAGE_CAPACITY_BYTES;
+  const cloudJunkBytes = Math.max(0, junkBytes - browserJunk.totalBytes);
+  const cloudUsedBytes = imageBytes + textBytes + cloudJunkBytes;
+  const cloudFreeBytes = Math.max(0, cloudCapacityBytes - cloudUsedBytes);
+  const cloudUsedPercent = Math.min(
+    100,
+    Math.round((cloudUsedBytes / cloudCapacityBytes) * 10000) / 100
+  );
+  const cloudFreePercent = Math.max(
+    0,
+    Math.round((100 - cloudUsedPercent) * 100) / 100
+  );
+
+  const browserQuotaBytes =
+    typeof browserJunk.browserQuotaBytes === 'number' && browserJunk.browserQuotaBytes > 0
+      ? browserJunk.browserQuotaBytes
+      : null;
+  const browserUsageBytes =
+    typeof browserJunk.browserUsageBytes === 'number' && browserJunk.browserUsageBytes >= 0
+      ? browserJunk.browserUsageBytes
+      : null;
+  const browserFreeBytes =
+    browserQuotaBytes !== null && browserUsageBytes !== null
+      ? Math.max(0, browserQuotaBytes - browserUsageBytes)
+      : null;
+  const browserUsedPercent =
+    browserQuotaBytes !== null && browserUsageBytes !== null
+      ? Math.min(100, Math.round((browserUsageBytes / browserQuotaBytes) * 10000) / 100)
+      : null;
+
+  const capacity: StorageCapacitySummary = {
+    cloudCapacityBytes,
+    cloudUsedBytes,
+    cloudFreeBytes,
+    cloudUsedPercent,
+    cloudFreePercent,
+    browserQuotaBytes,
+    browserUsageBytes,
+    browserFreeBytes,
+    browserUsedPercent,
+  };
+
   return {
     totalBytes,
     imageBytes,
@@ -614,6 +690,7 @@ export function computeStorageAnalytics(input: StorageSnapshotInput): StorageAna
     textSubPie,
     junkBuckets,
     topConsumersBar,
+    capacity,
   };
 }
 
@@ -700,6 +777,22 @@ export async function inspectBrowserJunkMetrics(): Promise<BrowserJunkMetrics> {
   const totalItems =
     localPart.removable.length + sessionPart.removable.length + cacheBucketNames.length;
 
+  let browserQuotaBytes: number | null = null;
+  let browserUsageBytes: number | null = null;
+  try {
+    if (typeof navigator !== 'undefined' && typeof navigator.storage?.estimate === 'function') {
+      const estimate = await navigator.storage.estimate();
+      if (typeof estimate.quota === 'number' && Number.isFinite(estimate.quota) && estimate.quota > 0) {
+        browserQuotaBytes = estimate.quota;
+      }
+      if (typeof estimate.usage === 'number' && Number.isFinite(estimate.usage) && estimate.usage >= 0) {
+        browserUsageBytes = estimate.usage;
+      }
+    }
+  } catch {
+    // StorageManager estimate may be unavailable in restricted contexts
+  }
+
   return {
     localCacheKeys: localPart.removable,
     localCacheBytes,
@@ -709,5 +802,7 @@ export async function inspectBrowserJunkMetrics(): Promise<BrowserJunkMetrics> {
     cacheBucketBytes,
     totalBytes,
     totalItems,
+    browserQuotaBytes,
+    browserUsageBytes,
   };
 }

@@ -287,4 +287,29 @@ test('computeStorageAnalytics cleanly separates Image, Text, and Junk storage wi
 
   // Verify UTF-8 measurement matches multibyte characters (₹ = 3 bytes)
   assert.equal(measureUtf8Bytes('₹'), 3);
+
+  // Verify cloud storage capacity & free space math
+  assert.equal(report.capacity.cloudCapacityBytes, 1024 * 1024 * 1024);
+  assert.equal(
+    report.capacity.cloudUsedBytes + report.capacity.cloudFreeBytes,
+    report.capacity.cloudCapacityBytes
+  );
+  assert.ok(report.capacity.cloudFreePercent >= 99.9);
+});
+
+test('computeStorageAnalytics calculates browser storage quota and clamps over-capacity safely', () => {
+  const snapshot = makeBaseSnapshot();
+  snapshot.cloudCapacityBytes = 5000; // intentionally smaller than cloud usage to test clamping
+  snapshot.browserJunk = {
+    ...snapshot.browserJunk!,
+    browserQuotaBytes: 2 * 1024 * 1024 * 1024,
+    browserUsageBytes: 512 * 1024 * 1024,
+  };
+  const report = computeStorageAnalytics(snapshot);
+  assert.equal(report.capacity.cloudFreeBytes, 0);
+  assert.equal(report.capacity.cloudUsedPercent, 100);
+  assert.equal(report.capacity.cloudFreePercent, 0);
+  assert.equal(report.capacity.browserQuotaBytes, 2 * 1024 * 1024 * 1024);
+  assert.equal(report.capacity.browserFreeBytes, 1.5 * 1024 * 1024 * 1024);
+  assert.equal(report.capacity.browserUsedPercent, 25);
 });

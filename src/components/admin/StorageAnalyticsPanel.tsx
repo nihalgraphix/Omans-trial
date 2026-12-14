@@ -427,13 +427,13 @@ export function StorageAnalyticsContent({
         <div className="pt-4 space-y-1">
           <div className="flex items-center gap-1.5 text-xs text-[#858B95]">
             <Database className="w-3.5 h-3.5 shrink-0" />
-            <span>Total Tracked Storage</span>
+            <span>Total Storage Capacity</span>
           </div>
           <div className="text-xl sm:text-2xl font-semibold font-mono-num tracking-tight">
-            {formatStorageBytes(report.totalBytes)}
+            {formatStorageBytes(report.capacity.cloudCapacityBytes)}
           </div>
           <div className="text-[11px] text-[#858B95] font-mono-num">
-            {report.imageAssetCount + report.textRecordCount + report.junkItemCount} tracked items
+            {formatStorageBytes(report.totalBytes)} used · {formatStorageBytes(report.capacity.cloudFreeBytes)} free
           </div>
         </div>
 
@@ -480,12 +480,39 @@ export function StorageAnalyticsContent({
         </div>
       </div>
 
-      {/* Proportional Stacked Storage Allocation Bar */}
-      <div className="space-y-2">
+      {/* Capacity Summary & Proportional Stacked Storage Allocation Bar */}
+      <div className="space-y-2.5">
+        <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+          <div className="flex flex-wrap items-center gap-2 text-[#525866] dark:text-[#A1A5AE]">
+            <span>
+              Cloud Capacity{' '}
+              <strong className="font-semibold font-mono-num text-[#17191C] dark:text-[#F5F5F5]">
+                {formatStorageBytes(report.capacity.cloudCapacityBytes)}
+              </strong>
+            </span>
+            <span aria-hidden="true">·</span>
+            <span className="font-mono-num">
+              {formatStorageBytes(report.capacity.cloudUsedBytes)} used ({report.capacity.cloudUsedPercent.toFixed(2)}%)
+            </span>
+            <span aria-hidden="true">·</span>
+            <span className="font-mono-num text-emerald-600 dark:text-emerald-400 font-medium">
+              {formatStorageBytes(report.capacity.cloudFreeBytes)} available
+            </span>
+          </div>
+          {report.capacity.browserQuotaBytes !== null && (
+            <div className="text-[11px] text-[#858B95] font-mono-num">
+              Browser Quota: {formatStorageBytes(report.capacity.browserQuotaBytes)}
+              {report.capacity.browserUsageBytes !== null
+                ? ` (${formatStorageBytes(report.capacity.browserUsageBytes)} used)`
+                : ''}
+            </div>
+          )}
+        </div>
+
         <div
           className="h-3 w-full rounded-full bg-[#F1F3F6] dark:bg-[#22252C] overflow-hidden flex"
           role="img"
-          aria-label={`Storage split: Image ${report.imagePercent.toFixed(1)}%, Text ${report.textPercent.toFixed(1)}%, Junk ${report.junkPercent.toFixed(1)}%`}
+          aria-label={`Storage split: Image ${report.imagePercent.toFixed(1)}%, Text ${report.textPercent.toFixed(1)}%, Junk ${report.junkPercent.toFixed(1)}% out of ${formatStorageBytes(report.capacity.cloudCapacityBytes)} total capacity`}
         >
           {report.imagePercent > 0 && (
             <div
@@ -541,6 +568,12 @@ export function StorageAnalyticsContent({
               />
               <span>Junk ({report.junkPercent.toFixed(1)}%)</span>
             </span>
+            <span className="inline-flex items-center gap-1.5">
+              <span className="w-2.5 h-2.5 rounded-sm shrink-0 bg-[#D4D8E0] dark:bg-[#3A3E48]" />
+              <span className="font-mono-num">
+                Free ({formatStorageBytes(report.capacity.cloudFreeBytes)})
+              </span>
+            </span>
           </div>
           {lastCleanup && (
             <span className="inline-flex items-center gap-1.5 text-emerald-600 dark:text-emerald-400 font-medium">
@@ -561,7 +594,7 @@ export function StorageAnalyticsContent({
           <div>
             <h3 className="text-sm font-semibold">Overall Storage Distribution</h3>
             <p className="text-xs text-[#858B95] mt-0.5">
-              Share of Image, Text, and Junk storage across the system
+              Share of Image, Text, and Junk storage within {formatStorageBytes(report.capacity.cloudCapacityBytes)} capacity
             </p>
           </div>
 
@@ -600,9 +633,12 @@ export function StorageAnalyticsContent({
                   </PieChart>
                 </ResponsiveContainer>
                 <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center text-center">
-                  <span className="text-[11px] text-[#858B95]">Total</span>
+                  <span className="text-[10px] text-[#858B95]">Used</span>
                   <span className="text-base font-semibold font-mono-num text-[#17191C] dark:text-[#F5F5F5]">
                     {formatStorageBytes(report.totalBytes)}
+                  </span>
+                  <span className="text-[10px] text-[#858B95] font-mono-num">
+                    of {formatStorageBytes(report.capacity.cloudCapacityBytes)}
                   </span>
                 </div>
               </>
@@ -631,6 +667,20 @@ export function StorageAnalyticsContent({
                 </div>
               </div>
             ))}
+            <div className="py-2 flex items-center justify-between gap-3">
+              <div className="flex items-center gap-2 min-w-0">
+                <span className="w-2.5 h-2.5 rounded-sm shrink-0 bg-[#D4D8E0] dark:bg-[#3A3E48]" />
+                <span className="font-medium truncate">Available Capacity</span>
+              </div>
+              <div className="flex items-center gap-3 font-mono-num shrink-0">
+                <span className="font-semibold text-emerald-600 dark:text-emerald-400">
+                  {formatStorageBytes(report.capacity.cloudFreeBytes)}
+                </span>
+                <span className="w-11 text-right text-[#858B95]">
+                  {report.capacity.cloudFreePercent.toFixed(1)}%
+                </span>
+              </div>
+            </div>
           </div>
         </div>
 
