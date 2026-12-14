@@ -85,6 +85,8 @@ import { compressLogoFile, validateBrandLogoUrl } from '../../utils/brandLogo';
 import {
   ACCENT_THEME_PRESETS,
   applyAccentTokensToDocument,
+  darkenHex,
+  getChartPalette,
   normalizeHexColor,
 } from '../../utils/themeColor';
 
@@ -452,7 +454,7 @@ export function AdminPaymentsView() {
                 setAmount('');
                 setModalOpen(true);
               }}
-              className="inline-flex items-center gap-2 px-4 py-2.5 text-sm font-medium rounded-xl bg-[var(--accent)] text-white"
+              className="inline-flex items-center gap-2 px-4 py-2.5 text-sm font-medium rounded-xl bg-[var(--accent)] text-[var(--accent-foreground)]"
             >
               <Plus className="w-4 h-4" />
               General Collection
@@ -517,7 +519,7 @@ export function AdminPaymentsView() {
                 onClick={() => setQueueFilter(tab.id)}
                 className={`px-3 py-1.5 rounded-lg text-xs font-medium whitespace-nowrap transition-colors ${
                   queueFilter === tab.id
-                    ? 'bg-[#17191C] text-white dark:bg-white dark:text-[#101114]'
+                    ? 'bg-[var(--accent)] text-[var(--accent-foreground)]'
                     : 'text-[#858B95] hover:text-[#17191C] dark:hover:text-white'
                 }`}
               >
@@ -826,7 +828,7 @@ export function AdminPaymentsView() {
                       parsedConfirmAmount <= 0 ||
                       parsedConfirmAmount > selectedQueueState.remaining + 0.01
                     }
-                    className="w-full py-3 px-4 rounded-xl text-sm font-semibold text-white bg-[var(--accent)] hover:opacity-95 disabled:opacity-45 inline-flex items-center justify-center gap-2"
+                    className="w-full py-3 px-4 rounded-xl text-sm font-semibold text-[var(--accent-foreground)] bg-[var(--accent)] hover:opacity-95 disabled:opacity-45 inline-flex items-center justify-center gap-2"
                   >
                     <CheckCircle2 className="w-4 h-4" />
                     <span>
@@ -854,7 +856,7 @@ export function AdminPaymentsView() {
                 onClick={() => setHistoryTab('records')}
                 className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors ${
                   historyTab === 'records'
-                    ? 'bg-[#17191C] text-white dark:bg-white dark:text-[#101114]'
+                    ? 'bg-[var(--accent)] text-[var(--accent-foreground)]'
                     : 'text-[#858B95]'
                 }`}
               >
@@ -865,7 +867,7 @@ export function AdminPaymentsView() {
                 onClick={() => setHistoryTab('orders')}
                 className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors ${
                   historyTab === 'orders'
-                    ? 'bg-[#17191C] text-white dark:bg-white dark:text-[#101114]'
+                    ? 'bg-[var(--accent)] text-[var(--accent-foreground)]'
                     : 'text-[#858B95]'
                 }`}
               >
@@ -881,7 +883,7 @@ export function AdminPaymentsView() {
                   onClick={() => setRecordStatusFilter(st)}
                   className={`px-2.5 py-1 rounded-lg text-xs font-medium whitespace-nowrap ${
                     recordStatusFilter === st
-                      ? 'bg-[var(--accent)] text-white'
+                      ? 'bg-[var(--accent)] text-[var(--accent-foreground)]'
                       : 'text-[#858B95] hover:text-[#17191C] dark:hover:text-white'
                   }`}
                 >
@@ -1353,7 +1355,7 @@ export function AdminPaymentsView() {
             <button type="button" onClick={() => setModalOpen(false)} className="px-4 py-2 text-sm rounded-xl border border-[#E9EBEF] dark:border-[#30333A]">
               Cancel
             </button>
-            <button type="submit" disabled={submitting} className="px-5 py-2 text-sm font-medium rounded-xl bg-[var(--accent)] text-white">
+            <button type="submit" disabled={submitting} className="px-5 py-2 text-sm font-medium rounded-xl bg-[var(--accent)] text-[var(--accent-foreground)]">
               {submitting ? 'Recording...' : 'Save Cash Receipt'}
             </button>
           </div>
@@ -1427,7 +1429,7 @@ export function AdminPaymentsView() {
               <button type="button" onClick={() => setEditingPayment(null)} className="px-4 py-2 text-xs rounded-xl border border-[#E9EBEF] dark:border-[#30333A]">
                 Cancel
               </button>
-              <button type="submit" className="px-5 py-2 text-xs font-semibold rounded-xl bg-[var(--accent)] text-white">
+              <button type="submit" className="px-5 py-2 text-xs font-semibold rounded-xl bg-[var(--accent)] text-[var(--accent-foreground)]">
                 Save Payment
               </button>
             </div>
@@ -1487,7 +1489,7 @@ export function AdminExpensesView() {
       .sort((a, b) => b.value - a.value);
   }, [activeExpenses]);
 
-  const PIE_COLORS = [settings.accentColor || '#2563EB', '#10B981', '#F59E0B', '#6366F1', '#EF4444', '#64748B'];
+  const PIE_COLORS = getChartPalette(settings.accentColor);
 
   const handleAdd = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -1526,7 +1528,7 @@ export function AdminExpensesView() {
               setForm({ category: 'Fuel', amount: '', description: '', paymentMethod: 'Cash', source: 'shared' });
               setModalOpen(true);
             }}
-            className="inline-flex items-center gap-2 px-4 py-2.5 text-sm font-medium rounded-xl bg-[var(--accent)] text-white"
+            className="inline-flex items-center gap-2 px-4 py-2.5 text-sm font-medium rounded-xl bg-[var(--accent)] text-[var(--accent-foreground)]"
           >
             <Plus className="w-4 h-4" />
             Log Expense
@@ -1542,7 +1544,7 @@ export function AdminExpensesView() {
             onClick={() => setSourceFilter(src)}
             className={`px-3.5 py-1.5 text-xs font-medium rounded-xl capitalize ${
               sourceFilter === src
-                ? 'bg-[#17191C] text-white dark:bg-[#F5F5F5] dark:text-[#101114]'
+                ? 'bg-[var(--accent)] text-[var(--accent-foreground)]'
                 : 'text-[#858B95] hover:bg-white dark:hover:bg-[#191B20]'
             }`}
           >
@@ -1731,7 +1733,7 @@ export function AdminExpensesView() {
             >
               Cancel
             </button>
-            <button type="submit" className="px-5 py-2 text-sm font-medium rounded-xl bg-[var(--accent)] text-white">
+            <button type="submit" className="px-5 py-2 text-sm font-medium rounded-xl bg-[var(--accent)] text-[var(--accent-foreground)]">
               {editingExp ? 'Update Expense' : 'Save Expense'}
             </button>
           </div>
@@ -1807,7 +1809,7 @@ export function AdminFinancialReportsView() {
             <button
               type="button"
               onClick={() => generateFinancialReportPdf(metrics, expenses, offlineSales, settings, preset.toUpperCase())}
-              className="inline-flex items-center gap-2 px-4 py-2.5 text-sm font-medium rounded-xl bg-[var(--accent)] text-white"
+              className="inline-flex items-center gap-2 px-4 py-2.5 text-sm font-medium rounded-xl bg-[var(--accent)] text-[var(--accent-foreground)]"
             >
               <Download className="w-4 h-4" />
               Download P&L PDF
@@ -1864,7 +1866,7 @@ export function AdminFinancialReportsView() {
                 <Tooltip formatter={(val) => formatCurrency(Number(val ?? 0), settings.currencySymbol)} />
                 <Bar dataKey="Revenue" fill={settings.accentColor || '#2563EB'} radius={[6, 6, 0, 0]} />
                 <Bar dataKey="Cash" fill="#10B981" radius={[6, 6, 0, 0]} />
-                <Bar dataKey="Profit" fill="#6366F1" radius={[6, 6, 0, 0]} />
+                <Bar dataKey="Profit" fill={darkenHex(settings.accentColor || '#2563EB', 0.24)} radius={[6, 6, 0, 0]} />
               </BarChart>
             </ResponsiveContainer>
           </div>
@@ -1948,7 +1950,7 @@ export function AdminInvoicesView() {
                       <button
                         type="button"
                         onClick={() => generateOrderInvoicePdf(ord, settings, shop, 'download')}
-                        className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs rounded-xl bg-[var(--accent)] text-white"
+                        className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs rounded-xl bg-[var(--accent)] text-[var(--accent-foreground)]"
                       >
                         <Download className="w-3.5 h-3.5" />
                         Invoice
@@ -2006,7 +2008,7 @@ export function AdminPdfReportsView() {
           <button
             type="button"
             onClick={() => generateFinancialReportPdf(combinedAll, expenses, offlineSales, settings, 'ALL TIME')}
-            className="inline-flex items-center justify-center gap-2 py-2.5 text-xs font-medium rounded-xl bg-[var(--accent)] text-white"
+            className="inline-flex items-center justify-center gap-2 py-2.5 text-xs font-medium rounded-xl bg-[var(--accent)] text-[var(--accent-foreground)]"
           >
             <Download className="w-4 h-4" />
             Download PDF
@@ -2021,7 +2023,7 @@ export function AdminPdfReportsView() {
           <button
             type="button"
             onClick={() => generateFinancialReportPdf(combinedMonth, expenses, offlineSales, settings, 'THIS MONTH')}
-            className="inline-flex items-center justify-center gap-2 py-2.5 text-xs font-medium rounded-xl bg-[var(--accent)] text-white"
+            className="inline-flex items-center justify-center gap-2 py-2.5 text-xs font-medium rounded-xl bg-[var(--accent)] text-[var(--accent-foreground)]"
           >
             <Download className="w-4 h-4" />
             Download PDF
@@ -2036,7 +2038,7 @@ export function AdminPdfReportsView() {
           <button
             type="button"
             onClick={() => generateBatchOrdersPdf(orders, settings)}
-            className="inline-flex items-center justify-center gap-2 py-2.5 text-xs font-medium rounded-xl bg-[var(--accent)] text-white"
+            className="inline-flex items-center justify-center gap-2 py-2.5 text-xs font-medium rounded-xl bg-[var(--accent)] text-[var(--accent-foreground)]"
           >
             <Download className="w-4 h-4" />
             Download PDF
@@ -2051,7 +2053,7 @@ export function AdminPdfReportsView() {
           <button
             type="button"
             onClick={() => generateInventoryReportPdf(products, settings)}
-            className="inline-flex items-center justify-center gap-2 py-2.5 text-xs font-medium rounded-xl bg-[var(--accent)] text-white"
+            className="inline-flex items-center justify-center gap-2 py-2.5 text-xs font-medium rounded-xl bg-[var(--accent)] text-[var(--accent-foreground)]"
           >
             <Download className="w-4 h-4" />
             Download PDF
@@ -2081,7 +2083,7 @@ export function AdminPdfReportsView() {
               const led = buildChronologicalLedger(shopLedgers, shop.uid);
               generateShopLedgerPdf(shop.shopName || shop.fullName, led.rows, led.closingBalance, settings);
             }}
-            className="inline-flex items-center justify-center gap-2 py-2.5 text-xs font-medium rounded-xl bg-[var(--accent)] text-white"
+            className="inline-flex items-center justify-center gap-2 py-2.5 text-xs font-medium rounded-xl bg-[var(--accent)] text-[var(--accent-foreground)]"
           >
             <Download className="w-4 h-4" />
             Download Shop Ledger PDF
@@ -2099,7 +2101,7 @@ export function AdminPdfReportsView() {
             type="button"
             disabled={!deliveryRoutes[0]}
             onClick={() => deliveryRoutes[0] && generateDeliveryRoutePdf(deliveryRoutes[0], settings)}
-            className="inline-flex items-center justify-center gap-2 py-2.5 text-xs font-medium rounded-xl bg-[var(--accent)] text-white disabled:opacity-50"
+            className="inline-flex items-center justify-center gap-2 py-2.5 text-xs font-medium rounded-xl bg-[var(--accent)] text-[var(--accent-foreground)] disabled:opacity-50"
           >
             <Download className="w-4 h-4" />
             Download Route PDF
@@ -2558,7 +2560,7 @@ export function WebsiteCustomizationView() {
           <button
             type="submit"
             disabled={saving}
-            className="px-6 py-2.5 text-sm font-medium rounded-xl bg-[var(--accent)] text-white"
+            className="px-6 py-2.5 text-sm font-medium rounded-xl bg-[var(--accent)] text-[var(--accent-foreground)]"
           >
             {saving ? 'Applying Changes...' : 'Save Customization'}
           </button>
@@ -2597,6 +2599,58 @@ export function SystemSettingsView() {
             <option value="€">€ (EUR)</option>
             <option value="£">£ (GBP)</option>
           </select>
+        </div>
+
+        <div className="pt-4 border-t border-[#E9EBEF] dark:border-[#30333A] space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <div className="text-sm font-medium flex items-center gap-2">
+                <Palette className="w-4 h-4 text-[var(--accent)]" />
+                <span>Platform Accent Color</span>
+              </div>
+              <div className="text-xs text-[#858B95]">
+                Updates buttons, active navigation, tabs, badges, charts, map pins, and PDF stripes across the entire web in real time.
+              </div>
+            </div>
+            <span className="text-xs font-mono-num px-2.5 py-1 rounded-lg bg-[var(--accent-soft)] text-[var(--accent)] font-semibold">
+              {normalizeHexColor(settings.accentColor)}
+            </span>
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            {ACCENT_THEME_PRESETS.map((preset) => {
+              const active = normalizeHexColor(settings.accentColor) === preset.hex;
+              return (
+                <button
+                  key={preset.hex}
+                  type="button"
+                  title={preset.name}
+                  aria-label={`Set system accent color to ${preset.name}`}
+                  onClick={() => void updateSiteSettings({ accentColor: preset.hex })}
+                  className={`inline-flex items-center gap-2 px-2.5 py-1.5 rounded-xl border text-xs font-medium transition-all ${
+                    active
+                      ? 'border-[var(--accent)] bg-[var(--accent-soft)] text-[var(--accent)] font-semibold'
+                      : 'border-[#E9EBEF] dark:border-[#30333A] bg-white dark:bg-[#101114] text-[#525866] dark:text-[#A1A5AE] hover:border-[var(--accent)]'
+                  }`}
+                >
+                  <span
+                    className="w-3.5 h-3.5 rounded-full border border-black/15 shrink-0"
+                    style={{ backgroundColor: preset.hex }}
+                  />
+                  <span>{preset.name}</span>
+                </button>
+              );
+            })}
+            <label className="inline-flex items-center gap-2 px-2.5 py-1.5 rounded-xl border border-[#E9EBEF] dark:border-[#30333A] bg-white dark:bg-[#101114] text-xs font-medium text-[#525866] dark:text-[#A1A5AE] cursor-pointer hover:border-[var(--accent)]">
+              <span>Custom</span>
+              <input
+                type="color"
+                value={normalizeHexColor(settings.accentColor)}
+                onChange={(e) => void updateSiteSettings({ accentColor: e.target.value })}
+                aria-label="Choose custom system accent color"
+                className="w-5 h-5 rounded cursor-pointer bg-transparent border-0"
+              />
+            </label>
+          </div>
         </div>
 
         <div className="flex items-center justify-between gap-4 pt-4 border-t border-[#E9EBEF] dark:border-[#30333A]">
@@ -2654,7 +2708,7 @@ export function SystemSettingsView() {
             onClick={() => void updateSiteSettings({ showOutOfStock: !settings.showOutOfStock })}
             className={`px-3.5 py-1.5 text-xs font-medium rounded-xl transition-opacity disabled:opacity-45 disabled:cursor-not-allowed ${
               !stockEnforced || settings.showOutOfStock
-                ? 'bg-[var(--accent)] text-white'
+                ? 'bg-[var(--accent)] text-[var(--accent-foreground)]'
                 : 'border border-[#E9EBEF] dark:border-[#30333A] text-[#858B95]'
             }`}
           >

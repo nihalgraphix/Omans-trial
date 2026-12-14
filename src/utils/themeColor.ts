@@ -63,6 +63,8 @@ export interface AccentTokens {
   accentHover: string;
   accentSoft: string;
   accentRing: string;
+  accentBorder: string;
+  accentRgb: string;
   accentForeground: '#FFFFFF' | '#101114';
 }
 
@@ -74,8 +76,24 @@ export function computeAccentTokens(hex: string | undefined | null): AccentToken
     accentHover: darkenHex(accent, 0.14),
     accentSoft: `rgba(${r}, ${g}, ${b}, 0.12)`,
     accentRing: `rgba(${r}, ${g}, ${b}, 0.30)`,
+    accentBorder: `rgba(${r}, ${g}, ${b}, 0.28)`,
+    accentRgb: `${r}, ${g}, ${b}`,
     accentForeground: getContrastingForeground(accent),
   };
+}
+
+export function getChartPalette(accentHex: string | undefined | null): string[] {
+  const primary = normalizeHexColor(accentHex);
+  const deepAccent = darkenHex(primary, 0.24);
+  return [primary, '#10B981', '#F59E0B', deepAccent, '#EF4444', '#64748B'];
+}
+
+export function getDocumentAccentColor(fallback = '#2563EB'): string {
+  if (typeof document === 'undefined' || typeof window === 'undefined') {
+    return normalizeHexColor(fallback);
+  }
+  const raw = window.getComputedStyle(document.documentElement).getPropertyValue('--accent');
+  return normalizeHexColor(raw, fallback);
 }
 
 export function applyAccentTokensToDocument(hex: string | undefined | null, persistCache = true): AccentTokens {
@@ -86,6 +104,8 @@ export function applyAccentTokensToDocument(hex: string | undefined | null, pers
     root.style.setProperty('--accent-hover', tokens.accentHover);
     root.style.setProperty('--accent-soft', tokens.accentSoft);
     root.style.setProperty('--accent-ring', tokens.accentRing);
+    root.style.setProperty('--accent-border', tokens.accentBorder);
+    root.style.setProperty('--accent-rgb', tokens.accentRgb);
     root.style.setProperty('--accent-foreground', tokens.accentForeground);
 
     let meta = document.querySelector<HTMLMetaElement>('meta[name="theme-color"]');

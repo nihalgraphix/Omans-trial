@@ -161,7 +161,7 @@ export function SignInScreen({ onBackToShop }: { onBackToShop?: () => void }) {
           <button
             type="button"
             onClick={() => switchTab(tab === 'signup' ? 'signin' : 'signup')}
-            className="px-3.5 sm:px-4 py-2 min-h-[40px] rounded-xl text-xs font-semibold text-white bg-[#17191C] dark:bg-[#F5F5F5] dark:text-[#101114] hover:opacity-90 transition-opacity whitespace-nowrap shrink-0"
+            className="px-3.5 sm:px-4 py-2 min-h-[40px] rounded-xl text-xs font-semibold text-[var(--accent-foreground)] bg-[var(--accent)] hover:opacity-95 transition-opacity whitespace-nowrap shrink-0"
           >
             {tab === 'signup' ? 'Sign In' : 'Register Shop'}
           </button>
@@ -382,7 +382,7 @@ export function SignInScreen({ onBackToShop }: { onBackToShop?: () => void }) {
               <button
                 type="submit"
                 disabled={busyEmail || busyGoogle}
-                className="w-full py-3 px-5 rounded-xl text-sm font-semibold text-white bg-[var(--accent)] hover:opacity-95 transition-opacity flex items-center justify-center gap-2 shadow-xs disabled:opacity-60"
+                className="w-full py-3 px-5 rounded-xl text-sm font-semibold text-[var(--accent-foreground)] bg-[var(--accent)] hover:opacity-95 transition-opacity flex items-center justify-center gap-2 shadow-xs disabled:opacity-60"
               >
                 <span>
                   {busyEmail
@@ -497,7 +497,7 @@ export function EmailVerificationScreen() {
             type="button"
             disabled={checking}
             onClick={() => void handleCheck()}
-            className="w-full py-3 px-4 rounded-xl text-sm font-semibold text-white bg-[var(--accent)] hover:opacity-95 disabled:opacity-60 inline-flex items-center justify-center gap-2"
+            className="w-full py-3 px-4 rounded-xl text-sm font-semibold text-[var(--accent-foreground)] bg-[var(--accent)] hover:opacity-95 disabled:opacity-60 inline-flex items-center justify-center gap-2"
           >
             <CheckCircle2 className="w-4 h-4" />
             <span>{checking ? 'Checking verification status...' : "I've Verified My Email"}</span>
@@ -725,7 +725,7 @@ export function ShopProfileSetupScreen() {
             <button
               type="submit"
               disabled={saving}
-              className="px-6 py-3 rounded-xl text-sm font-semibold text-white bg-[var(--accent)] hover:opacity-95 transition-opacity"
+              className="px-6 py-3 rounded-xl text-sm font-semibold text-[var(--accent-foreground)] bg-[var(--accent)] hover:opacity-95 transition-opacity"
             >
               {saving ? 'Saving Profile...' : 'Save & Open Shop Dashboard'}
             </button>

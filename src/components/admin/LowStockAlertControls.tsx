@@ -389,7 +389,7 @@ export function LowStockThresholdModal({
             <button
               type="submit"
               disabled={saving}
-              className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold rounded-xl bg-[var(--accent)] text-white disabled:opacity-50"
+              className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold rounded-xl bg-[var(--accent)] text-[var(--accent-foreground)] disabled:opacity-50"
             >
               <SlidersHorizontal className="w-3.5 h-3.5" />
               <span>{saving ? 'Saving...' : 'Save Threshold Rules'}</span>

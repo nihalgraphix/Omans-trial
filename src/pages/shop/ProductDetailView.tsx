@@ -98,7 +98,7 @@ export function ProductDetailView({
             <button
               type="button"
               onClick={onBackToCatalog}
-              className="px-4 py-2 rounded-xl text-xs font-semibold bg-[var(--accent)] text-white"
+              className="px-4 py-2 rounded-xl text-xs font-semibold bg-[var(--accent)] text-[var(--accent-foreground)]"
             >
               Return to Catalog
             </button>
@@ -372,7 +372,7 @@ export function ProductDetailView({
                   type="button"
                   disabled={orderBlocked}
                   onClick={handleAdd}
-                  className="flex-1 min-h-[46px] px-6 py-3 rounded-xl text-sm font-semibold text-white bg-[var(--accent)] hover:opacity-95 disabled:opacity-40 transition-all inline-flex items-center justify-center gap-2 whitespace-nowrap"
+                  className="flex-1 min-h-[46px] px-6 py-3 rounded-xl text-sm font-semibold text-[var(--accent-foreground)] bg-[var(--accent)] hover:opacity-95 disabled:opacity-40 transition-all inline-flex items-center justify-center gap-2 whitespace-nowrap"
                 >
                   {justAdded ? (
                     <>

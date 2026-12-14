@@ -202,7 +202,7 @@ export function LiquidBackToTop() {
           whileHover={{ scale: 1.07, y: -2 }}
           whileTap={{ scale: 0.94 }}
           transition={LIQUID_SPRING}
-          className="fixed right-4 sm:right-6 bottom-20 md:bottom-6 z-30 w-10 h-10 rounded-full liquid-glass-dock text-[#17191C] dark:text-white flex items-center justify-center shadow-lg cursor-pointer"
+          className="fixed right-4 sm:right-6 bottom-20 md:bottom-6 z-30 w-10 h-10 rounded-full liquid-glass-dock text-[#17191C] dark:text-white hover:text-[var(--accent)] flex items-center justify-center shadow-lg cursor-pointer"
         >
           <ArrowUp className="w-4 h-4" strokeWidth={2.2} />
         </motion.button>

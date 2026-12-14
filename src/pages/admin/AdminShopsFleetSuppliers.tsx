@@ -202,7 +202,7 @@ export function AdminShopsView({
                 onClick={() => setStatusFilter(st)}
                 className={`px-3 py-1.5 text-xs font-medium rounded-xl capitalize transition-colors ${
                   statusFilter === st
-                    ? 'bg-[#17191C] text-white dark:bg-[#F5F5F5] dark:text-[#101114]'
+                    ? 'bg-[var(--accent)] text-[var(--accent-foreground)]'
                     : 'text-[#858B95] hover:bg-[#F7F8FA] dark:hover:bg-[#22252B]'
                 }`}
               >
@@ -531,7 +531,7 @@ export function AdminShopsView({
               <button
                 type="submit"
                 disabled={saving}
-                className="px-5 py-2 text-sm font-medium rounded-xl bg-[var(--accent)] text-white hover:opacity-95 disabled:opacity-60"
+                className="px-5 py-2 text-sm font-medium rounded-xl bg-[var(--accent)] text-[var(--accent-foreground)] hover:opacity-95 disabled:opacity-60"
               >
                 {saving ? 'Saving...' : 'Save Account Changes'}
               </button>
@@ -780,6 +780,7 @@ export function AdminDeliveryRoutesView() {
             <DeliveryRouteMap
               depot={{ lat: settings.depotLat, lng: settings.depotLng, label: settings.brandName }}
               stops={stops}
+              accentColor={settings.accentColor}
               onRouteMetrics={(m) =>
                 setRouteMetrics((prev) =>
                   prev.distanceKm === m.distanceKm && prev.durationMin === m.durationMin ? prev : m
@@ -802,7 +803,7 @@ export function AdminDeliveryRoutesView() {
                     className="flex items-center justify-between gap-3 p-3 rounded-2xl border border-[#E9EBEF] dark:border-[#30333A]"
                   >
                     <div className="flex items-center gap-3 min-w-0">
-                      <div className="w-7 h-7 rounded-xl bg-[var(--accent)] text-white text-xs font-semibold flex items-center justify-center shrink-0 font-mono-num">
+                      <div className="w-7 h-7 rounded-xl bg-[var(--accent)] text-[var(--accent-foreground)] text-xs font-semibold flex items-center justify-center shrink-0 font-mono-num">
                         {stop.stopIndex}
                       </div>
                       <UserAvatar
@@ -919,7 +920,7 @@ export function AdminDeliveryRoutesView() {
               type="button"
               onClick={handleSaveRoute}
               disabled={savingRoute || stops.length === 0}
-              className="w-full py-2.5 text-sm font-medium rounded-xl bg-[var(--accent)] text-white hover:opacity-95 disabled:opacity-50"
+              className="w-full py-2.5 text-sm font-medium rounded-xl bg-[var(--accent)] text-[var(--accent-foreground)] hover:opacity-95 disabled:opacity-50"
             >
               {savingRoute ? 'Saving Route...' : 'Save Delivery Route'}
             </button>
@@ -1006,7 +1007,7 @@ export function AdminDeliveryRoutesView() {
                           <button
                             type="button"
                             onClick={() => generateDeliveryRoutePdf(rt, settings)}
-                            className="px-3 py-1.5 text-xs font-medium rounded-xl bg-[#17191C] text-white dark:bg-[#F5F5F5] dark:text-[#101114]"
+                            className="px-3 py-1.5 text-xs font-medium rounded-xl bg-[var(--accent)] text-[var(--accent-foreground)]"
                           >
                             Route PDF
                           </button>
@@ -1133,7 +1134,7 @@ export function AdminDeliveryRoutesView() {
               </button>
               <button
                 type="submit"
-                className="px-5 py-2 text-sm font-medium rounded-xl bg-[var(--accent)] text-white"
+                className="px-5 py-2 text-sm font-medium rounded-xl bg-[var(--accent)] text-[var(--accent-foreground)]"
               >
                 Confirm Settlement
               </button>
@@ -1206,7 +1207,7 @@ export function AdminDeliveryRoutesView() {
               <button
                 type="submit"
                 disabled={savingEditRoute}
-                className="px-5 py-2 text-sm font-medium rounded-xl bg-[var(--accent)] text-white disabled:opacity-60"
+                className="px-5 py-2 text-sm font-medium rounded-xl bg-[var(--accent)] text-[var(--accent-foreground)] disabled:opacity-60"
               >
                 {savingEditRoute ? 'Saving...' : 'Save Route'}
               </button>

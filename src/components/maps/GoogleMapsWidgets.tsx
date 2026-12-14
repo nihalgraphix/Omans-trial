@@ -36,6 +36,7 @@ import {
   resolveAddressAfterPinMove,
   sanitizeCoordinates,
 } from '../../utils/mapLocation';
+import { getContrastingForeground, getDocumentAccentColor, normalizeHexColor } from '../../utils/themeColor';
 
 const MAPS_API_KEY = (import.meta.env.VITE_GOOGLE_MAPS_API_KEY as string | undefined) || '';
 const ATTRIBUTION_IDS = ['gmp_mcp_codeassist_v1_aistudio'];
@@ -815,7 +816,7 @@ function GoogleDeliveryLocationPicker({
             onClick={() => setInteractionMode('drag-map')}
             className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-semibold transition-colors ${
               interactionMode === 'drag-map'
-                ? 'bg-[var(--accent)] text-white'
+                ? 'bg-[var(--accent)] text-[var(--accent-foreground)]'
                 : 'text-[#525866] dark:text-[#A1A5AE] hover:text-[#17191C] dark:hover:text-white'
             }`}
           >
@@ -827,7 +828,7 @@ function GoogleDeliveryLocationPicker({
             onClick={() => setInteractionMode('drag-pin')}
             className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-semibold transition-colors ${
               interactionMode === 'drag-pin'
-                ? 'bg-[var(--accent)] text-white'
+                ? 'bg-[var(--accent)] text-[var(--accent-foreground)]'
                 : 'text-[#525866] dark:text-[#A1A5AE] hover:text-[#17191C] dark:hover:text-white'
             }`}
           >
@@ -1084,10 +1085,12 @@ function GoogleDeliveryLocationPicker({
 function LiveRoutesPolyline({
   depot,
   stops,
+  accentColor,
   onComputed,
 }: {
   depot: { lat: number; lng: number };
   stops: DeliveryStop[];
+  accentColor?: string;
   onComputed?: (info: { distanceKm: number; durationMin: number }) => void;
 }) {
   const map = useMap();
@@ -1099,6 +1102,13 @@ function LiveRoutesPolyline({
   useEffect(() => {
     onComputedRef.current = onComputed;
   });
+
+  useEffect(() => {
+    const strokeAccent = normalizeHexColor(accentColor || getDocumentAccentColor());
+    polylinesRef.current.forEach((line) => {
+      line.setOptions({ strokeColor: strokeAccent });
+    });
+  }, [accentColor]);
 
   const stopsKey = stops.map((s) => `${s.lat.toFixed(5)},${s.lng.toFixed(5)}`).join('|');
   const depotKey = `${depot.lat.toFixed(5)},${depot.lng.toFixed(5)}`;
@@ -1138,8 +1148,9 @@ function LiveRoutesPolyline({
         const primary = routes?.[0];
         if (!primary) return;
         const newLines = primary.createPolylines();
+        const strokeAccent = normalizeHexColor(accentColor || getDocumentAccentColor());
         newLines.forEach((line: google.maps.Polyline) => {
-          line.setOptions({ strokeColor: '#2563EB', strokeWeight: 5, strokeOpacity: 0.85 });
+          line.setOptions({ strokeColor: strokeAccent, strokeWeight: 5, strokeOpacity: 0.85 });
           line.setMap(map);
         });
         polylinesRef.current = newLines;
@@ -1159,7 +1170,7 @@ function LiveRoutesPolyline({
     return () => {
       cancelled = true;
     };
-  }, [routesLib, map, depotKey, stopsKey, depot.lat, depot.lng, stops]);
+  }, [routesLib, map, depotKey, stopsKey, depot.lat, depot.lng, stops, accentColor]);
 
   useEffect(() => {
     return () => {
@@ -1173,17 +1184,20 @@ function LiveRoutesPolyline({
 
 function RouteStopMarkerWithInfo({
   stop,
+  accentColor,
   isOpen,
   onOpen,
   onClose,
 }: {
   stop: DeliveryStop;
+  accentColor: string;
   isOpen: boolean;
   onOpen: () => void;
   onClose: () => void;
 }) {
   const [markerRef, marker] = useAdvancedMarkerRef();
   const safePos = sanitizeCoordinates(stop.lat, stop.lng);
+  const pinColor = stop.status === 'delivered' ? '#16A34A' : accentColor;
 
   return (
     <>
@@ -1194,8 +1208,8 @@ function RouteStopMarkerWithInfo({
         onClick={onOpen}
       >
         <Pin
-          background={stop.status === 'delivered' ? '#16A34A' : '#2563EB'}
-          glyphColor="#FFFFFF"
+          background={pinColor}
+          glyphColor={getContrastingForeground(pinColor)}
           borderColor="#FFFFFF"
           glyphText={String(stop.stopIndex)}
         />
@@ -1215,7 +1229,7 @@ function RouteStopMarkerWithInfo({
               href={buildGoogleMapsPinUrl(safePos.lat, safePos.lng)}
               target="_blank"
               rel="noopener noreferrer"
-              className="inline-flex items-center gap-1 text-[11px] font-semibold text-blue-600 hover:underline pt-0.5"
+              className="inline-flex items-center gap-1 text-[11px] font-semibold text-[var(--accent)] hover:underline pt-0.5"
             >
               <span>Navigate in Google Maps</span>
               <ExternalLink className="w-3 h-3" />
@@ -1230,12 +1244,15 @@ function RouteStopMarkerWithInfo({
 export function DeliveryRouteMap({
   depot,
   stops,
+  accentColor,
   onRouteMetrics,
 }: {
   depot: { lat: number; lng: number; label?: string };
   stops: DeliveryStop[];
+  accentColor?: string;
   onRouteMetrics?: (info: { distanceKm: number; durationMin: number }) => void;
 }) {
+  const resolvedAccent = normalizeHexColor(accentColor || getDocumentAccentColor());
   const [mapType, setMapType] = useState<DetailedMapType>('roadmap');
   const [showTraffic, setShowTraffic] = useState(true);
   const [openStopKey, setOpenStopKey] = useState<string | null>(null);
@@ -1325,6 +1342,7 @@ export function DeliveryRouteMap({
               <RouteStopMarkerWithInfo
                 key={key}
                 stop={stop}
+                accentColor={resolvedAccent}
                 isOpen={openStopKey === key}
                 onOpen={() => setOpenStopKey(key)}
                 onClose={() => setOpenStopKey(null)}
@@ -1332,7 +1350,12 @@ export function DeliveryRouteMap({
             );
           })}
 
-          <LiveRoutesPolyline depot={safeDepot} stops={stops} onComputed={onRouteMetrics} />
+          <LiveRoutesPolyline
+            depot={safeDepot}
+            stops={stops}
+            accentColor={resolvedAccent}
+            onComputed={onRouteMetrics}
+          />
         </GoogleMap>
       </div>
     </div>

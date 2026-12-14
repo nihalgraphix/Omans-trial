@@ -208,7 +208,7 @@ export function OrderProductsPopup({
             <button
               type="button"
               onClick={onClose}
-              className="px-5 py-2 rounded-xl text-xs font-semibold bg-[#17191C] text-white dark:bg-[#F5F5F5] dark:text-[#101114] hover:opacity-90 whitespace-nowrap transition-opacity"
+              className="px-5 py-2 rounded-xl text-xs font-semibold bg-[var(--accent)] text-[var(--accent-foreground)] hover:opacity-95 whitespace-nowrap transition-opacity"
             >
               Close
             </button>

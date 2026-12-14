@@ -372,7 +372,7 @@ export function UserProfileHub({ onNavigate }: UserProfileHubProps) {
                   onClick={() => fileInputRef.current?.click()}
                   aria-label="Change profile picture"
                   title="Upload new profile picture"
-                  className="absolute -bottom-1.5 -right-1.5 w-9 h-9 sm:w-10 sm:h-10 rounded-2xl bg-[#17191C] text-white dark:bg-[#F5F5F5] dark:text-[#101114] ring-[3px] ring-white dark:ring-[#191B20] shadow-md flex items-center justify-center hover:scale-105 active:scale-95 transition-transform disabled:opacity-60"
+                  className="absolute -bottom-1.5 -right-1.5 w-9 h-9 sm:w-10 sm:h-10 rounded-2xl bg-[var(--accent)] text-[var(--accent-foreground)] ring-[3px] ring-white dark:ring-[#191B20] shadow-md flex items-center justify-center hover:scale-105 active:scale-95 transition-transform disabled:opacity-60"
                 >
                   {uploadingPhoto ? (
                     <RefreshCw className="w-4 h-4 animate-spin" />
@@ -473,7 +473,7 @@ export function UserProfileHub({ onNavigate }: UserProfileHubProps) {
                   <button
                     type="button"
                     onClick={() => setActiveTab('edit')}
-                    className="inline-flex items-center gap-1.5 px-5 py-2.5 min-h-[42px] rounded-xl text-xs sm:text-sm font-semibold bg-[#17191C] text-white dark:bg-[#F5F5F5] dark:text-[#101114] hover:opacity-90 transition-opacity whitespace-nowrap"
+                    className="inline-flex items-center gap-1.5 px-5 py-2.5 min-h-[42px] rounded-xl text-xs sm:text-sm font-semibold bg-[var(--accent)] text-[var(--accent-foreground)] hover:opacity-95 transition-opacity whitespace-nowrap"
                   >
                     <Edit3 className="w-3.5 h-3.5" />
                     <span>Edit Profile</span>
@@ -645,7 +645,7 @@ export function UserProfileHub({ onNavigate }: UserProfileHubProps) {
                   onClick={() => setActiveTab(t.id)}
                   className={`relative pb-3 text-sm font-medium whitespace-nowrap transition-colors flex items-center gap-1.5 ${
                     active
-                      ? 'text-[#17191C] dark:text-white font-semibold'
+                      ? 'text-[var(--accent)] font-semibold'
                       : 'text-[#858B95] hover:text-[#17191C] dark:hover:text-white'
                   }`}
                 >
@@ -660,7 +660,7 @@ export function UserProfileHub({ onNavigate }: UserProfileHubProps) {
                       layoutId="profile-active-tab-underline"
                       transition={LIQUID_SPRING}
                       aria-hidden="true"
-                      className="absolute left-0 right-0 bottom-0 h-[2px] rounded-full bg-[#17191C] dark:bg-white"
+                      className="absolute left-0 right-0 bottom-0 h-[2px] rounded-full bg-[var(--accent)]"
                     />
                   )}
                 </button>
@@ -808,7 +808,7 @@ export function UserProfileHub({ onNavigate }: UserProfileHubProps) {
                                 notifyToast('success', `Added ${order.items.length} items from ${order.orderNumber} to cart.`);
                                 onNavigate?.('shop-cart');
                               }}
-                              className="flex-1 inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl text-xs font-semibold bg-[#17191C] text-white dark:bg-[#F5F5F5] dark:text-[#101114] hover:opacity-90"
+                              className="flex-1 inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl text-xs font-semibold bg-[var(--accent)] text-[var(--accent-foreground)] hover:opacity-95"
                             >
                               <ShoppingCart className="w-3.5 h-3.5" />
                               <span>Reorder</span>
@@ -1087,7 +1087,7 @@ export function UserProfileHub({ onNavigate }: UserProfileHubProps) {
                   type="button"
                   disabled={uploadingPhoto}
                   onClick={() => fileInputRef.current?.click()}
-                  className="w-full inline-flex items-center justify-center gap-2 px-3.5 py-2 min-h-[40px] rounded-xl text-xs font-semibold bg-[#17191C] text-white dark:bg-[#F5F5F5] dark:text-[#101114] hover:opacity-90 disabled:opacity-60"
+                  className="w-full inline-flex items-center justify-center gap-2 px-3.5 py-2 min-h-[40px] rounded-xl text-xs font-semibold bg-[var(--accent)] text-[var(--accent-foreground)] hover:opacity-95 disabled:opacity-60"
                 >
                   <Upload className="w-3.5 h-3.5" />
                   <span>{uploadingPhoto ? 'Uploading...' : 'Upload Photo'}</span>

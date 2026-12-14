@@ -43,11 +43,9 @@ const RISK_TEXT_CLASS: Record<StockRiskLevel, string> = {
 const CREDIT_TEXT_CLASS: Record<string, string> = {
   'Over Limit': 'text-red-600 dark:text-red-400 font-semibold',
   'High Risk': 'text-amber-600 dark:text-amber-400 font-semibold',
-  Moderate: 'text-blue-600 dark:text-blue-400 font-medium',
+  Moderate: 'text-[var(--accent)] font-medium',
   Healthy: 'text-emerald-600 dark:text-emerald-400 font-medium',
 };
-
-const BUCKET_COLORS = ['#10B981', '#2563EB', '#D97706', '#DC2626'];
 
 export function AdminIntelligenceView({
   onOpenLedger,
@@ -192,7 +190,7 @@ export function AdminIntelligenceView({
                   onClick={() => setActiveSubTab(tab.id)}
                   className={`relative px-3.5 py-1.5 text-xs font-semibold rounded-lg whitespace-nowrap shrink-0 transition-colors ${
                     isActive
-                      ? 'text-white dark:text-[#101114]'
+                      ? 'text-[var(--accent-foreground)]'
                       : 'text-[#858B95] hover:text-[#17191C] dark:hover:text-white'
                   }`}
                 >
@@ -201,7 +199,7 @@ export function AdminIntelligenceView({
                       layoutId="intel-subtab-pill"
                       transition={LIQUID_SPRING}
                       aria-hidden="true"
-                      className="pointer-events-none absolute inset-0 rounded-lg bg-[#17191C] dark:bg-[#F5F5F5]"
+                      className="pointer-events-none absolute inset-0 rounded-lg bg-[var(--accent)] shadow-xs"
                     />
                   )}
                   <span className="relative z-10">{tab.label}</span>
@@ -262,7 +260,7 @@ export function AdminIntelligenceView({
                     onClick={() => setRiskFilter(lvl)}
                     className={`relative px-3 py-1.5 text-xs font-medium rounded-lg whitespace-nowrap transition-colors ${
                       isActive
-                        ? 'text-white dark:text-[#101114]'
+                        ? 'text-[var(--accent-foreground)]'
                         : 'text-[#858B95] hover:text-[#17191C] dark:hover:text-white'
                     }`}
                   >
@@ -271,7 +269,7 @@ export function AdminIntelligenceView({
                         layoutId="intel-risk-pill"
                         transition={LIQUID_SPRING}
                         aria-hidden="true"
-                        className="pointer-events-none absolute inset-0 rounded-lg bg-[#17191C] dark:bg-white"
+                        className="pointer-events-none absolute inset-0 rounded-lg bg-[var(--accent)] shadow-xs"
                       />
                     )}
                     <span className="relative z-10">{lvl}</span>
@@ -436,7 +434,10 @@ export function AdminIntelligenceView({
                     <Tooltip formatter={(val) => formatCurrency(Number(val ?? 0), sym)} />
                     <Bar dataKey="amount" radius={[8, 8, 0, 0]}>
                       {aging.buckets.map((b, idx) => (
-                        <Cell key={b.key} fill={BUCKET_COLORS[idx % BUCKET_COLORS.length]} />
+                        <Cell
+                          key={b.key}
+                          fill={['#10B981', settings.accentColor || '#2563EB', '#D97706', '#DC2626'][idx % 4]}
+                        />
                       ))}
                     </Bar>
                   </BarChart>
@@ -579,7 +580,7 @@ export function AdminIntelligenceView({
                   onClick={() => setAbcFilter(cls)}
                   className={`px-3.5 py-1.5 text-xs font-medium rounded-lg ${
                     abcFilter === cls
-                      ? 'bg-[#17191C] text-white dark:bg-white dark:text-[#101114]'
+                      ? 'bg-[var(--accent)] text-[var(--accent-foreground)]'
                       : 'text-[#858B95]'
                   }`}
                 >
@@ -623,7 +624,7 @@ export function AdminIntelligenceView({
                               row.abcClass === 'A'
                                 ? 'text-emerald-600 dark:text-emerald-400'
                                 : row.abcClass === 'B'
-                                ? 'text-blue-600 dark:text-blue-400'
+                                ? 'text-[var(--accent)]'
                                 : 'text-[#858B95]'
                             }
                           >
@@ -721,7 +722,7 @@ export function AdminIntelligenceView({
               <button
                 type="submit"
                 disabled={restocking}
-                className="px-5 py-2 rounded-xl text-xs font-semibold text-white bg-[var(--accent)] disabled:opacity-50"
+                className="px-5 py-2 rounded-xl text-xs font-semibold text-[var(--accent-foreground)] bg-[var(--accent)] disabled:opacity-50"
               >
                 {restocking ? 'Updating Stock...' : 'Add Stock Now'}
               </button>

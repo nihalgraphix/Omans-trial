@@ -328,7 +328,7 @@ export function NotificationPopover({
                     onClick={() => setActiveTab('inbox')}
                     className={`relative pb-3 text-[13px] inline-flex items-center gap-1.5 transition-colors whitespace-nowrap ${
                       activeTab === 'inbox'
-                        ? 'font-semibold text-[#17191C] dark:text-white'
+                        ? 'font-semibold text-[var(--accent)]'
                         : 'font-medium text-[#858B95] hover:text-[#17191C] dark:hover:text-white'
                     }`}
                   >
@@ -336,7 +336,7 @@ export function NotificationPopover({
                     <span
                       className={`min-w-[20px] h-[20px] px-1.5 rounded-full text-[11px] font-mono-num font-semibold inline-flex items-center justify-center ${
                         activeTab === 'inbox' || partitioned.inboxUnreadCount > 0
-                          ? 'bg-[#17191C] text-white dark:bg-[#F5F5F5] dark:text-[#101114]'
+                          ? 'bg-[var(--accent)] text-[var(--accent-foreground)]'
                           : 'bg-[#F0F1F4] dark:bg-[#262931] text-[#6B7280] dark:text-[#A1A5AE]'
                       }`}
                     >
@@ -345,7 +345,7 @@ export function NotificationPopover({
                         : partitioned.inbox.length}
                     </span>
                     {activeTab === 'inbox' && (
-                      <span className="absolute left-0 right-0 -bottom-px h-[2px] rounded-full bg-[#17191C] dark:bg-white" />
+                      <span className="absolute left-0 right-0 -bottom-px h-[2px] rounded-full bg-[var(--accent)]" />
                     )}
                   </button>
 
@@ -356,7 +356,7 @@ export function NotificationPopover({
                     onClick={() => setActiveTab('general')}
                     className={`relative pb-3 text-[13px] inline-flex items-center gap-1.5 transition-colors whitespace-nowrap ${
                       activeTab === 'general'
-                        ? 'font-semibold text-[#17191C] dark:text-white'
+                        ? 'font-semibold text-[var(--accent)]'
                         : 'font-medium text-[#858B95] hover:text-[#17191C] dark:hover:text-white'
                     }`}
                   >
@@ -365,7 +365,7 @@ export function NotificationPopover({
                       {partitioned.general.length}
                     </span>
                     {activeTab === 'general' && (
-                      <span className="absolute left-0 right-0 -bottom-px h-[2px] rounded-full bg-[#17191C] dark:bg-white" />
+                      <span className="absolute left-0 right-0 -bottom-px h-[2px] rounded-full bg-[var(--accent)]" />
                     )}
                   </button>
 
@@ -381,7 +381,7 @@ export function NotificationPopover({
                     onClick={() => setActiveTab('archived')}
                     className={`relative pb-3 text-[13px] inline-flex items-center gap-1.5 transition-colors whitespace-nowrap ${
                       activeTab === 'archived'
-                        ? 'font-semibold text-[#17191C] dark:text-white'
+                        ? 'font-semibold text-[var(--accent)]'
                         : 'font-medium text-[#858B95] hover:text-[#17191C] dark:hover:text-white'
                     }`}
                   >
@@ -392,7 +392,7 @@ export function NotificationPopover({
                       </span>
                     )}
                     {activeTab === 'archived' && (
-                      <span className="absolute left-0 right-0 -bottom-px h-[2px] rounded-full bg-[#17191C] dark:bg-white" />
+                      <span className="absolute left-0 right-0 -bottom-px h-[2px] rounded-full bg-[var(--accent)]" />
                     )}
                   </button>
                 </div>

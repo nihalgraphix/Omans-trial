@@ -334,7 +334,7 @@ export function AdminOrdersView() {
                 onClick={() => setViewMode('table')}
                 className={`px-3 py-1.5 rounded-lg text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap ${
                   viewMode === 'table'
-                    ? 'bg-[#17191C] text-white dark:bg-[#F5F5F5] dark:text-[#101114]'
+                    ? 'bg-[var(--accent)] text-[var(--accent-foreground)]'
                     : 'text-[#858B95]'
                 }`}
               >
@@ -346,7 +346,7 @@ export function AdminOrdersView() {
                 onClick={() => setViewMode('pipeline')}
                 className={`px-3 py-1.5 rounded-lg text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap ${
                   viewMode === 'pipeline'
-                    ? 'bg-[#17191C] text-white dark:bg-[#F5F5F5] dark:text-[#101114]'
+                    ? 'bg-[var(--accent)] text-[var(--accent-foreground)]'
                     : 'text-[#858B95]'
                 }`}
               >
@@ -392,7 +392,7 @@ export function AdminOrdersView() {
                     onClick={() => setStatusFilter(st)}
                     className={`relative px-3 py-1.5 text-xs font-medium rounded-lg whitespace-nowrap transition-colors ${
                       isActive
-                        ? 'text-white dark:text-[#101114]'
+                        ? 'text-[var(--accent-foreground)]'
                         : 'text-[#858B95] hover:text-[#17191C] dark:hover:text-white'
                     }`}
                   >
@@ -400,7 +400,7 @@ export function AdminOrdersView() {
                       <motion.span
                         layoutId="orders-status-filter-pill"
                         transition={LIQUID_SPRING}
-                        className="absolute inset-0 rounded-lg bg-[#17191C] dark:bg-white shadow-sm"
+                        className="absolute inset-0 rounded-lg bg-[var(--accent)] shadow-sm"
                       />
                     )}
                     <span className="relative z-10">{st}</span>
@@ -440,7 +440,7 @@ export function AdminOrdersView() {
               type="button"
               disabled={bulkBusy}
               onClick={() => void handleBulkApprove()}
-              className="px-3 py-1.5 rounded-lg text-xs font-semibold bg-[var(--accent)] text-white disabled:opacity-50 whitespace-nowrap"
+              className="px-3 py-1.5 rounded-lg text-xs font-semibold bg-[var(--accent)] text-[var(--accent-foreground)] disabled:opacity-50 whitespace-nowrap"
             >
               Bulk Approve Pending
             </button>
@@ -448,7 +448,7 @@ export function AdminOrdersView() {
               type="button"
               disabled={bulkBusy}
               onClick={() => void handleBulkAdvance()}
-              className="px-3 py-1.5 rounded-lg text-xs font-semibold bg-[#17191C] text-white dark:bg-white dark:text-[#101114] disabled:opacity-50 whitespace-nowrap"
+              className="px-3 py-1.5 rounded-lg text-xs font-semibold bg-[var(--accent)] text-[var(--accent-foreground)] disabled:opacity-50 whitespace-nowrap"
             >
               Advance Stage
             </button>
@@ -570,7 +570,7 @@ export function AdminOrdersView() {
                                 stage.next === 'Delivered' ? { recipientName: ord.shopName } : undefined
                               )
                             }
-                            className="w-full py-1.5 rounded-lg text-[11px] font-semibold bg-[var(--accent)] text-white hover:opacity-95 disabled:opacity-60 inline-flex items-center justify-center gap-1"
+                            className="w-full py-1.5 rounded-lg text-[11px] font-semibold bg-[var(--accent)] text-[var(--accent-foreground)] hover:opacity-95 disabled:opacity-60 inline-flex items-center justify-center gap-1"
                           >
                             <span>{busyOrderId === ord.id ? 'Updating...' : stage.nextLabel}</span>
                             <ArrowRight className="w-3 h-3" />
@@ -710,7 +710,7 @@ export function AdminOrdersView() {
                                 onClick={() =>
                                   void handleQuickStatusUpdate(o, 'Approved', 'Order approved for delivery')
                                 }
-                                className="px-2.5 py-1.5 rounded-lg text-xs font-semibold text-white bg-[var(--accent)] hover:opacity-95 disabled:opacity-60"
+                                className="px-2.5 py-1.5 rounded-lg text-xs font-semibold text-[var(--accent-foreground)] bg-[var(--accent)] hover:opacity-95 disabled:opacity-60"
                               >
                                 {busyOrderId === o.id ? 'Approving...' : 'Approve'}
                               </button>
@@ -949,7 +949,7 @@ export function AdminOrdersView() {
                           ? 'border border-red-200 dark:border-red-500/30 text-red-600 dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-500/10'
                           : nextSt === 'Delivered'
                           ? 'bg-emerald-600 text-white hover:bg-emerald-700'
-                          : 'bg-[var(--accent)] text-white hover:opacity-95'
+                          : 'bg-[var(--accent)] text-[var(--accent-foreground)] hover:opacity-95'
                       }`}
                     >
                       {busyOrderId === liveSelected.id
@@ -1239,7 +1239,7 @@ export function AdminOrdersView() {
               </button>
               <button
                 type="submit"
-                className="px-5 py-2 rounded-xl text-xs font-semibold text-white bg-[var(--accent)] hover:opacity-95"
+                className="px-5 py-2 rounded-xl text-xs font-semibold text-[var(--accent-foreground)] bg-[var(--accent)] hover:opacity-95"
               >
                 Save Order Changes
               </button>
@@ -1528,7 +1528,7 @@ export function AdminProductsView() {
             <button
               type="button"
               onClick={openNew}
-              className="px-4 py-2 rounded-xl text-xs font-semibold text-white bg-[var(--accent)] inline-flex items-center gap-1.5 whitespace-nowrap shrink-0"
+              className="px-4 py-2 rounded-xl text-xs font-semibold text-[var(--accent-foreground)] bg-[var(--accent)] inline-flex items-center gap-1.5 whitespace-nowrap shrink-0"
             >
               <Plus className="w-3.5 h-3.5" />
               <span>Add Product</span>
@@ -1543,7 +1543,7 @@ export function AdminProductsView() {
             type="button"
             onClick={() => setCatFilter('All')}
             className={`px-3 py-1.5 text-xs font-medium rounded-lg ${
-              catFilter === 'All' ? 'bg-[#17191C] text-white dark:bg-white dark:text-[#101114]' : 'text-[#858B95]'
+              catFilter === 'All' ? 'bg-[var(--accent)] text-[var(--accent-foreground)]' : 'text-[#858B95]'
             }`}
           >
             All Categories
@@ -1554,7 +1554,7 @@ export function AdminProductsView() {
               type="button"
               onClick={() => setCatFilter(c.id)}
               className={`px-3 py-1.5 text-xs font-medium rounded-lg inline-flex items-center gap-1.5 ${
-                catFilter === c.id ? 'bg-[#17191C] text-white dark:bg-white dark:text-[#101114]' : 'text-[#858B95]'
+                catFilter === c.id ? 'bg-[var(--accent)] text-[var(--accent-foreground)]' : 'text-[#858B95]'
               }`}
             >
               {c.imageUrl && <CategoryIcon src={c.imageUrl} name={c.name} size="xs" />}
@@ -1580,7 +1580,7 @@ export function AdminProductsView() {
               type="button"
               onClick={() => setLayoutMode('grid')}
               aria-label="Grid view"
-              className={`p-1.5 rounded-lg ${layoutMode === 'grid' ? 'bg-[#17191C] text-white dark:bg-white dark:text-[#101114]' : 'text-[#858B95]'}`}
+              className={`p-1.5 rounded-lg ${layoutMode === 'grid' ? 'bg-[var(--accent)] text-[var(--accent-foreground)]' : 'text-[#858B95]'}`}
             >
               <LayoutGrid className="w-3.5 h-3.5" />
             </button>
@@ -1588,7 +1588,7 @@ export function AdminProductsView() {
               type="button"
               onClick={() => setLayoutMode('table')}
               aria-label="Table view"
-              className={`p-1.5 rounded-lg ${layoutMode === 'table' ? 'bg-[#17191C] text-white dark:bg-white dark:text-[#101114]' : 'text-[#858B95]'}`}
+              className={`p-1.5 rounded-lg ${layoutMode === 'table' ? 'bg-[var(--accent)] text-[var(--accent-foreground)]' : 'text-[#858B95]'}`}
             >
               <List className="w-3.5 h-3.5" />
             </button>
@@ -1786,7 +1786,7 @@ export function AdminProductsView() {
                 <Download className="w-3.5 h-3.5" />
                 <span>Sample CSV</span>
               </button>
-              <label className="px-3 py-1.5 rounded-lg bg-[#17191C] text-white dark:bg-white dark:text-[#101114] font-semibold cursor-pointer inline-flex items-center gap-1.5">
+              <label className="px-3 py-1.5 rounded-lg bg-[var(--accent)] text-[var(--accent-foreground)] font-semibold cursor-pointer inline-flex items-center gap-1.5">
                 <Upload className="w-3.5 h-3.5" />
                 <span>Choose CSV File</span>
                 <input type="file" accept=".csv,.txt" onChange={handleCsvFileUpload} className="hidden" />
@@ -1860,7 +1860,7 @@ export function AdminProductsView() {
                 type="button"
                 disabled={importingCsv || parsedCsv.validRows.length === 0}
                 onClick={() => void handleConfirmBulkImport()}
-                className="px-5 py-2 rounded-xl text-xs font-semibold text-white bg-[var(--accent)] disabled:opacity-40"
+                className="px-5 py-2 rounded-xl text-xs font-semibold text-[var(--accent-foreground)] bg-[var(--accent)] disabled:opacity-40"
               >
                 {importingCsv ? 'Importing...' : `Import ${parsedCsv.validRows.length} Products`}
               </button>
@@ -1897,7 +1897,7 @@ export function AdminProductsView() {
                     }}
                     className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold inline-flex items-center gap-1 transition-colors ${
                       imageMode === 'upload'
-                        ? 'bg-[#17191C] text-white dark:bg-white dark:text-[#101114]'
+                        ? 'bg-[var(--accent)] text-[var(--accent-foreground)]'
                         : 'text-[#858B95] hover:text-[#17191C] dark:hover:text-white'
                     }`}
                   >
@@ -1915,7 +1915,7 @@ export function AdminProductsView() {
                     }}
                     className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold inline-flex items-center gap-1 transition-colors ${
                       imageMode === 'url'
-                        ? 'bg-[#17191C] text-white dark:bg-white dark:text-[#101114]'
+                        ? 'bg-[var(--accent)] text-[var(--accent-foreground)]'
                         : 'text-[#858B95] hover:text-[#17191C] dark:hover:text-white'
                     }`}
                   >
@@ -2098,7 +2098,7 @@ export function AdminProductsView() {
               <button
                 type="submit"
                 disabled={uploadingImage || savingProduct}
-                className="px-5 py-2 rounded-xl text-xs font-semibold text-white bg-[var(--accent)] disabled:opacity-50 inline-flex items-center gap-1.5"
+                className="px-5 py-2 rounded-xl text-xs font-semibold text-[var(--accent-foreground)] bg-[var(--accent)] disabled:opacity-50 inline-flex items-center gap-1.5"
               >
                 {savingProduct && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
                 <span>{savingProduct ? 'Saving...' : 'Save Product'}</span>
@@ -2266,7 +2266,7 @@ export function AdminCategoriesView() {
           <button
             type="button"
             onClick={() => openCategoryModal()}
-            className="px-4 py-2 rounded-xl text-xs font-semibold text-white bg-[var(--accent)] inline-flex items-center gap-1.5 whitespace-nowrap shrink-0"
+            className="px-4 py-2 rounded-xl text-xs font-semibold text-[var(--accent-foreground)] bg-[var(--accent)] inline-flex items-center gap-1.5 whitespace-nowrap shrink-0"
           >
             <Plus className="w-3.5 h-3.5" />
             <span>Add Category with Icon</span>
@@ -2292,7 +2292,7 @@ export function AdminCategoriesView() {
         />
         <button
           type="submit"
-          className="px-5 py-2 rounded-xl text-xs font-semibold text-white bg-[var(--accent)] whitespace-nowrap"
+          className="px-5 py-2 rounded-xl text-xs font-semibold text-[var(--accent-foreground)] bg-[var(--accent)] whitespace-nowrap"
         >
           Add Category
         </button>
@@ -2306,7 +2306,7 @@ export function AdminCategoriesView() {
             <button
               type="button"
               onClick={() => openCategoryModal()}
-              className="px-4 py-2 rounded-xl text-xs font-semibold text-white bg-[var(--accent)] inline-flex items-center gap-1.5"
+              className="px-4 py-2 rounded-xl text-xs font-semibold text-[var(--accent-foreground)] bg-[var(--accent)] inline-flex items-center gap-1.5"
             >
               <Plus className="w-3.5 h-3.5" />
               <span>Create Category</span>
@@ -2412,7 +2412,7 @@ export function AdminCategoriesView() {
                     }}
                     className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold inline-flex items-center gap-1 transition-colors ${
                       iconMode === 'upload'
-                        ? 'bg-[#17191C] text-white dark:bg-white dark:text-[#101114]'
+                        ? 'bg-[var(--accent)] text-[var(--accent-foreground)]'
                         : 'text-[#858B95] hover:text-[#17191C] dark:hover:text-white'
                     }`}
                   >
@@ -2430,7 +2430,7 @@ export function AdminCategoriesView() {
                     }}
                     className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold inline-flex items-center gap-1 transition-colors ${
                       iconMode === 'url'
-                        ? 'bg-[#17191C] text-white dark:bg-white dark:text-[#101114]'
+                        ? 'bg-[var(--accent)] text-[var(--accent-foreground)]'
                         : 'text-[#858B95] hover:text-[#17191C] dark:hover:text-white'
                     }`}
                   >
@@ -2593,7 +2593,7 @@ export function AdminCategoriesView() {
               <button
                 type="submit"
                 disabled={uploadingIcon || savingCat}
-                className="px-5 py-2 rounded-xl text-xs font-semibold text-white bg-[var(--accent)] disabled:opacity-50 inline-flex items-center gap-1.5"
+                className="px-5 py-2 rounded-xl text-xs font-semibold text-[var(--accent-foreground)] bg-[var(--accent)] disabled:opacity-50 inline-flex items-center gap-1.5"
               >
                 {savingCat && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
                 <span>{savingCat ? 'Saving...' : 'Save Category'}</span>
@@ -2764,7 +2764,7 @@ export function AdminInventoryView() {
                 onClick={() => setInvTab('pools')}
                 className={`px-3 py-1.5 rounded-lg text-xs font-semibold inline-flex items-center gap-1.5 ${
                   invTab === 'pools'
-                    ? 'bg-[#17191C] text-white dark:bg-white dark:text-[#101114]'
+                    ? 'bg-[var(--accent)] text-[var(--accent-foreground)]'
                     : 'text-[#858B95]'
                 }`}
               >
@@ -2776,7 +2776,7 @@ export function AdminInventoryView() {
                 onClick={() => setInvTab('movements')}
                 className={`px-3 py-1.5 rounded-lg text-xs font-semibold inline-flex items-center gap-1.5 ${
                   invTab === 'movements'
-                    ? 'bg-[#17191C] text-white dark:bg-white dark:text-[#101114]'
+                    ? 'bg-[var(--accent)] text-[var(--accent-foreground)]'
                     : 'text-[#858B95]'
                 }`}
               >
@@ -2851,7 +2851,7 @@ export function AdminInventoryView() {
                   onClick={() => setAlertFilter(tab.id)}
                   className={`px-2.5 py-1.5 rounded-lg text-xs font-medium inline-flex items-center gap-1.5 transition-colors ${
                     alertFilter === tab.id
-                      ? 'bg-[#17191C] text-white dark:bg-white dark:text-[#101114]'
+                      ? 'bg-[var(--accent)] text-[var(--accent-foreground)]'
                       : 'text-[#6B7280] dark:text-[#9CA3AF] hover:text-[#17191C] dark:hover:text-white'
                   }`}
                 >
@@ -2998,7 +2998,7 @@ export function AdminInventoryView() {
                                   type="button"
                                   onClick={() => void commitInlineMinEdit(p)}
                                   aria-label={`Save threshold for ${p.name}`}
-                                  className="p-1 rounded-md bg-[var(--accent)] text-white"
+                                  className="p-1 rounded-md bg-[var(--accent)] text-[var(--accent-foreground)]"
                                 >
                                   <Check className="w-3.5 h-3.5" />
                                 </button>
@@ -3072,7 +3072,7 @@ export function AdminInventoryView() {
                     onClick={() => setMoveFilter(t)}
                     className={`px-2.5 py-1 text-xs font-medium rounded-lg capitalize ${
                       moveFilter === t
-                        ? 'bg-[#17191C] text-white dark:bg-white dark:text-[#101114]'
+                        ? 'bg-[var(--accent)] text-[var(--accent-foreground)]'
                         : 'text-[#858B95]'
                     }`}
                   >
@@ -3205,7 +3205,7 @@ export function AdminInventoryView() {
             </div>
             <div className="flex justify-end gap-2">
               <button type="button" onClick={() => setAdjProd(null)} className="px-4 py-2 rounded-xl text-xs font-medium border border-[#E9EBEF] dark:border-[#30333A]">Cancel</button>
-              <button type="submit" className="px-5 py-2 rounded-xl text-xs font-semibold text-white bg-[var(--accent)]">Apply Adjustment</button>
+              <button type="submit" className="px-5 py-2 rounded-xl text-xs font-semibold text-[var(--accent-foreground)] bg-[var(--accent)]">Apply Adjustment</button>
             </div>
           </form>
         )}
@@ -3238,7 +3238,7 @@ export function AdminInventoryView() {
             </div>
             <div className="flex justify-end gap-2">
               <button type="button" onClick={() => setEditingMove(null)} className="px-4 py-2 rounded-xl text-xs font-medium border border-[#E9EBEF] dark:border-[#30333A]">Cancel</button>
-              <button type="submit" className="px-5 py-2 rounded-xl text-xs font-semibold text-white bg-[var(--accent)]">Save Note</button>
+              <button type="submit" className="px-5 py-2 rounded-xl text-xs font-semibold text-[var(--accent-foreground)] bg-[var(--accent)]">Save Note</button>
             </div>
           </form>
         )}

@@ -57,8 +57,7 @@ import {
 } from '../../components/ui/Primitives';
 import { ConfirmDeleteModal } from '../../components/ui/ConfirmDeleteModal';
 import { OrderProductsPopup } from '../../components/admin/OrderProductsPopup';
-
-const CHART_COLORS = ['#2563EB', '#16A34A', '#D97706', '#64748B', '#DC2626', '#7C3AED'];
+import { getChartPalette } from '../../utils/themeColor';
 
 const EXPENSE_CATEGORIES: ExpenseCategory[] = [
   'Fuel',
@@ -429,7 +428,7 @@ export function AdminOverview({ onNavigate }: { onNavigate: (tab: string) => voi
                       type="button"
                       disabled={busy}
                       onClick={() => void handleQuickOrderAction(ord.id, 'Approved')}
-                      className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-semibold bg-[var(--accent)] text-white hover:opacity-95 disabled:opacity-60"
+                      className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-semibold bg-[var(--accent)] text-[var(--accent-foreground)] hover:opacity-95 disabled:opacity-60"
                     >
                       <CheckCircle2 className="w-3.5 h-3.5" />
                       <span>{busy ? 'Updating...' : 'Approve'}</span>
@@ -516,7 +515,10 @@ export function AdminOverview({ onNavigate }: { onNavigate: (tab: string) => voi
                     paddingAngle={3}
                   >
                     {statusPie.map((entry, index) => (
-                      <Cell key={entry.name} fill={CHART_COLORS[index % CHART_COLORS.length]} />
+                      <Cell
+                        key={entry.name}
+                        fill={getChartPalette(settings.accentColor)[index % 6]}
+                      />
                     ))}
                   </Pie>
                   <Tooltip />
@@ -754,7 +756,7 @@ export function OnlineBusinessView({ onNavigate }: { onNavigate: (tab: string) =
           <button
             type="button"
             onClick={() => onNavigate('orders')}
-            className="px-4 py-2 rounded-xl text-xs font-semibold text-white bg-[var(--accent)] hover:opacity-95"
+            className="px-4 py-2 rounded-xl text-xs font-semibold text-[var(--accent-foreground)] bg-[var(--accent)] hover:opacity-95"
           >
             Open Order Fulfillment Desk
           </button>
@@ -987,7 +989,7 @@ export function OfflineBusinessView() {
                 }
                 setSaleModalOpen(true);
               }}
-              className="px-4 py-2 rounded-xl text-xs font-semibold text-white bg-[var(--accent)] hover:opacity-95 inline-flex items-center gap-1.5"
+              className="px-4 py-2 rounded-xl text-xs font-semibold text-[var(--accent-foreground)] bg-[var(--accent)] hover:opacity-95 inline-flex items-center gap-1.5"
             >
               <Plus className="w-3.5 h-3.5" />
               <span>Record Offline Sale</span>
@@ -1229,7 +1231,7 @@ export function OfflineBusinessView() {
           </div>
           <div className="flex justify-end gap-2 pt-2">
             <button type="button" onClick={() => setSaleModalOpen(false)} className="px-4 py-2 rounded-xl text-xs font-medium border border-[#E9EBEF] dark:border-[#30333A]">Cancel</button>
-            <button type="submit" className="px-5 py-2 rounded-xl text-xs font-semibold text-white bg-[var(--accent)]">Save Offline Sale</button>
+            <button type="submit" className="px-5 py-2 rounded-xl text-xs font-semibold text-[var(--accent-foreground)] bg-[var(--accent)]">Save Offline Sale</button>
           </div>
         </form>
       </Modal>
@@ -1279,7 +1281,7 @@ export function OfflineBusinessView() {
             >
               Cancel
             </button>
-            <button type="submit" className="px-5 py-2 rounded-xl text-xs font-semibold text-white bg-[var(--accent)]">
+            <button type="submit" className="px-5 py-2 rounded-xl text-xs font-semibold text-[var(--accent-foreground)] bg-[var(--accent)]">
               {editingExp ? 'Update Expense' : 'Save Expense'}
             </button>
           </div>
@@ -1335,7 +1337,7 @@ export function OfflineBusinessView() {
             </div>
             <div className="flex justify-end gap-2 pt-2">
               <button type="button" onClick={() => setEditingSale(null)} className="px-4 py-2 rounded-xl text-xs font-medium border border-[#E9EBEF] dark:border-[#30333A]">Cancel</button>
-              <button type="submit" className="px-5 py-2 rounded-xl text-xs font-semibold text-white bg-[var(--accent)]">Save Changes</button>
+              <button type="submit" className="px-5 py-2 rounded-xl text-xs font-semibold text-[var(--accent-foreground)] bg-[var(--accent)]">Save Changes</button>
             </div>
           </form>
         )}
@@ -1444,7 +1446,7 @@ export function CombinedBusinessView() {
                   onClick={() => setSourceFilter(src)}
                   className={`px-3 py-1.5 text-xs font-medium rounded-lg capitalize ${
                     sourceFilter === src
-                      ? 'bg-[#17191C] text-white dark:bg-white dark:text-[#101114]'
+                      ? 'bg-[var(--accent)] text-[var(--accent-foreground)]'
                       : 'text-[#858B95]'
                   }`}
                 >
@@ -1455,7 +1457,7 @@ export function CombinedBusinessView() {
             <button
               type="button"
               onClick={() => generateFinancialReportPdf(combined, expenses, offlineSales, settings, `${sourceFilter.toUpperCase()} · ${preset}`)}
-              className="px-4 py-2 rounded-xl text-xs font-semibold text-white bg-[var(--accent)] inline-flex items-center gap-1.5"
+              className="px-4 py-2 rounded-xl text-xs font-semibold text-[var(--accent-foreground)] bg-[var(--accent)] inline-flex items-center gap-1.5"
             >
               <FileText className="w-3.5 h-3.5" />
               <span>Statement PDF</span>

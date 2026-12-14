@@ -769,7 +769,12 @@ function AppShell() {
     <div className="flex flex-col h-full">
       <div className="px-4 py-4 flex items-center justify-between gap-2 border-b border-[#E9EBEF] dark:border-[#30333A]">
         <div className="flex items-center gap-2.5 min-w-0">
-          <BrandLogo src={settings.logoUrl} brandName={settings.brandName} size="md" />
+          <BrandLogo
+            src={settings.logoUrl}
+            brandName={settings.brandName}
+            size={compact ? 'sm' : 'md'}
+            className={compact ? 'max-w-[40px]' : ''}
+          />
           {!compact && (
             <div className="min-w-0">
               <div className="font-semibold text-sm truncate">{settings.brandName}</div>
@@ -830,7 +835,7 @@ function AppShell() {
                   title={compact ? item.label : undefined}
                   className={`relative w-full flex items-center justify-between gap-2.5 px-2.5 py-2 rounded-xl text-xs font-medium transition-colors duration-200 active:scale-[0.98] ${
                     active
-                      ? 'text-white dark:text-[#101114]'
+                      ? 'text-[var(--accent-foreground)]'
                       : 'text-[#525866] dark:text-[#A1A5AE] hover:bg-[#F7F8FA] dark:hover:bg-[#22252B] hover:text-[#17191C] dark:hover:text-white'
                   }`}
                 >
@@ -839,7 +844,7 @@ function AppShell() {
                       layoutId={`sidebar-active-pill-${layoutScope}`}
                       transition={LIQUID_SPRING}
                       aria-hidden="true"
-                      className="pointer-events-none absolute inset-0 rounded-xl bg-[#17191C] dark:bg-[#F5F5F5]"
+                      className="pointer-events-none absolute inset-0 rounded-xl bg-[var(--accent)] shadow-sm"
                     />
                   )}
                   <div className="relative z-10 flex items-center gap-2.5 min-w-0">
@@ -850,7 +855,7 @@ function AppShell() {
                     <span
                       className={`relative z-10 text-[10px] font-mono-num font-semibold px-1.5 py-0.5 rounded-md ${
                         active
-                          ? 'bg-white/20 text-white dark:bg-[#101114]/15 dark:text-[#101114]'
+                          ? 'bg-black/15 text-[var(--accent-foreground)]'
                           : 'bg-[var(--accent-soft)] text-[var(--accent)]'
                       }`}
                     >
@@ -885,7 +890,7 @@ function AppShell() {
                   className="w-8 h-8 rounded-xl object-cover shrink-0 border border-[#E9EBEF] dark:border-[#30333A]"
                 />
               ) : (
-                <span className="w-8 h-8 rounded-xl bg-[#17191C] text-white dark:bg-[#F5F5F5] dark:text-[#101114] text-xs font-semibold flex items-center justify-center shrink-0">
+                <span className="w-8 h-8 rounded-xl bg-[var(--accent)] text-[var(--accent-foreground)] text-xs font-semibold flex items-center justify-center shrink-0">
                   {getUserInitials(currentUser?.fullName, currentUser?.shopName)}
                 </span>
               )}
@@ -1146,7 +1151,7 @@ function AppShell() {
                     className="w-full h-full object-cover"
                   />
                 ) : (
-                  <span className="w-full h-full bg-[#17191C] text-white dark:bg-[#F5F5F5] dark:text-[#101114] text-xs font-semibold flex items-center justify-center">
+                  <span className="w-full h-full bg-[var(--accent)] text-[var(--accent-foreground)] text-xs font-semibold flex items-center justify-center">
                     {getUserInitials(currentUser?.fullName, currentUser?.shopName)}
                   </span>
                 )}
@@ -1222,8 +1227,8 @@ function AppShell() {
                     onClick={() => handleNavigate(item.id)}
                     className={`relative flex items-center justify-center min-h-[44px] rounded-full transition-colors duration-150 active:scale-95 ${
                       isActive
-                        ? 'text-[#111318] dark:text-white'
-                        : 'text-[#5A6170] dark:text-[#A8B0BE] hover:text-[#111318] dark:hover:text-white'
+                        ? 'text-[var(--accent)]'
+                        : 'text-[#5A6170] dark:text-[#A8B0BE] hover:text-[var(--accent)]'
                     }`}
                   >
                     {isActive && (
@@ -1235,9 +1240,9 @@ function AppShell() {
                       />
                     )}
                     <span className="relative z-10 flex items-center justify-center">
-                      <Icon className="w-[21px] h-[21px]" strokeWidth={isActive ? 2.15 : 1.8} />
+                      <Icon className="w-[21px] h-[21px]" strokeWidth={isActive ? 2.25 : 1.8} />
                       {item.badge > 0 && (
-                        <span className="absolute -top-1.5 -right-2.5 min-w-[16px] h-[16px] px-1 rounded-full bg-[#17191C] text-white dark:bg-white dark:text-[#101114] text-[9px] font-mono-num font-semibold flex items-center justify-center shadow-xs">
+                        <span className="absolute -top-1.5 -right-2.5 min-w-[16px] h-[16px] px-1 rounded-full bg-[var(--accent)] text-[var(--accent-foreground)] text-[9px] font-mono-num font-semibold flex items-center justify-center shadow-xs">
                           {item.badge}
                         </span>
                       )}

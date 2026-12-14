@@ -54,7 +54,7 @@ export function ShopAnalyticsView() {
 
   const totalSpend = activeOrders.reduce((s, o) => s + o.grandTotal, 0);
   const avgOrder = activeOrders.length > 0 ? totalSpend / activeOrders.length : 0;
-  const COLORS = [settings.accentColor || '#2563EB', '#10B981', '#F59E0B', '#6366F1', '#64748B'];
+  const COLORS = [settings.accentColor || '#2563EB', '#10B981', '#F59E0B', '#0F766E', '#64748B'];
 
   return (
     <div className="space-y-6">
@@ -172,7 +172,7 @@ export function ShopInvoicesView() {
                       <button
                         type="button"
                         onClick={() => generateOrderInvoicePdf(ord, settings, currentUser, 'download')}
-                        className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs rounded-xl bg-[var(--accent)] text-white"
+                        className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs rounded-xl bg-[var(--accent)] text-[var(--accent-foreground)]"
                       >
                         <Download className="w-3.5 h-3.5" />
                         Download

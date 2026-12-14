@@ -157,7 +157,7 @@ export function DailyDeliveryPlanPanel({
           <button
             type="button"
             onClick={() => generateDailyDeliveryPlanPdf(plan, settings)}
-            className="inline-flex items-center gap-2 px-4 py-2 text-xs font-semibold rounded-xl bg-[var(--accent)] text-white hover:opacity-95 whitespace-nowrap"
+            className="inline-flex items-center gap-2 px-4 py-2 text-xs font-semibold rounded-xl bg-[var(--accent)] text-[var(--accent-foreground)] hover:opacity-95 whitespace-nowrap"
           >
             <Download className="w-3.5 h-3.5" />
             <span>Download Day Plan PDF</span>
@@ -215,7 +215,7 @@ export function DailyDeliveryPlanPanel({
                     aria-pressed={isSelected}
                     className={`relative flex flex-col items-center justify-center py-1.5 min-h-[42px] rounded-xl text-xs transition-colors ${
                       isSelected
-                        ? 'bg-[var(--accent)] text-white font-semibold'
+                        ? 'bg-[var(--accent)] text-[var(--accent-foreground)] font-semibold'
                         : cell.isToday
                         ? 'bg-white dark:bg-[#191B20] ring-1 ring-[var(--accent)] font-semibold text-[#17191C] dark:text-[#F5F5F5]'
                         : cell.inCurrentMonth

@@ -1388,7 +1388,7 @@ export function NotificationsView() {
                 type="button"
                 onClick={() => setFilter('inbox')}
                 className={`px-3 py-1.5 text-xs font-medium rounded-lg ${
-                  filter === 'inbox' ? 'bg-[#17191C] text-white dark:bg-white dark:text-[#101114]' : 'text-[#858B95]'
+                  filter === 'inbox' ? 'bg-[var(--accent)] text-[var(--accent-foreground)]' : 'text-[#858B95]'
                 }`}
               >
                 Inbox ({partitioned.inbox.length})
@@ -1397,7 +1397,7 @@ export function NotificationsView() {
                 type="button"
                 onClick={() => setFilter('general')}
                 className={`px-3 py-1.5 text-xs font-medium rounded-lg ${
-                  filter === 'general' ? 'bg-[#17191C] text-white dark:bg-white dark:text-[#101114]' : 'text-[#858B95]'
+                  filter === 'general' ? 'bg-[var(--accent)] text-[var(--accent-foreground)]' : 'text-[#858B95]'
                 }`}
               >
                 General ({partitioned.general.length})
@@ -1406,7 +1406,7 @@ export function NotificationsView() {
                 type="button"
                 onClick={() => setFilter('unread')}
                 className={`px-3 py-1.5 text-xs font-medium rounded-lg ${
-                  filter === 'unread' ? 'bg-[#17191C] text-white dark:bg-white dark:text-[#101114]' : 'text-[#858B95]'
+                  filter === 'unread' ? 'bg-[var(--accent)] text-[var(--accent-foreground)]' : 'text-[#858B95]'
                 }`}
               >
                 Unread ({unreadCount})
@@ -1415,7 +1415,7 @@ export function NotificationsView() {
                 type="button"
                 onClick={() => setFilter('archived')}
                 className={`px-3 py-1.5 text-xs font-medium rounded-lg ${
-                  filter === 'archived' ? 'bg-[#17191C] text-white dark:bg-white dark:text-[#101114]' : 'text-[#858B95]'
+                  filter === 'archived' ? 'bg-[var(--accent)] text-[var(--accent-foreground)]' : 'text-[#858B95]'
                 }`}
               >
                 Archived ({partitioned.archived.length})

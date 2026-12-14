@@ -34,10 +34,31 @@
           var brand = rawBrand ? JSON.parse(rawBrand) : null;
           var brandName = (brand && typeof brand.brandName === 'string' && brand.brandName.trim()) || 'OMANS';
           var tagline = (brand && typeof brand.tagline === 'string' && brand.tagline.trim()) || 'Food Products';
-          var accent =
+          var rawAccent =
             window.localStorage.getItem('verve_accent_color') ||
             (brand && typeof brand.accentColor === 'string' && brand.accentColor) ||
-            '#1F6FEB';
+            '#2563EB';
+          var cleanHex = /^#?[0-9a-fA-F]{6}$/.test(rawAccent.trim())
+            ? '#' + rawAccent.trim().replace(/^#/, '').toUpperCase()
+            : '#2563EB';
+          var accent = cleanHex;
+          var num = parseInt(accent.slice(1), 16);
+          var ar = (num >> 16) & 255;
+          var ag = (num >> 8) & 255;
+          var ab = num & 255;
+          var toHex = function (v) { return Math.round(v * 0.86).toString(16).padStart(2, '0'); };
+          var accentHover = '#' + (toHex(ar) + toHex(ag) + toHex(ab)).toUpperCase();
+          var toLin = function (c) { var s = c / 255; return s <= 0.03928 ? s / 12.92 : Math.pow((s + 0.055) / 1.055, 2.4); };
+          var lum = 0.2126 * toLin(ar) + 0.7152 * toLin(ag) + 0.0722 * toLin(ab);
+          var accentFg = lum > 0.42 ? '#101114' : '#FFFFFF';
+          var docRoot = document.documentElement;
+          docRoot.style.setProperty('--accent', accent);
+          docRoot.style.setProperty('--accent-hover', accentHover);
+          docRoot.style.setProperty('--accent-soft', 'rgba(' + ar + ', ' + ag + ', ' + ab + ', 0.12)');
+          docRoot.style.setProperty('--accent-ring', 'rgba(' + ar + ', ' + ag + ', ' + ab + ', 0.30)');
+          docRoot.style.setProperty('--accent-border', 'rgba(' + ar + ', ' + ag + ', ' + ab + ', 0.28)');
+          docRoot.style.setProperty('--accent-rgb', ar + ', ' + ag + ', ' + ab);
+          docRoot.style.setProperty('--accent-foreground', accentFg);
           var logoUrl = (brand && typeof brand.logoUrl === 'string' && brand.logoUrl.trim()) || '';
 
           var isSafeLogo =
@@ -80,20 +101,12 @@
           logoWrap.style.cssText = 'display:flex;justify-content:center;margin-bottom:16px;';
 
           if (isSafeLogo) {
-            var badge = document.createElement('span');
-            badge.style.cssText =
-              'width:64px;height:64px;border-radius:16px;display:inline-flex;align-items:center;justify-content:center;overflow:hidden;padding:4px;background:' +
-              (isDark ? '#191B20' : '#FFFFFF') +
-              ';border:1px solid ' +
-              (isDark ? '#30333A' : '#E9EBEF') +
-              ';';
             var img = document.createElement('img');
             img.src = logoUrl;
             img.alt = brandName + ' logo';
             img.referrerPolicy = 'no-referrer';
-            img.style.cssText = 'width:100%;height:100%;object-fit:contain;';
-            badge.appendChild(img);
-            logoWrap.appendChild(badge);
+            img.style.cssText = 'height:76px;width:auto;max-width:220px;object-fit:contain;display:block;';
+            logoWrap.appendChild(img);
           } else {
             var parts = brandName.split(/\s+/).filter(Boolean);
             var monogram =
@@ -103,7 +116,9 @@
             var fallback = document.createElement('span');
             fallback.textContent = monogram || 'OM';
             fallback.style.cssText =
-              'width:64px;height:64px;border-radius:16px;display:inline-flex;align-items:center;justify-content:center;font-weight:700;font-size:18px;color:#FFFFFF;background:' +
+              'width:64px;height:64px;border-radius:16px;display:inline-flex;align-items:center;justify-content:center;font-weight:700;font-size:18px;color:' +
+              accentFg +
+              ';background:' +
               accent +
               ';';
             logoWrap.appendChild(fallback);

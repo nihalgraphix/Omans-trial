@@ -165,7 +165,13 @@ export function StatCard({
       <div className="flex items-center justify-between gap-2">
         <span className="text-xs font-medium text-[#858B95] dark:text-[#A1A5AE] truncate">{label}</span>
         {icon && (
-          <div className="w-8 h-8 rounded-xl bg-[#F7F8FA] dark:bg-[#22252B] text-[#858B95] dark:text-[#A1A5AE] flex items-center justify-center shrink-0">
+          <div
+            className={`w-8 h-8 rounded-xl flex items-center justify-center shrink-0 ${
+              tone === 'accent'
+                ? 'bg-[var(--accent-soft)] text-[var(--accent)]'
+                : 'bg-[#F7F8FA] dark:bg-[#22252B] text-[#858B95] dark:text-[#A1A5AE]'
+            }`}
+          >
             {icon}
           </div>
         )}
@@ -246,7 +252,7 @@ export function DateFilterBar({
                 onClick={() => onPresetChange(item.key)}
                 className={`relative px-3 py-1.5 text-xs font-medium rounded-lg transition-colors whitespace-nowrap shrink-0 ${
                   active
-                    ? 'text-white dark:text-[#101114]'
+                    ? 'text-[var(--accent-foreground)]'
                     : 'text-[#858B95] hover:text-[#17191C] dark:hover:text-white'
                 }`}
               >
@@ -255,7 +261,7 @@ export function DateFilterBar({
                     layoutId={`date-preset-pill-${layoutGroupId}`}
                     transition={LIQUID_SPRING}
                     aria-hidden="true"
-                    className="pointer-events-none absolute inset-0 rounded-lg bg-[#17191C] dark:bg-[#F5F5F5]"
+                    className="pointer-events-none absolute inset-0 rounded-lg bg-[var(--accent)] shadow-xs"
                   />
                 )}
                 <span className="relative z-10">{item.label}</span>
@@ -511,33 +517,36 @@ export function BrandLogo({
   const cleanSrc = (src || '').trim();
   const monogram = getBrandMonogram(brandName);
 
-  const sizeClass = {
-    sm: 'w-8 h-8 rounded-lg text-xs',
-    md: 'w-9 h-9 rounded-xl text-sm',
-    lg: 'w-12 h-12 rounded-2xl text-base',
-    xl: 'w-16 h-16 rounded-2xl text-lg',
+  const imageSizeClass = {
+    sm: 'h-9 max-w-[116px]',
+    md: 'h-12 max-w-[144px]',
+    lg: 'h-14 max-w-[180px]',
+    xl: 'h-20 max-w-[240px]',
+  }[size];
+
+  const fallbackSizeClass = {
+    sm: 'w-9 h-9 rounded-lg text-xs',
+    md: 'w-11 h-11 rounded-xl text-sm',
+    lg: 'w-14 h-14 rounded-2xl text-base',
+    xl: 'w-20 h-20 rounded-2xl text-lg',
   }[size];
 
   if (cleanSrc && !failed) {
     return (
-      <span
-        className={`${sizeClass} inline-flex items-center justify-center overflow-hidden shrink-0 border border-[#E9EBEF] dark:border-[#30333A] bg-white dark:bg-[#191B20] p-1 ${className}`}
-      >
-        <img
-          src={cleanSrc}
-          alt={`${brandName || 'Brand'} logo`}
-          referrerPolicy="no-referrer"
-          onError={() => setFailed(true)}
-          className="w-full h-full object-contain"
-        />
-      </span>
+      <img
+        src={cleanSrc}
+        alt={`${brandName || 'Brand'} logo`}
+        referrerPolicy="no-referrer"
+        onError={() => setFailed(true)}
+        className={`${imageSizeClass} w-auto object-contain shrink-0 select-none ${className}`}
+      />
     );
   }
 
   return (
     <span
       aria-label={`${brandName || 'Brand'} logo`}
-      className={`${sizeClass} bg-[var(--accent)] text-[var(--accent-foreground)] inline-flex items-center justify-center font-bold shrink-0 select-none ${className}`}
+      className={`${fallbackSizeClass} bg-[var(--accent)] text-[var(--accent-foreground)] inline-flex items-center justify-center font-bold shrink-0 select-none ${className}`}
     >
       {monogram}
     </span>

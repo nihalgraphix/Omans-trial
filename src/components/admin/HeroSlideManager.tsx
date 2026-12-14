@@ -107,7 +107,7 @@ export function HeroSlideManager({
             <span>Custom Hero Banner Slides ({slides.length}/{MAX_HERO_SLIDES})</span>
           </h3>
           <p className="text-xs text-[#858B95] mt-0.5">
-            Add custom storefront slides with your own uploaded banners or image URLs. Leave empty to open directly into the catalog without a hero banner.
+            Recommended banner resolution: <strong className="text-[#17191C] dark:text-[#F5F5F5]">1600 × 450 px</strong> (or 1920 × 540 px, ~16:5 wide landscape) via image URL, or <strong className="text-[#17191C] dark:text-[#F5F5F5]">960 × 300 px</strong> for direct file uploads (auto-resized to 960 px max width). Leave empty to open directly into the catalog.
           </p>
         </div>
 

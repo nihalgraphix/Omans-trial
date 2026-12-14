@@ -6,6 +6,8 @@
   --accent-hover: #1D4ED8;
   --accent-soft: rgba(37, 99, 235, 0.12);
   --accent-ring: rgba(37, 99, 235, 0.30);
+  --accent-border: rgba(37, 99, 235, 0.28);
+  --accent-rgb: 37, 99, 235;
   --accent-foreground: #FFFFFF;
   --surface-bg: #F7F8FA;
   --surface-card: #FFFFFF;
@@ -89,6 +91,18 @@
     transition: background-color 240ms var(--ease-liquid), border-color 240ms var(--ease-liquid);
   }
 
+  input,
+  select,
+  textarea,
+  progress {
+    accent-color: var(--accent);
+  }
+
+  ::selection {
+    background-color: var(--accent-soft);
+    color: var(--text-primary);
+  }
+
   button:focus-visible,
   a:focus-visible,
   input:focus-visible,
@@ -96,6 +110,13 @@
   textarea:focus-visible {
     outline: 2px solid var(--accent);
     outline-offset: 2px;
+  }
+
+  input:focus,
+  select:focus,
+  textarea:focus {
+    border-color: var(--accent);
+    box-shadow: 0 0 0 3px var(--accent-soft);
   }
 
   .font-mono-num {
@@ -278,7 +299,7 @@ tbody tr {
 }
 
 ::-webkit-scrollbar-thumb:hover {
-  background: rgba(133, 139, 149, 0.52);
+  background: var(--accent-ring);
 }
 
 @media (prefers-reduced-motion: reduce) {

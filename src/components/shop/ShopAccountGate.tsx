@@ -176,7 +176,7 @@ export function ShopAccountGate({
           <button
             type="button"
             onClick={onSignIn}
-            className="inline-flex items-center gap-2 px-5 py-2.5 text-sm font-semibold rounded-xl bg-[var(--accent)] text-white hover:opacity-95 transition-opacity"
+            className="inline-flex items-center gap-2 px-5 py-2.5 text-sm font-semibold rounded-xl bg-[var(--accent)] text-[var(--accent-foreground)] hover:opacity-95 transition-opacity"
           >
             <Lock className="w-4 h-4" />
             <span>Sign In or Create Shop Account</span>

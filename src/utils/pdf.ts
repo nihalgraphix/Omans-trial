@@ -12,6 +12,7 @@ import type {
 import type { CombinedFinancialMetrics, ComputedLedgerRow } from './accounting';
 import { formatDisplayDate, formatLongDisplayDate, type DailyDeliveryPlan } from './deliveryDayPlan';
 import { classifyBalanceStatus, getLedgerEntryMeta } from './ledgerEngine';
+import { hexToRgb } from './themeColor';
 
 function fmt(amount: number, symbol = 'Rs.'): string {
   const safeSymbol = symbol === '₹' ? 'Rs.' : symbol;
@@ -22,8 +23,11 @@ function fmt(amount: number, symbol = 'Rs.'): string {
 }
 
 function addHeader(doc: jsPDF, settings: SiteSettings, title: string, subtitle: string) {
+  const accent = hexToRgb(settings.accentColor || '#2563EB');
   doc.setFillColor(23, 25, 28);
-  doc.rect(0, 0, 210, 32, 'F');
+  doc.rect(0, 0, 210, 30, 'F');
+  doc.setFillColor(accent.r, accent.g, accent.b);
+  doc.rect(0, 30, 210, 2.2, 'F');
   doc.setTextColor(255, 255, 255);
   doc.setFontSize(17);
   doc.setFont('helvetica', 'bold');
