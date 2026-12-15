@@ -60,6 +60,11 @@ import {
   roundMoney,
 } from '../../utils/accounting';
 import { isStorefrontStockEnforced } from '../../utils/inventory';
+import {
+  computeUnifiedFinanceSummary,
+  resolveUnifiedPaymentsTab,
+  type UnifiedFinanceTab,
+} from '../../utils/unifiedPaymentsLedger';
 import { AdminLedgerWorkspace } from '../../components/ledger/LedgerStatementWorkspace';
 import {
   getLocalDateKey,
@@ -138,11 +143,18 @@ function PaymentCollectionBadge({ status }: { status: PaymentCollectionStatus })
   );
 }
 
-export function AdminPaymentsView() {
+export function AdminPaymentsView({
+  initialTab,
+  initialShopId,
+}: {
+  initialTab?: UnifiedFinanceTab | null;
+  initialShopId?: string | null;
+} = {}) {
   const {
     payments,
     users,
     orders,
+    shopLedgers,
     offlineSales,
     settings,
     recordCashPayment,
@@ -151,7 +163,27 @@ export function AdminPaymentsView() {
   } = useApp();
   const sym = settings.currencySymbol;
 
-  const [collectionChannelTab, setCollectionChannelTab] = useState<'online' | 'offline'>('online');
+  const [activeFinanceTab, setActiveFinanceTab] = useState<UnifiedFinanceTab>(() =>
+    resolveUnifiedPaymentsTab(initialTab, initialShopId)
+  );
+  const [focusedLedgerShopId, setFocusedLedgerShopId] = useState<string | null>(
+    initialShopId || null
+  );
+
+  useEffect(() => {
+    if (initialShopId) {
+      setFocusedLedgerShopId(initialShopId);
+      setActiveFinanceTab(initialTab || 'ledgers');
+    } else if (initialTab) {
+      setActiveFinanceTab(initialTab);
+    }
+  }, [initialTab, initialShopId]);
+
+  const openLedgerForShop = (targetShopId: string) => {
+    setFocusedLedgerShopId(targetShopId);
+    setActiveFinanceTab('ledgers');
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
 
   // Inline Order Dropdown Confirmation Desk state
   const [queueFilter, setQueueFilter] = useState<'all' | 'Not Completed' | 'Pending Payment'>('all');
@@ -230,19 +262,38 @@ export function AdminPaymentsView() {
     [offlinePendingDues]
   );
 
+  const unifiedSummary = useMemo(
+    () =>
+      computeUnifiedFinanceSummary({
+        orders,
+        payments,
+        offlineSales,
+        shops,
+        shopLedgers,
+        calendarFilter,
+      }),
+    [orders, payments, offlineSales, shops, shopLedgers, calendarFilter]
+  );
+
   const paymentActivityDates = useMemo(
     () => [
       ...payments.map((p) => p.createdAt),
       ...activeOrders.map((o) => o.createdAt),
+      ...shopLedgers.map((l) => l.createdAt),
       ...activeOfflineSales.map((s) => s.createdAt),
     ],
-    [payments, activeOrders, activeOfflineSales]
+    [payments, activeOrders, shopLedgers, activeOfflineSales]
   );
 
   const dateFilteredOfflineSalesCount = useMemo(
     () =>
       activeOfflineSales.filter((s) => isIsoInCalendarFilter(s.createdAt, calendarFilter)).length,
     [activeOfflineSales, calendarFilter]
+  );
+
+  const dateFilteredLedgerEntriesCount = useMemo(
+    () => shopLedgers.filter((l) => isIsoInCalendarFilter(l.createdAt, calendarFilter)).length,
+    [shopLedgers, calendarFilter]
   );
 
   const dateFilteredPayments = useMemo(
@@ -270,19 +321,6 @@ export function AdminPaymentsView() {
   const queuePendingPaymentCount = useMemo(
     () => unconfirmedOrders.filter((o) => getOrderPaymentCollectionState(o).status === 'Pending Payment').length,
     [unconfirmedOrders]
-  );
-
-  const notCompletedCount = useMemo(
-    () => dateFilteredActiveOrders.filter((o) => getOrderPaymentCollectionState(o).status === 'Not Completed').length,
-    [dateFilteredActiveOrders]
-  );
-  const pendingPaymentCount = useMemo(
-    () => dateFilteredActiveOrders.filter((o) => getOrderPaymentCollectionState(o).status === 'Pending Payment').length,
-    [dateFilteredActiveOrders]
-  );
-  const completedOrdersCount = useMemo(
-    () => dateFilteredActiveOrders.filter((o) => getOrderPaymentCollectionState(o).status === 'Completed').length,
-    [dateFilteredActiveOrders]
   );
 
   // Keep selected dropdown order valid whenever orders change (e.g. once an order becomes Completed and leaves the dropdown!)
@@ -343,8 +381,6 @@ export function AdminPaymentsView() {
     () => unpaidOrdersForModalShop.find((o) => o.id === orderId) || null,
     [unpaidOrdersForModalShop, orderId]
   );
-
-  const totalCollected = dateFilteredPayments.reduce((sum, p) => sum + p.amount, 0);
 
   // Resolve items & live/saved status for every payment record (including legacy records via ordersById fallback)
   const enrichedPayments = useMemo(() => {
@@ -479,12 +515,12 @@ export function AdminPaymentsView() {
   };
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-5">
       <SectionHeader
-        title="Cash Payments & Collections"
-        description="Inspect every shop order code, ordered products, quantities, and confirm cash received. Orders stay in the confirmation dropdown until fully paid."
+        title="Payments & Shop Ledgers"
+        description="One unified finance hub for order cash confirmations, shop running ledgers, statements, and offline wholesale due collections."
         actions={
-          <>
+          <div className="flex flex-wrap items-center gap-2">
             <button
               type="button"
               onClick={() =>
@@ -518,144 +554,189 @@ export function AdminPaymentsView() {
                   ])
                 )
               }
-              className="inline-flex items-center gap-2 px-4 py-2.5 text-sm font-medium rounded-xl border border-[#E9EBEF] dark:border-[#30333A] bg-white dark:bg-[#191B20]"
+              className="inline-flex items-center gap-2 px-3.5 py-2 text-xs font-semibold rounded-xl border border-[#E9EBEF] dark:border-[#30333A] bg-white dark:bg-[#191B20] hover:border-[var(--accent)]"
             >
-              <Download className="w-4 h-4" />
-              Export CSV
+              <Download className="w-3.5 h-3.5" />
+              <span>Export Receipts CSV</span>
             </button>
             <button
               type="button"
               onClick={() => {
-                const firstShop = shops[0]?.uid || '';
-                setShopId(firstShop);
+                const defaultShop = focusedLedgerShopId || shops[0]?.uid || '';
+                setShopId(defaultShop);
                 setOrderId('');
                 setAmount('');
                 setModalOpen(true);
               }}
-              className="inline-flex items-center gap-2 px-4 py-2.5 text-sm font-medium rounded-xl bg-[var(--accent)] text-[var(--accent-foreground)]"
+              className="inline-flex items-center gap-2 px-4 py-2 text-xs font-semibold rounded-xl bg-[var(--accent)] text-[var(--accent-foreground)] hover:opacity-95"
             >
-              <Plus className="w-4 h-4" />
-              General Collection
+              <Plus className="w-3.5 h-3.5" />
+              <span>Record Payment</span>
             </button>
-          </>
+          </div>
         }
       />
 
-      {/* Online vs Offline Collections Channel Switcher */}
-      <div
-        role="tablist"
-        aria-label="Payment collection channel tabs"
-        className="inline-flex flex-wrap p-1 rounded-2xl bg-white dark:bg-[#191B20] border border-[#E9EBEF] dark:border-[#30333A] gap-1"
-      >
-        <button
-          type="button"
-          role="tab"
-          aria-selected={collectionChannelTab === 'online'}
-          onClick={() => setCollectionChannelTab('online')}
-          className={`inline-flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-semibold transition-colors ${
-            collectionChannelTab === 'online'
-              ? 'bg-[var(--accent)] text-[var(--accent-foreground)]'
-              : 'text-[#858B95] hover:text-[#17191C] dark:hover:text-white'
-          }`}
-        >
-          <Banknote className="w-3.5 h-3.5" />
-          <span>Online Collections</span>
-          {unconfirmedOrders.length > 0 && (
-            <span
-              className={`px-1.5 py-0.5 rounded-full text-[10px] font-mono-num ${
-                collectionChannelTab === 'online'
-                  ? 'bg-white/20 text-current'
-                  : 'bg-[#F7F8FA] dark:bg-[#22252B] text-[#5B606A] dark:text-[#C4C8D0]'
-              }`}
-            >
-              {unconfirmedOrders.length}
-            </span>
-          )}
-        </button>
-
-        <button
-          type="button"
-          role="tab"
-          aria-selected={collectionChannelTab === 'offline'}
-          onClick={() => setCollectionChannelTab('offline')}
-          className={`inline-flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-semibold transition-colors ${
-            collectionChannelTab === 'offline'
-              ? 'bg-[var(--accent)] text-[var(--accent-foreground)]'
-              : 'text-[#858B95] hover:text-[#17191C] dark:hover:text-white'
-          }`}
-        >
-          <Store className="w-3.5 h-3.5" />
-          <span>Offline Collections</span>
-          {offlinePendingDues.length > 0 && (
-            <span
-              className={`px-1.5 py-0.5 rounded-full text-[10px] font-mono-num font-semibold ${
-                collectionChannelTab === 'offline'
-                  ? 'bg-white/20 text-current'
-                  : 'bg-amber-100 text-amber-800 dark:bg-amber-500/20 dark:text-amber-300'
-              }`}
-            >
-              {offlinePendingDues.length} due · {formatCurrency(offlinePendingDueTotal, sym)}
-            </span>
-          )}
-        </button>
-      </div>
-
-      <FinanceCalendarFilter
-        value={calendarFilter}
-        onChange={setCalendarFilter}
-        activityDates={paymentActivityDates}
-        matchCount={
-          collectionChannelTab === 'offline'
-            ? dateFilteredOfflineSalesCount
-            : historyTab === 'records'
-            ? filteredPayments.length
-            : filteredAllOrders.length
-        }
-        itemLabel={
-          collectionChannelTab === 'offline'
-            ? 'offline bills'
-            : historyTab === 'records'
-            ? 'receipts'
-            : 'orders'
-        }
-        ariaLabel="Payments and collections calendar filter"
-      />
-
-      {collectionChannelTab === 'offline' ? (
-        <OfflineCollectionsPanel calendarFilter={calendarFilter} />
-      ) : (
-        <>
-
+      {/* Unified All-Channel Financial Summary Strip */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
         <StatCard
-          label="Total Cash Confirmed"
-          value={formatCurrency(totalCollected, sym)}
-          subtext={`${dateFilteredPayments.length} saved payment receipt${dateFilteredPayments.length === 1 ? '' : 's'}`}
+          label="Total Receivables"
+          value={formatCurrency(unifiedSummary.totalReceivables, sym)}
+          subtext={`Online ${formatCurrency(unifiedSummary.onlineReceivables, sym)} · Offline ${formatCurrency(unifiedSummary.offlineReceivables, sym)}`}
+          tone={unifiedSummary.totalReceivables > 0 ? 'warning' : 'positive'}
+          icon={<AlertCircle className="w-4 h-4" />}
+        />
+        <StatCard
+          label="Cash Collected"
+          value={formatCurrency(unifiedSummary.totalCashCollectedPeriod, sym)}
+          subtext={`${unifiedSummary.onlineReceiptsCountPeriod} online receipt${unifiedSummary.onlineReceiptsCountPeriod === 1 ? '' : 's'} · ${unifiedSummary.offlineBillsCountPeriod} offline bill${unifiedSummary.offlineBillsCountPeriod === 1 ? '' : 's'}`}
           tone="positive"
           icon={<Banknote className="w-4 h-4" />}
         />
         <StatCard
-          label="Not Completed Orders"
-          value={String(notCompletedCount)}
-          subtext="No payment confirmed yet"
-          tone={notCompletedCount > 0 ? 'danger' : 'neutral'}
-          icon={<AlertCircle className="w-4 h-4" />}
-        />
-        <StatCard
-          label="Pending Payment Orders"
-          value={String(pendingPaymentCount)}
-          subtext="Partial amount received"
-          tone={pendingPaymentCount > 0 ? 'warning' : 'neutral'}
+          label="Open Order Queue"
+          value={String(unifiedSummary.openOnlineOrdersCount)}
+          subtext={`${unifiedSummary.notCompletedOnlineCount} unpaid · ${unifiedSummary.pendingPaymentOnlineCount} partial`}
+          tone={unifiedSummary.openOnlineOrdersCount > 0 ? 'warning' : 'positive'}
           icon={<Clock className="w-4 h-4" />}
         />
         <StatCard
-          label="Completed Orders"
-          value={String(completedOrdersCount)}
-          subtext="Confirmed equal to order total"
-          tone="positive"
+          label="Shop Ledger Health"
+          value={`${unifiedSummary.settledShopsCount} / ${unifiedSummary.totalShopsCount} Settled`}
+          subtext={
+            unifiedSummary.varianceShopsCount > 0
+              ? `${unifiedSummary.varianceShopsCount} account needs sync`
+              : `${unifiedSummary.shopsWithDuesCount} shop${unifiedSummary.shopsWithDuesCount === 1 ? '' : 's'} with due · Reconciled`
+          }
+          tone={unifiedSummary.varianceShopsCount > 0 ? 'warning' : 'positive'}
           icon={<CheckCircle2 className="w-4 h-4" />}
         />
       </div>
+
+      {/* Unified 3-Tab Switcher + Shared Floating Calendar */}
+      <div className="flex flex-col xl:flex-row xl:items-center justify-between gap-3">
+        <div
+          role="tablist"
+          aria-label="Payments and shop ledgers sections"
+          className="inline-flex flex-wrap p-1 rounded-2xl bg-white dark:bg-[#191B20] border border-[#E9EBEF] dark:border-[#30333A] gap-1 self-start"
+        >
+          <button
+            type="button"
+            role="tab"
+            aria-selected={activeFinanceTab === 'collections'}
+            onClick={() => setActiveFinanceTab('collections')}
+            className={`inline-flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-semibold transition-colors ${
+              activeFinanceTab === 'collections'
+                ? 'bg-[var(--accent)] text-[var(--accent-foreground)]'
+                : 'text-[#858B95] hover:text-[#17191C] dark:hover:text-white'
+            }`}
+          >
+            <Banknote className="w-3.5 h-3.5" />
+            <span>Order Collections</span>
+            {unconfirmedOrders.length > 0 && (
+              <span
+                className={`px-1.5 py-0.5 rounded-full text-[10px] font-mono-num ${
+                  activeFinanceTab === 'collections'
+                    ? 'bg-white/20 text-current'
+                    : 'bg-[#F7F8FA] dark:bg-[#22252B] text-[#5B606A] dark:text-[#C4C8D0]'
+                }`}
+              >
+                {unconfirmedOrders.length}
+              </span>
+            )}
+          </button>
+
+          <button
+            type="button"
+            role="tab"
+            aria-selected={activeFinanceTab === 'ledgers'}
+            onClick={() => setActiveFinanceTab('ledgers')}
+            className={`inline-flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-semibold transition-colors ${
+              activeFinanceTab === 'ledgers'
+                ? 'bg-[var(--accent)] text-[var(--accent-foreground)]'
+                : 'text-[#858B95] hover:text-[#17191C] dark:hover:text-white'
+            }`}
+          >
+            <BookOpen className="w-3.5 h-3.5" />
+            <span>Shop Ledgers</span>
+            {unifiedSummary.shopsWithDuesCount > 0 && (
+              <span
+                className={`px-1.5 py-0.5 rounded-full text-[10px] font-mono-num font-semibold ${
+                  activeFinanceTab === 'ledgers'
+                    ? 'bg-white/20 text-current'
+                    : 'bg-amber-100 text-amber-800 dark:bg-amber-500/20 dark:text-amber-300'
+                }`}
+              >
+                {unifiedSummary.shopsWithDuesCount} due
+              </span>
+            )}
+          </button>
+
+          <button
+            type="button"
+            role="tab"
+            aria-selected={activeFinanceTab === 'offline'}
+            onClick={() => setActiveFinanceTab('offline')}
+            className={`inline-flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-semibold transition-colors ${
+              activeFinanceTab === 'offline'
+                ? 'bg-[var(--accent)] text-[var(--accent-foreground)]'
+                : 'text-[#858B95] hover:text-[#17191C] dark:hover:text-white'
+            }`}
+          >
+            <Store className="w-3.5 h-3.5" />
+            <span>Offline Collections</span>
+            {offlinePendingDues.length > 0 && (
+              <span
+                className={`px-1.5 py-0.5 rounded-full text-[10px] font-mono-num font-semibold ${
+                  activeFinanceTab === 'offline'
+                    ? 'bg-white/20 text-current'
+                    : 'bg-amber-100 text-amber-800 dark:bg-amber-500/20 dark:text-amber-300'
+                }`}
+              >
+                {offlinePendingDues.length} due · {formatCurrency(offlinePendingDueTotal, sym)}
+              </span>
+            )}
+          </button>
+        </div>
+
+        <FinanceCalendarFilter
+          value={calendarFilter}
+          onChange={setCalendarFilter}
+          activityDates={paymentActivityDates}
+          matchCount={
+            activeFinanceTab === 'offline'
+              ? dateFilteredOfflineSalesCount
+              : activeFinanceTab === 'ledgers'
+              ? dateFilteredLedgerEntriesCount
+              : historyTab === 'records'
+              ? filteredPayments.length
+              : filteredAllOrders.length
+          }
+          itemLabel={
+            activeFinanceTab === 'offline'
+              ? 'offline bills'
+              : activeFinanceTab === 'ledgers'
+              ? 'ledger entries'
+              : historyTab === 'records'
+              ? 'receipts'
+              : 'orders'
+          }
+          compact
+          ariaLabel="Payments and shop ledgers calendar filter"
+        />
+      </div>
+
+      {activeFinanceTab === 'ledgers' ? (
+        <AdminLedgerWorkspace
+          initialShopId={focusedLedgerShopId}
+          embedded
+          externalCalendarFilter={calendarFilter}
+          onExternalCalendarChange={setCalendarFilter}
+        />
+      ) : activeFinanceTab === 'offline' ? (
+        <OfflineCollectionsPanel calendarFilter={calendarFilter} embedded />
+      ) : (
+        <>
 
       {/* Executive Admin Order Payment Confirmation Dropdown Desk */}
       <div className="card-shell p-4 sm:p-6 space-y-5">
@@ -758,13 +839,28 @@ export function AdminPaymentsView() {
                           <span className="font-mono-num text-sm font-bold text-[var(--accent)]">
                             {selectedQueueOrder.orderNumber}
                           </span>
-                          <span className="text-sm font-semibold truncate">
+                          <button
+                            type="button"
+                            onClick={() => openLedgerForShop(selectedQueueOrder.shopId)}
+                            title="Open this shop's full ledger statement"
+                            className="text-sm font-semibold truncate hover:text-[var(--accent)] hover:underline text-left"
+                          >
                             {selectedQueueOrder.shopName}
-                          </span>
+                          </button>
                         </div>
-                        <div className="text-xs text-[#858B95] mt-0.5">
-                          Placed {new Date(selectedQueueOrder.createdAt).toLocaleString('en-IN')} · Order Status:{' '}
-                          <StatusText status={selectedQueueOrder.status} />
+                        <div className="text-xs text-[#858B95] mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5">
+                          <span>
+                            Placed {new Date(selectedQueueOrder.createdAt).toLocaleString('en-IN')} · Order Status:{' '}
+                            <StatusText status={selectedQueueOrder.status} />
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() => openLedgerForShop(selectedQueueOrder.shopId)}
+                            className="inline-flex items-center gap-1 text-[11px] font-medium text-[var(--accent)] hover:underline"
+                          >
+                            <BookOpen className="w-3 h-3" />
+                            View Ledger
+                          </button>
                         </div>
                       </div>
                     </div>
@@ -1120,7 +1216,14 @@ export function AdminPaymentsView() {
                                 size="xs"
                               />
                               <div className="min-w-0">
-                                <div className="font-medium text-xs truncate">{p.shopName}</div>
+                                <button
+                                  type="button"
+                                  onClick={() => openLedgerForShop(p.shopId)}
+                                  className="font-medium text-xs truncate text-left hover:text-[var(--accent)] hover:underline block max-w-full"
+                                  title={`Open ${p.shopName} ledger`}
+                                >
+                                  {p.shopName}
+                                </button>
                                 <div className="text-[11px] text-[#858B95] truncate">
                                   {p.method} · {p.collectedBy || 'Admin Desk'}
                                 </div>
@@ -1304,7 +1407,14 @@ export function AdminPaymentsView() {
                               fallbackName={ordShop?.fullName}
                               size="xs"
                             />
-                            <span className="font-medium text-xs">{ord.shopName}</span>
+                            <button
+                              type="button"
+                              onClick={() => openLedgerForShop(ord.shopId)}
+                              className="font-medium text-xs text-left hover:text-[var(--accent)] hover:underline"
+                              title={`Open ${ord.shopName} ledger`}
+                            >
+                              {ord.shopName}
+                            </button>
                           </div>
                         </td>
                         <td className="py-3.5 pr-3 align-top">
@@ -1619,7 +1729,7 @@ export function AdminPaymentsView() {
 }
 
 export function AdminShopLedgersView({ initialShopId }: { initialShopId?: string | null }) {
-  return <AdminLedgerWorkspace initialShopId={initialShopId} />;
+  return <AdminPaymentsView initialTab="ledgers" initialShopId={initialShopId} />;
 }
 
 export function AdminExpensesView() {

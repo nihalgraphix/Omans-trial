@@ -80,11 +80,11 @@ import {
   AdminPaymentsView,
   AdminPdfReportsView,
   AdminProfileView,
-  AdminShopLedgersView,
   BackupExportView,
   SystemSettingsView,
   WebsiteCustomizationView,
 } from './pages/admin/AdminFinanceDocsSettings';
+import type { UnifiedFinanceTab } from './utils/unifiedPaymentsLedger';
 import {
   ShopCartView,
   ShopCatalogView,
@@ -214,6 +214,7 @@ function AppShell() {
   const [searchOpen, setSearchOpen] = useState(false);
   const [globalQuery, setGlobalQuery] = useState('');
   const [ledgerShopFocus, setLedgerShopFocus] = useState<string | null>(null);
+  const [paymentsTabFocus, setPaymentsTabFocus] = useState<UnifiedFinanceTab | null>(null);
   const [chatShopFocus, setChatShopFocus] = useState<string | null>(null);
   const [catalogCategoryFocus, setCatalogCategoryFocus] = useState<string | null>(null);
 
@@ -309,8 +310,7 @@ function AppShell() {
       {
         group: 'FINANCE',
         items: [
-          { id: 'payments', label: 'Payments & Collections', icon: Banknote },
-          { id: 'ledgers', label: 'Shop Ledgers', icon: BookOpen },
+          { id: 'payments', label: 'Payments & Ledgers', icon: Banknote },
           { id: 'expenses', label: 'Expenses', icon: Wallet },
           { id: 'financial-reports', label: 'Financial Reports', icon: BarChart3 },
         ],
@@ -603,6 +603,16 @@ function AppShell() {
       setSelectedProductId(null);
       syncProductUrlParam(null);
     }
+    if (tab === 'ledgers') {
+      setPaymentsTabFocus('ledgers');
+      setActiveTab('payments');
+      setMobileNavOpen(false);
+      return;
+    }
+    if (tab === 'payments') {
+      setPaymentsTabFocus('collections');
+      setLedgerShopFocus(null);
+    }
     setActiveTab(tab);
     setMobileNavOpen(false);
   };
@@ -665,15 +675,18 @@ function AppShell() {
       }
     }
 
+    const openShopLedgerInHub = (sid: string) => {
+      setLedgerShopFocus(sid);
+      setPaymentsTabFocus('ledgers');
+      handleNavigate('payments');
+    };
+
     if (activeTab === 'messages') {
       return (
         <MessagesView
           initialShopId={chatShopFocus}
           onNavigate={handleNavigate}
-          onOpenLedger={(sid) => {
-            setLedgerShopFocus(sid);
-            handleNavigate('ledgers');
-          }}
+          onOpenLedger={openShopLedgerInHub}
         />
       );
     }
@@ -697,10 +710,7 @@ function AppShell() {
           return (
             <AdminIntelligenceView
               onNavigate={handleNavigate}
-              onOpenLedger={(sid) => {
-                setLedgerShopFocus(sid);
-                handleNavigate('ledgers');
-              }}
+              onOpenLedger={openShopLedgerInHub}
             />
           );
         case 'online-business':
@@ -726,18 +736,25 @@ function AppShell() {
                 setChatShopFocus(sid);
                 handleNavigate('messages');
               }}
-              onOpenLedger={(sid) => {
-                setLedgerShopFocus(sid);
-                handleNavigate('ledgers');
-              }}
+              onOpenLedger={openShopLedgerInHub}
             />
           );
         case 'routes':
           return <AdminDeliveryRoutesView />;
         case 'payments':
-          return <AdminPaymentsView />;
+          return (
+            <AdminPaymentsView
+              initialTab={paymentsTabFocus}
+              initialShopId={ledgerShopFocus}
+            />
+          );
         case 'ledgers':
-          return <AdminShopLedgersView initialShopId={ledgerShopFocus} />;
+          return (
+            <AdminPaymentsView
+              initialTab="ledgers"
+              initialShopId={ledgerShopFocus}
+            />
+          );
         case 'expenses':
           return <AdminExpensesView />;
         case 'financial-reports':
@@ -1440,7 +1457,8 @@ function AppShell() {
                     type="button"
                     onClick={() => {
                       setLedgerShopFocus(s.uid);
-                      handleNavigate('ledgers');
+                      setPaymentsTabFocus('ledgers');
+                      handleNavigate('payments');
                       setSearchOpen(false);
                       setGlobalQuery('');
                     }}

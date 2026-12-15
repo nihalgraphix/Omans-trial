@@ -57,7 +57,17 @@ function formatLedgerBalanceLabel(balance: number, symbol: string, isShopView = 
   return `${formatCurrency(clean, symbol)} Due`;
 }
 
-export function AdminLedgerWorkspace({ initialShopId }: { initialShopId?: string | null }) {
+export function AdminLedgerWorkspace({
+  initialShopId,
+  embedded = false,
+  externalCalendarFilter,
+  onExternalCalendarChange,
+}: {
+  initialShopId?: string | null;
+  embedded?: boolean;
+  externalCalendarFilter?: FinanceCalendarValue;
+  onExternalCalendarChange?: (val: FinanceCalendarValue) => void;
+}) {
   const {
     users,
     orders,
@@ -82,8 +92,12 @@ export function AdminLedgerWorkspace({ initialShopId }: { initialShopId?: string
   const [shopSearch, setShopSearch] = useState('');
   const [shopBalanceFilter, setShopBalanceFilter] = useState<'all' | 'due' | 'settled'>('all');
 
-  // Statement filters
-  const [calendarFilter, setCalendarFilter] = useState<FinanceCalendarValue>(DEFAULT_FINANCE_CALENDAR);
+  // Statement filters (syncs with unified calendar when embedded)
+  const [internalCalendarFilter, setInternalCalendarFilter] = useState<FinanceCalendarValue>(
+    DEFAULT_FINANCE_CALENDAR
+  );
+  const calendarFilter = externalCalendarFilter ?? internalCalendarFilter;
+  const setCalendarFilter = onExternalCalendarChange ?? setInternalCalendarFilter;
   const { periodPreset, customStart, customEnd } = useMemo(
     () => toLedgerPeriodArgs(calendarFilter),
     [calendarFilter]
@@ -288,103 +302,107 @@ export function AdminLedgerWorkspace({ initialShopId }: { initialShopId?: string
   }, [activeShopItem, amount, direction]);
 
   return (
-    <div className="space-y-6">
-      <SectionHeader
-        title="Shop Account Ledgers"
-        description="Simple, accurate shop statements. Approved orders add to balance (+), while cash payments and credits reduce balance (-)."
-        actions={
-          <div className="flex flex-wrap items-center gap-2">
-            <button
-              type="button"
-              onClick={openQuickCashModal}
-              disabled={!activeShopItem}
-              className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold rounded-xl bg-emerald-600 text-white hover:bg-emerald-700 disabled:opacity-50"
-            >
-              <Banknote className="w-3.5 h-3.5" />
-              <span>Record Cash Payment</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                setEntryType('credit_note');
-                setDirection('credit');
-                setAmount('');
-                setDescription('');
-                setAdjOpen(true);
-              }}
-              disabled={!activeShopItem}
-              className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold rounded-xl border border-[#E9EBEF] dark:border-[#30333A] bg-white dark:bg-[#191B20] hover:border-[var(--accent)] disabled:opacity-50"
-            >
-              <Plus className="w-3.5 h-3.5" />
-              <span>Adjustment</span>
-            </button>
-            <button
-              type="button"
-              onClick={handleExportCsv}
-              disabled={!activeShopItem}
-              className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold rounded-xl border border-[#E9EBEF] dark:border-[#30333A] bg-white dark:bg-[#191B20] hover:border-[var(--accent)] disabled:opacity-50"
-            >
-              <FileSpreadsheet className="w-3.5 h-3.5" />
-              <span>CSV</span>
-            </button>
-            <button
-              type="button"
-              onClick={() =>
-                activeShopItem &&
-                generateShopLedgerPdf(
-                  activeShopItem.shop.shopName || activeShopItem.shop.fullName,
-                  statement.visibleRows,
-                  statement.periodClosingBalance,
-                  settings,
-                  {
-                    periodLabel: statement.periodLabel,
-                    openingBroughtForward: statement.openingBroughtForward,
-                    hasOpeningBroughtForward: statement.hasOpeningBroughtForward,
-                    totalBilled: statement.periodBilled,
-                    totalPaid: statement.periodPaid,
+    <div className="space-y-5">
+      {!embedded && (
+        <>
+          <SectionHeader
+            title="Shop Account Ledgers"
+            description="Simple, accurate shop statements. Approved orders add to balance (+), while cash payments and credits reduce balance (-)."
+            actions={
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  onClick={openQuickCashModal}
+                  disabled={!activeShopItem}
+                  className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold rounded-xl bg-emerald-600 text-white hover:bg-emerald-700 disabled:opacity-50"
+                >
+                  <Banknote className="w-3.5 h-3.5" />
+                  <span>Record Cash Payment</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setEntryType('credit_note');
+                    setDirection('credit');
+                    setAmount('');
+                    setDescription('');
+                    setAdjOpen(true);
+                  }}
+                  disabled={!activeShopItem}
+                  className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold rounded-xl border border-[#E9EBEF] dark:border-[#30333A] bg-white dark:bg-[#191B20] hover:border-[var(--accent)] disabled:opacity-50"
+                >
+                  <Plus className="w-3.5 h-3.5" />
+                  <span>Adjustment</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={handleExportCsv}
+                  disabled={!activeShopItem}
+                  className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold rounded-xl border border-[#E9EBEF] dark:border-[#30333A] bg-white dark:bg-[#191B20] hover:border-[var(--accent)] disabled:opacity-50"
+                >
+                  <FileSpreadsheet className="w-3.5 h-3.5" />
+                  <span>CSV</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() =>
+                    activeShopItem &&
+                    generateShopLedgerPdf(
+                      activeShopItem.shop.shopName || activeShopItem.shop.fullName,
+                      statement.visibleRows,
+                      statement.periodClosingBalance,
+                      settings,
+                      {
+                        periodLabel: statement.periodLabel,
+                        openingBroughtForward: statement.openingBroughtForward,
+                        hasOpeningBroughtForward: statement.hasOpeningBroughtForward,
+                        totalBilled: statement.periodBilled,
+                        totalPaid: statement.periodPaid,
+                      }
+                    )
                   }
-                )
-              }
-              disabled={!activeShopItem}
-              className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold rounded-xl bg-[var(--accent)] text-[var(--accent-foreground)] hover:opacity-95 disabled:opacity-50"
-            >
-              <Download className="w-3.5 h-3.5" />
-              <span>Statement PDF</span>
-            </button>
-          </div>
-        }
-      />
+                  disabled={!activeShopItem}
+                  className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold rounded-xl bg-[var(--accent)] text-[var(--accent-foreground)] hover:opacity-95 disabled:opacity-50"
+                >
+                  <Download className="w-3.5 h-3.5" />
+                  <span>Statement PDF</span>
+                </button>
+              </div>
+            }
+          />
 
-      {/* All-Shops Top Receivables Strip */}
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
-        <StatCard
-          label="Total Due (All Shops)"
-          value={formatCurrency(directory.totalReceivables, sym)}
-          subtext={`${directory.shopsWithDuesCount} shop${directory.shopsWithDuesCount === 1 ? '' : 's'} with balance due`}
-          tone={directory.totalReceivables > 0 ? 'warning' : 'positive'}
-        />
-        <StatCard
-          label="Total Billed (+)"
-          value={formatCurrency(directory.totalBilledAllShops, sym)}
-          subtext="Approved orders & charges"
-        />
-        <StatCard
-          label="Total Collected (-)"
-          value={formatCurrency(directory.totalCollectedAllShops, sym)}
-          subtext={`${directory.overallCollectionRatePct}% overall collection rate`}
-          tone="positive"
-        />
-        <StatCard
-          label="Account Health"
-          value={`${directory.settledShopsCount} / ${directory.items.length} Settled`}
-          subtext={
-            directory.varianceCount > 0
-              ? `${directory.varianceCount} account needs sync`
-              : 'All accounts reconciled'
-          }
-          tone={directory.varianceCount > 0 ? 'warning' : 'positive'}
-        />
-      </div>
+          {/* All-Shops Top Receivables Strip */}
+          <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
+            <StatCard
+              label="Total Due (All Shops)"
+              value={formatCurrency(directory.totalReceivables, sym)}
+              subtext={`${directory.shopsWithDuesCount} shop${directory.shopsWithDuesCount === 1 ? '' : 's'} with balance due`}
+              tone={directory.totalReceivables > 0 ? 'warning' : 'positive'}
+            />
+            <StatCard
+              label="Total Billed (+)"
+              value={formatCurrency(directory.totalBilledAllShops, sym)}
+              subtext="Approved orders & charges"
+            />
+            <StatCard
+              label="Total Collected (-)"
+              value={formatCurrency(directory.totalCollectedAllShops, sym)}
+              subtext={`${directory.overallCollectionRatePct}% overall collection rate`}
+              tone="positive"
+            />
+            <StatCard
+              label="Account Health"
+              value={`${directory.settledShopsCount} / ${directory.items.length} Settled`}
+              subtext={
+                directory.varianceCount > 0
+                  ? `${directory.varianceCount} account needs sync`
+                  : 'All accounts reconciled'
+              }
+              tone={directory.varianceCount > 0 ? 'warning' : 'positive'}
+            />
+          </div>
+        </>
+      )}
 
       {/* Main Split Workspace: Shop Directory (Left) + Selected Shop Statement (Right) */}
       <div className="grid grid-cols-1 xl:grid-cols-12 gap-5">
@@ -583,6 +601,64 @@ export function AdminLedgerWorkspace({ initialShopId }: { initialShopId?: string
                   )}
                 </div>
 
+                {/* Embedded Shop Action Strip (keeps all ledger actions one click away without duplicate page headers) */}
+                {embedded && (
+                  <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-[#E9EBEF] dark:border-[#30333A]">
+                    <button
+                      type="button"
+                      onClick={openQuickCashModal}
+                      className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold rounded-xl bg-emerald-600 text-white hover:bg-emerald-700"
+                    >
+                      <Banknote className="w-3.5 h-3.5" />
+                      <span>Collect Cash</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setEntryType('credit_note');
+                        setDirection('credit');
+                        setAmount('');
+                        setDescription('');
+                        setAdjOpen(true);
+                      }}
+                      className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold rounded-xl border border-[#E9EBEF] dark:border-[#30333A] bg-white dark:bg-[#191B20] hover:border-[var(--accent)]"
+                    >
+                      <Plus className="w-3.5 h-3.5" />
+                      <span>Adjustment</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={handleExportCsv}
+                      className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold rounded-xl border border-[#E9EBEF] dark:border-[#30333A] bg-white dark:bg-[#191B20] hover:border-[var(--accent)]"
+                    >
+                      <FileSpreadsheet className="w-3.5 h-3.5" />
+                      <span>CSV</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        generateShopLedgerPdf(
+                          activeShopItem.shop.shopName || activeShopItem.shop.fullName,
+                          statement.visibleRows,
+                          statement.periodClosingBalance,
+                          settings,
+                          {
+                            periodLabel: statement.periodLabel,
+                            openingBroughtForward: statement.openingBroughtForward,
+                            hasOpeningBroughtForward: statement.hasOpeningBroughtForward,
+                            totalBilled: statement.periodBilled,
+                            totalPaid: statement.periodPaid,
+                          }
+                        )
+                      }
+                      className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold rounded-xl bg-[var(--accent)] text-[var(--accent-foreground)] hover:opacity-95"
+                    >
+                      <Download className="w-3.5 h-3.5" />
+                      <span>Statement PDF</span>
+                    </button>
+                  </div>
+                )}
+
                 {/* Simple Plain-English 3-Number Breakdown */}
                 <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 pt-3 border-t border-[#E9EBEF] dark:border-[#30333A]">
                   <div className="p-3.5 rounded-xl bg-[#F7F8FA] dark:bg-[#101114]">
@@ -648,15 +724,17 @@ export function AdminLedgerWorkspace({ initialShopId }: { initialShopId?: string
               <div className="card-shell p-5 space-y-4">
                 <div className="flex flex-wrap items-center justify-between gap-2.5">
                   <div className="flex flex-wrap items-center gap-2">
-                    <FinanceCalendarFilter
-                      value={calendarFilter}
-                      onChange={setCalendarFilter}
-                      activityDates={activeShopEntryDates}
-                      matchCount={statement.visibleRows.length}
-                      itemLabel="entries"
-                      compact
-                      ariaLabel="Shop ledger calendar filter"
-                    />
+                    {!embedded && (
+                      <FinanceCalendarFilter
+                        value={calendarFilter}
+                        onChange={setCalendarFilter}
+                        activityDates={activeShopEntryDates}
+                        matchCount={statement.visibleRows.length}
+                        itemLabel="entries"
+                        compact
+                        ariaLabel="Shop ledger calendar filter"
+                      />
+                    )}
 
                     <select
                       aria-label="Filter transaction type"

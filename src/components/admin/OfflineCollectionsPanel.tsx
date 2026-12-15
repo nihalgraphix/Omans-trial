@@ -48,8 +48,10 @@ function OfflineCollectionBadge({ status }: { status: PaymentCollectionStatus })
 
 export function OfflineCollectionsPanel({
   calendarFilter,
+  embedded = false,
 }: {
   calendarFilter: FinanceCalendarValue;
+  embedded?: boolean;
 }) {
   const { offlineSales, settings, recordOfflineSaleCollection } = useApp();
   const sym = settings.currencySymbol;
@@ -192,37 +194,70 @@ export function OfflineCollectionsPanel({
   const parsedModalAmount = roundMoney(Number(collectAmount) || 0);
 
   return (
-    <div className="space-y-5">
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-        <StatCard
-          label="Offline Pending Dues"
-          value={formatCurrency(stats.totalDue, sym)}
-          subtext={`${stats.dueCount} offline shop bill${stats.dueCount === 1 ? '' : 's'} with due`}
-          tone={stats.dueCount > 0 ? 'warning' : 'positive'}
-          icon={<AlertCircle className="w-4 h-4" />}
-        />
-        <StatCard
-          label="Offline Cash Collected"
-          value={formatCurrency(stats.totalCollected, sym)}
-          subtext={`${activeOfflineSales.length} active offline bill${activeOfflineSales.length === 1 ? '' : 's'}`}
-          tone="positive"
-          icon={<Banknote className="w-4 h-4" />}
-        />
-        <StatCard
-          label="Total Offline Billed"
-          value={formatCurrency(stats.totalBilled, sym)}
-          subtext="Non-reversed counter sales"
-          tone="accent"
-          icon={<Store className="w-4 h-4" />}
-        />
-        <StatCard
-          label="Settled Offline Bills"
-          value={String(stats.paidCount)}
-          subtext="Zero remaining due"
-          tone="positive"
-          icon={<CheckCircle2 className="w-4 h-4" />}
-        />
-      </div>
+    <div className="space-y-4">
+      {embedded ? (
+        <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+          <div className="card-shell p-3.5">
+            <div className="text-[11px] text-[#858B95]">Offline Pending Dues</div>
+            <div className="text-base font-semibold font-mono-num text-amber-600 dark:text-amber-400 mt-0.5">
+              {formatCurrency(stats.totalDue, sym)}
+            </div>
+            <div className="text-[11px] text-[#858B95]">{stats.dueCount} open bill{stats.dueCount === 1 ? '' : 's'}</div>
+          </div>
+          <div className="card-shell p-3.5">
+            <div className="text-[11px] text-[#858B95]">Offline Cash Collected</div>
+            <div className="text-base font-semibold font-mono-num text-emerald-600 dark:text-emerald-400 mt-0.5">
+              {formatCurrency(stats.totalCollected, sym)}
+            </div>
+            <div className="text-[11px] text-[#858B95]">{activeOfflineSales.length} active bill{activeOfflineSales.length === 1 ? '' : 's'}</div>
+          </div>
+          <div className="card-shell p-3.5">
+            <div className="text-[11px] text-[#858B95]">Total Offline Billed</div>
+            <div className="text-base font-semibold font-mono-num mt-0.5">
+              {formatCurrency(stats.totalBilled, sym)}
+            </div>
+            <div className="text-[11px] text-[#858B95]">Counter wholesale</div>
+          </div>
+          <div className="card-shell p-3.5">
+            <div className="text-[11px] text-[#858B95]">Settled Bills</div>
+            <div className="text-base font-semibold font-mono-num text-emerald-600 dark:text-emerald-400 mt-0.5">
+              {stats.paidCount} / {activeOfflineSales.length}
+            </div>
+            <div className="text-[11px] text-[#858B95]">Zero remaining due</div>
+          </div>
+        </div>
+      ) : (
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+          <StatCard
+            label="Offline Pending Dues"
+            value={formatCurrency(stats.totalDue, sym)}
+            subtext={`${stats.dueCount} offline shop bill${stats.dueCount === 1 ? '' : 's'} with due`}
+            tone={stats.dueCount > 0 ? 'warning' : 'positive'}
+            icon={<AlertCircle className="w-4 h-4" />}
+          />
+          <StatCard
+            label="Offline Cash Collected"
+            value={formatCurrency(stats.totalCollected, sym)}
+            subtext={`${activeOfflineSales.length} active offline bill${activeOfflineSales.length === 1 ? '' : 's'}`}
+            tone="positive"
+            icon={<Banknote className="w-4 h-4" />}
+          />
+          <StatCard
+            label="Total Offline Billed"
+            value={formatCurrency(stats.totalBilled, sym)}
+            subtext="Non-reversed counter sales"
+            tone="accent"
+            icon={<Store className="w-4 h-4" />}
+          />
+          <StatCard
+            label="Settled Offline Bills"
+            value={String(stats.paidCount)}
+            subtext="Zero remaining due"
+            tone="positive"
+            icon={<CheckCircle2 className="w-4 h-4" />}
+          />
+        </div>
+      )}
 
       <div className="card-shell p-4 sm:p-5 space-y-4">
         <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
