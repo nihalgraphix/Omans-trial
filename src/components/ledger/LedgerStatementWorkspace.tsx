@@ -353,11 +353,19 @@ export function AdminLedgerWorkspace({
                       statement.periodClosingBalance,
                       settings,
                       {
+                        shop: activeShopItem.shop,
                         periodLabel: statement.periodLabel,
                         openingBroughtForward: statement.openingBroughtForward,
                         hasOpeningBroughtForward: statement.hasOpeningBroughtForward,
                         totalBilled: statement.periodBilled,
                         totalPaid: statement.periodPaid,
+                        allTimeBilled: statement.allTimeBilled,
+                        allTimePaid: statement.allTimePaid,
+                        collectionRatePct: statement.collectionRatePct,
+                        isReconciled: activeShopItem.reconciliation.isReconciled,
+                        reconciliationVariance: activeShopItem.reconciliation.variance,
+                        openOrders: shopUnpaidOrders,
+                        perspective: 'admin',
                       }
                     )
                   }
@@ -643,11 +651,19 @@ export function AdminLedgerWorkspace({
                           statement.periodClosingBalance,
                           settings,
                           {
+                            shop: activeShopItem.shop,
                             periodLabel: statement.periodLabel,
                             openingBroughtForward: statement.openingBroughtForward,
                             hasOpeningBroughtForward: statement.hasOpeningBroughtForward,
                             totalBilled: statement.periodBilled,
                             totalPaid: statement.periodPaid,
+                            allTimeBilled: statement.allTimeBilled,
+                            allTimePaid: statement.allTimePaid,
+                            collectionRatePct: statement.collectionRatePct,
+                            isReconciled: activeShopItem.reconciliation.isReconciled,
+                            reconciliationVariance: activeShopItem.reconciliation.variance,
+                            openOrders: shopUnpaidOrders,
+                            perspective: 'admin',
                           }
                         )
                       }
@@ -1210,7 +1226,7 @@ export function AdminLedgerWorkspace({
 }
 
 export function ShopMyLedgerWorkspace() {
-  const { currentUser, shopLedgers, settings } = useApp();
+  const { currentUser, shopLedgers, orders, settings } = useApp();
   const sym = settings.currencySymbol;
 
   const [periodPreset, setPeriodPreset] = useState<LedgerPeriodPreset>('all');
@@ -1298,11 +1314,22 @@ export function ShopMyLedgerWorkspace() {
                   statement.periodClosingBalance,
                   settings,
                   {
+                    shop: currentUser,
                     periodLabel: statement.periodLabel,
                     openingBroughtForward: statement.openingBroughtForward,
                     hasOpeningBroughtForward: statement.hasOpeningBroughtForward,
                     totalBilled: statement.periodBilled,
                     totalPaid: statement.periodPaid,
+                    allTimeBilled: statement.allTimeBilled,
+                    allTimePaid: statement.allTimePaid,
+                    collectionRatePct: statement.collectionRatePct,
+                    openOrders: orders.filter(
+                      (o) =>
+                        o.shopId === currentUser.uid &&
+                        ['Approved', 'Delivered', 'Completed'].includes(o.status) &&
+                        o.outstandingBalance > 0.01
+                    ),
+                    perspective: 'shop',
                   }
                 )
               }

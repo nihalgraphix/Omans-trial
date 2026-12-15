@@ -11,7 +11,13 @@ import type {
 } from '../types';
 import type { CombinedFinancialMetrics, ComputedLedgerRow } from './accounting';
 import { formatDisplayDate, formatLongDisplayDate, type DailyDeliveryPlan } from './deliveryDayPlan';
-import { classifyBalanceStatus, getLedgerEntryMeta } from './ledgerEngine';
+import {
+  buildStatementFilename,
+  prepareCustomerTradeStatementData,
+  type CustomerTradeStatementData,
+  type OfflineCollectionStatementData,
+  type PaymentCollectionStatementData,
+} from './statementPdfBuilder';
 import { hexToRgb } from './themeColor';
 
 function fmt(amount: number, symbol = 'Rs.'): string {
@@ -553,113 +559,765 @@ export function generateInventoryReportPdf(products: Product[], settings: SiteSe
   doc.save(`Inventory-Report-${new Date().toISOString().slice(0, 10)}.pdf`);
 }
 
+function drawKpiStrip(
+  doc: jsPDF,
+  startY: number,
+  cards: Array<{
+    label: string;
+    value: string;
+    subtext?: string;
+    highlightRgb?: [number, number, number];
+  }>
+): number {
+  const pageWidth = doc.internal.pageSize.getWidth();
+  const marginX = 14;
+  const gap = 3;
+  const cardWidth = (pageWidth - marginX * 2 - gap * (cards.length - 1)) / cards.length;
+  const cardHeight = 20;
+
+  cards.forEach((card, idx) => {
+    const x = marginX + idx * (cardWidth + gap);
+    doc.setDrawColor(224, 228, 236);
+    doc.setFillColor(248, 249, 251);
+    doc.roundedRect(x, startY, cardWidth, cardHeight, 2.5, 2.5, 'FD');
+
+    if (card.highlightRgb) {
+      doc.setFillColor(card.highlightRgb[0], card.highlightRgb[1], card.highlightRgb[2]);
+      doc.rect(x, startY + 2, 1.4, cardHeight - 4, 'F');
+    }
+
+    doc.setFont('helvetica', 'normal');
+    doc.setFontSize(7);
+    doc.setTextColor(110, 117, 130);
+    doc.text(card.label.toUpperCase(), x + 4, startY + 5.5, { maxWidth: cardWidth - 6 });
+
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(10);
+    if (card.highlightRgb) {
+      doc.setTextColor(card.highlightRgb[0], card.highlightRgb[1], card.highlightRgb[2]);
+    } else {
+      doc.setTextColor(23, 25, 28);
+    }
+    doc.text(card.value, x + 4, startY + 12.2, { maxWidth: cardWidth - 6 });
+
+    if (card.subtext) {
+      doc.setFont('helvetica', 'normal');
+      doc.setFontSize(6.8);
+      doc.setTextColor(120, 127, 140);
+      doc.text(card.subtext, x + 4, startY + 17.2, { maxWidth: cardWidth - 6 });
+    }
+  });
+
+  doc.setTextColor(23, 25, 28);
+  return startY + cardHeight;
+}
+
+function formatPdfDate(iso: string): string {
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return '—';
+  return d.toLocaleDateString('en-IN', {
+    day: '2-digit',
+    month: 'short',
+    year: 'numeric',
+  });
+}
+
+function getLastTableY(doc: jsPDF, fallback: number): number {
+  return (doc as unknown as { lastAutoTable?: { finalY: number } }).lastAutoTable?.finalY ?? fallback;
+}
+
+export function generateCustomerTradeStatementPdf(
+  data: CustomerTradeStatementData,
+  settings: SiteSettings
+): void {
+  const doc = new jsPDF({ orientation: 'portrait', unit: 'mm', format: 'a4' });
+  const sym = settings.currencySymbol;
+  const accent = hexToRgb(settings.accentColor || '#2563EB');
+
+  addHeader(
+    doc,
+    settings,
+    'CUSTOMER TRADE STATEMENT',
+    `Stmt #${data.statementNumber} | Period: ${data.periodLabel}`
+  );
+
+  // 2-Column Customer & Statement Info Box
+  const boxY = 36;
+  const boxHeight = 29;
+  doc.setDrawColor(220, 224, 232);
+  doc.setFillColor(250, 251, 253);
+  doc.roundedRect(14, boxY, 182, boxHeight, 3, 3, 'FD');
+
+  // Vertical divider
+  doc.setDrawColor(230, 233, 240);
+  doc.line(110, boxY + 3, 110, boxY + boxHeight - 3);
+
+  // Left: Customer details
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(7.2);
+  doc.setTextColor(120, 127, 140);
+  doc.text('ACCOUNT HOLDER', 18, boxY + 5.5);
+
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(10.5);
+  doc.setTextColor(23, 25, 28);
+  doc.text(data.shopName, 18, boxY + 11.2, { maxWidth: 88 });
+
+  doc.setFont('helvetica', 'normal');
+  doc.setFontSize(8);
+  doc.setTextColor(75, 82, 95);
+  const leftLines: string[] = [];
+  if (data.contactName && data.contactName !== data.shopName) {
+    leftLines.push(`Contact: ${data.contactName}`);
+  }
+  const contactLine = [data.phone, data.email].filter(Boolean).join('  |  ');
+  if (contactLine) leftLines.push(contactLine);
+  if (data.address) leftLines.push(data.address);
+  if (data.gstNumber) leftLines.push(`Tax / GSTIN: ${data.gstNumber}`);
+
+  let leftCursor = boxY + 15.8;
+  leftLines.slice(0, 3).forEach((line) => {
+    doc.text(line, 18, leftCursor, { maxWidth: 88 });
+    leftCursor += 4.1;
+  });
+
+  // Right: Statement & Credit Metadata
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(7.2);
+  doc.setTextColor(120, 127, 140);
+  doc.text('STATEMENT SUMMARY', 114, boxY + 5.5);
+
+  const metaRows: Array<[string, string]> = [
+    ['Generated:', `${formatPdfDate(data.generatedAtIso)} · ${new Date(data.generatedAtIso).toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' })}`],
+    ['Account Status:', data.accountStatusLabel],
+    [
+      'Credit Limit:',
+      data.creditLimit > 0
+        ? `${fmt(data.creditLimit, sym)} (${data.creditUsagePct}% used)`
+        : 'Standard Cash Terms',
+    ],
+    ['Reconciliation:', `${data.reconciliationLabel} · ${data.collectionRatePct}% paid`],
+  ];
+
+  let rightCursor = boxY + 10.6;
+  metaRows.forEach(([label, val]) => {
+    doc.setFont('helvetica', 'normal');
+    doc.setFontSize(7.8);
+    doc.setTextColor(110, 117, 130);
+    doc.text(label, 114, rightCursor);
+    doc.setFont('helvetica', 'bold');
+    doc.setTextColor(23, 25, 28);
+    doc.text(val, 192, rightCursor, { align: 'right', maxWidth: 55 });
+    rightCursor += 4.5;
+  });
+
+  // 4-Tile Financial Summary Strip
+  const closingToneRgb: [number, number, number] =
+    data.closingBalance > 0.01
+      ? [180, 83, 9]
+      : data.closingBalance < -0.01
+      ? [5, 150, 105]
+      : [5, 150, 105];
+
+  const kpiEndY = drawKpiStrip(doc, boxY + boxHeight + 4, [
+    {
+      label: data.hasOpeningBroughtForward ? 'Opening B/F' : 'All-Time Billed',
+      value: fmt(
+        data.hasOpeningBroughtForward ? data.openingBroughtForward : data.allTimeBilled,
+        sym
+      ),
+      subtext: data.hasOpeningBroughtForward ? 'Brought forward' : `${data.rows.length} entries`,
+    },
+    {
+      label: 'Period Billed (+)',
+      value: fmt(data.periodBilled, sym),
+      subtext: data.periodLabel,
+      highlightRgb: [180, 83, 9],
+    },
+    {
+      label: 'Period Paid / Cr (-)',
+      value: fmt(data.periodPaid, sym),
+      subtext: `${data.collectionRatePct}% overall paid`,
+      highlightRgb: [5, 150, 105],
+    },
+    {
+      label: 'Closing Balance',
+      value: fmt(Math.abs(data.closingBalance), sym),
+      subtext:
+        data.closingBalance > 0.01
+          ? 'Amount Payable'
+          : data.closingBalance < -0.01
+          ? 'Advance Credit'
+          : 'Account Settled',
+      highlightRgb: closingToneRgb,
+    },
+  ]);
+
+  // Ledger Transactions Section Title
+  let cursorY = kpiEndY + 7;
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(9.5);
+  doc.setTextColor(23, 25, 28);
+  doc.text(`Account Activity & Running Balance (${data.rows.length} entries)`, 14, cursorY);
+
+  const tableBody: Array<Array<string>> = [];
+  if (data.hasOpeningBroughtForward) {
+    tableBody.push([
+      '—',
+      'Opening B/F',
+      '—',
+      `Opening Balance Brought Forward (${data.periodLabel})`,
+      '-',
+      '-',
+      fmt(data.openingBroughtForward, sym),
+    ]);
+  }
+
+  for (const r of data.rows) {
+    tableBody.push([
+      formatPdfDate(r.dateIso),
+      r.typeLabel,
+      r.referenceId,
+      r.description,
+      r.debit > 0 ? fmt(r.debit, sym) : '-',
+      r.credit > 0 ? fmt(r.credit, sym) : '-',
+      fmt(r.runningBalance, sym),
+    ]);
+  }
+
+  if (tableBody.length === 0) {
+    tableBody.push([
+      '—',
+      '—',
+      '—',
+      'No ledger transactions recorded in the selected period.',
+      '-',
+      '-',
+      fmt(data.closingBalance, sym),
+    ]);
+  }
+
+  // Totals Footer Row
+  const totalsRow = [
+    '',
+    'TOTALS',
+    '',
+    `Closing Status: ${data.accountStatusLabel}`,
+    fmt(data.periodBilled, sym),
+    fmt(data.periodPaid, sym),
+    fmt(data.closingBalance, sym),
+  ];
+
+  autoTable(doc, {
+    startY: cursorY + 3,
+    margin: { left: 14, right: 14, bottom: 22 },
+    showHead: 'everyPage',
+    head: [['Date', 'Type', 'Ref #', 'Description', 'Debit (+)', 'Credit (-)', 'Balance']],
+    body: tableBody,
+    foot: [totalsRow],
+    theme: 'grid',
+    headStyles: {
+      fillColor: [23, 25, 28],
+      textColor: 255,
+      fontSize: 7.6,
+      fontStyle: 'bold',
+      cellPadding: 2.6,
+    },
+    bodyStyles: {
+      fontSize: 7.5,
+      textColor: [28, 31, 38],
+      valign: 'middle',
+      cellPadding: 2.3,
+    },
+    footStyles: {
+      fillColor: [241, 245, 249],
+      textColor: [23, 25, 28],
+      fontSize: 7.8,
+      fontStyle: 'bold',
+      cellPadding: 2.8,
+    },
+    alternateRowStyles: { fillColor: [250, 251, 253] },
+    columnStyles: {
+      0: { cellWidth: 21 },
+      1: { cellWidth: 26 },
+      2: { cellWidth: 23 },
+      3: { cellWidth: 44 },
+      4: { cellWidth: 22, halign: 'right' },
+      5: { cellWidth: 22, halign: 'right' },
+      6: { cellWidth: 24, halign: 'right', fontStyle: 'bold' },
+    },
+    didParseCell(hookData) {
+      if (hookData.section === 'body') {
+        if (data.hasOpeningBroughtForward && hookData.row.index === 0) {
+          hookData.cell.styles.fillColor = [241, 245, 249];
+          hookData.cell.styles.fontStyle = 'italic';
+        }
+        if (hookData.column.index === 4 && hookData.cell.raw !== '-') {
+          hookData.cell.styles.textColor = [180, 83, 9];
+        }
+        if (hookData.column.index === 5 && hookData.cell.raw !== '-') {
+          hookData.cell.styles.textColor = [5, 150, 105];
+        }
+      }
+      if (hookData.section === 'foot') {
+        if (hookData.column.index >= 4) {
+          hookData.cell.styles.halign = 'right';
+        }
+        if (hookData.column.index === 6) {
+          hookData.cell.styles.textColor = closingToneRgb;
+        }
+      }
+    },
+  });
+
+  cursorY = getLastTableY(doc, 150) + 8;
+
+  // Optional Section: Open / Pending Orders Breakdown
+  if (data.openOrders.length > 0) {
+    if (cursorY > 235) {
+      doc.addPage();
+      cursorY = 20;
+    }
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(9.2);
+    doc.setTextColor(23, 25, 28);
+    doc.text(
+      `Open Invoices / Unpaid Orders (${data.openOrders.length} open · Due ${fmt(data.totalOpenOrdersDue, sym)})`,
+      14,
+      cursorY
+    );
+
+    autoTable(doc, {
+      startY: cursorY + 3,
+      margin: { left: 14, right: 14, bottom: 22 },
+      head: [['Order #', 'Date', 'Order Status', 'Order Total', 'Paid So Far', 'Balance Due']],
+      body: data.openOrders.map((ord) => [
+        ord.orderNumber,
+        formatPdfDate(ord.dateIso),
+        ord.status,
+        fmt(ord.grandTotal, sym),
+        fmt(ord.cashReceived, sym),
+        fmt(ord.outstandingBalance, sym),
+      ]),
+      foot: [
+        [
+          'TOTAL',
+          '',
+          `${data.openOrders.length} open`,
+          fmt(data.openOrders.reduce((s, o) => s + o.grandTotal, 0), sym),
+          fmt(data.openOrders.reduce((s, o) => s + o.cashReceived, 0), sym),
+          fmt(data.totalOpenOrdersDue, sym),
+        ],
+      ],
+      theme: 'striped',
+      headStyles: { fillColor: [accent.r, accent.g, accent.b], textColor: 255, fontSize: 7.6 },
+      bodyStyles: { fontSize: 7.6, textColor: [23, 25, 28] },
+      footStyles: {
+        fillColor: [248, 250, 252],
+        textColor: [23, 25, 28],
+        fontSize: 7.8,
+        fontStyle: 'bold',
+      },
+      columnStyles: {
+        0: { cellWidth: 32, fontStyle: 'bold' },
+        1: { cellWidth: 26 },
+        2: { cellWidth: 32 },
+        3: { cellWidth: 30, halign: 'right' },
+        4: { cellWidth: 30, halign: 'right' },
+        5: { cellWidth: 32, halign: 'right', fontStyle: 'bold', textColor: [180, 83, 9] },
+      },
+    });
+    cursorY = getLastTableY(doc, cursorY + 30) + 8;
+  }
+
+  // Settlement Notice & Authorized Signatory Block
+  if (cursorY > 248) {
+    doc.addPage();
+    cursorY = 24;
+  }
+  doc.setDrawColor(225, 229, 236);
+  doc.setFillColor(249, 250, 252);
+  doc.roundedRect(14, cursorY, 182, 24, 2.5, 2.5, 'FD');
+
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(7.8);
+  doc.setTextColor(23, 25, 28);
+  doc.text('SETTLEMENT & VERIFICATION NOTE', 18, cursorY + 5.5);
+  doc.setFont('helvetica', 'normal');
+  doc.setFontSize(7.4);
+  doc.setTextColor(95, 102, 115);
+  doc.text(
+    'Please verify this statement against your invoices and cash receipts. Report any discrepancy within 7 days.',
+    18,
+    cursorY + 10.2,
+    { maxWidth: 112 }
+  );
+  doc.text(`Account Ref: ${data.statementNumber}`, 18, cursorY + 19.2);
+
+  doc.setDrawColor(160, 168, 180);
+  doc.line(142, cursorY + 16.5, 190, cursorY + 16.5);
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(7.4);
+  doc.setTextColor(65, 72, 85);
+  doc.text('Authorized Signatory', 166, cursorY + 20.8, { align: 'center' });
+
+  addFooter(doc, settings);
+  doc.save(buildStatementFilename('Trade-Statement', data.shopName));
+}
+
 export function generateShopLedgerPdf(
   shopName: string,
   rows: ComputedLedgerRow[],
   closingBalance: number,
   settings: SiteSettings,
   options?: {
+    shop?: UserProfile | null;
     periodLabel?: string;
     openingBroughtForward?: number;
     hasOpeningBroughtForward?: boolean;
     totalBilled?: number;
     totalPaid?: number;
+    allTimeBilled?: number;
+    allTimePaid?: number;
+    collectionRatePct?: number;
+    isReconciled?: boolean;
+    reconciliationVariance?: number;
+    openOrders?: Order[];
+    perspective?: 'admin' | 'shop';
   }
 ): void {
+  const statementData = prepareCustomerTradeStatementData({
+    shopName,
+    shop: options?.shop,
+    rows,
+    closingBalance,
+    periodLabel: options?.periodLabel,
+    openingBroughtForward: options?.openingBroughtForward,
+    hasOpeningBroughtForward: options?.hasOpeningBroughtForward,
+    totalBilled: options?.totalBilled,
+    totalPaid: options?.totalPaid,
+    allTimeBilled: options?.allTimeBilled,
+    allTimePaid: options?.allTimePaid,
+    collectionRatePct: options?.collectionRatePct,
+    isReconciled: options?.isReconciled,
+    reconciliationVariance: options?.reconciliationVariance,
+    openOrders: options?.openOrders,
+    perspective: options?.perspective,
+  });
+  generateCustomerTradeStatementPdf(statementData, settings);
+}
+
+export function generatePaymentCollectionStatementPdf(
+  data: PaymentCollectionStatementData,
+  settings: SiteSettings
+): void {
   const doc = new jsPDF({ orientation: 'portrait', unit: 'mm', format: 'a4' });
-  const periodLabel = options?.periodLabel || 'All Time';
-  const statusInfo = classifyBalanceStatus(closingBalance);
+  const sym = settings.currencySymbol;
+  const accent = hexToRgb(settings.accentColor || '#2563EB');
+
   addHeader(
     doc,
     settings,
-    'ACCOUNT LEDGER STATEMENT',
-    `Shop: ${shopName} | Period: ${periodLabel}`
+    'PAYMENT COLLECTION STATEMENT',
+    `Stmt #${data.statementNumber} | Period: ${data.periodLabel}`
   );
 
-  const totalBilled =
-    options?.totalBilled ?? rows.reduce((sum, r) => sum + (Number(r.debit) || 0), 0);
-  const totalPaid =
-    options?.totalPaid ?? rows.reduce((sum, r) => sum + (Number(r.credit) || 0), 0);
-
-  // Executive summary box
-  doc.setDrawColor(218, 222, 230);
-  doc.setFillColor(247, 248, 250);
-  doc.roundedRect(14, 37, 182, 18, 3, 3, 'FD');
-
-  doc.setFontSize(8.5);
-  doc.setFont('helvetica', 'bold');
-  doc.setTextColor(23, 25, 28);
-  doc.text(`Account: ${shopName}`, 18, 43.5);
-  doc.text(`Status: ${statusInfo.adminLabel.toUpperCase()}`, 192, 43.5, { align: 'right' });
-
+  // Meta strip
   doc.setFont('helvetica', 'normal');
-  doc.setTextColor(80, 86, 98);
-  const openingSnippet = options?.hasOpeningBroughtForward
-    ? `Opening B/F: ${fmt(options.openingBroughtForward || 0, settings.currencySymbol)}   |   `
-    : '';
+  doc.setFontSize(8);
+  doc.setTextColor(95, 102, 115);
   doc.text(
-    `${openingSnippet}Billed (+): ${fmt(totalBilled, settings.currencySymbol)}   |   Paid / Credit (-): ${fmt(totalPaid, settings.currencySymbol)}   |   Closing: ${fmt(closingBalance, settings.currencySymbol)}`,
-    18,
-    50.5
+    `Generated: ${formatPdfDate(data.generatedAtIso)} · Scope: ${data.filterSummary}`,
+    14,
+    37.5
   );
-  doc.setTextColor(23, 25, 28);
-
-  const tableBody: string[][] = [];
-  if (options?.hasOpeningBroughtForward) {
-    tableBody.push([
-      '—',
-      'Opening B/F',
-      `Opening Balance Brought Forward (${periodLabel})`,
-      '-',
-      '-',
-      fmt(options.openingBroughtForward || 0, settings.currencySymbol),
-    ]);
-  }
-
-  for (const r of rows) {
-    const meta = getLedgerEntryMeta(r.entryType);
-    const desc = r.referenceId ? `${r.description}\nRef: ${r.referenceId}` : r.description;
-    tableBody.push([
-      new Date(r.createdAt).toLocaleDateString('en-IN'),
-      meta.label,
-      desc,
-      r.debit > 0 ? fmt(r.debit, settings.currencySymbol) : '-',
-      r.credit > 0 ? fmt(r.credit, settings.currencySymbol) : '-',
-      fmt(r.closingBalance, settings.currencySymbol),
-    ]);
-  }
-
-  autoTable(doc, {
-    startY: 60,
-    margin: { left: 14, right: 14 },
-    head: [['Date', 'Type', 'Description', 'Billed (+)', 'Paid / Credit (-)', 'Balance']],
-    body: tableBody.length > 0 ? tableBody : [['—', '—', 'No transactions in selected period', '-', '-', fmt(closingBalance, settings.currencySymbol)]],
-    theme: 'grid',
-    headStyles: { fillColor: [23, 25, 28], textColor: 255, fontSize: 8, fontStyle: 'bold' },
-    bodyStyles: { fontSize: 8, textColor: [23, 25, 28], valign: 'middle' },
-    alternateRowStyles: { fillColor: [250, 251, 253] },
-    columnStyles: {
-      0: { cellWidth: 22 },
-      1: { cellWidth: 32 },
-      2: { cellWidth: 56 },
-      3: { cellWidth: 24, halign: 'right' },
-      4: { cellWidth: 24, halign: 'right' },
-      5: { cellWidth: 24, halign: 'right', fontStyle: 'bold' },
-    },
-  });
-
-  const finalY = (doc as unknown as { lastAutoTable?: { finalY: number } }).lastAutoTable?.finalY ?? 150;
-  doc.setFont('helvetica', 'bold');
-  doc.setFontSize(10.5);
   doc.text(
-    `${statusInfo.adminLabel}: ${fmt(Math.abs(closingBalance), settings.currencySymbol)}${
-      closingBalance < -0.01 ? ' (Credit)' : ''
-    }`,
+    `Online Dues: ${fmt(data.onlineReceivables, sym)}  |  Offline Dues: ${fmt(data.offlineReceivables, sym)}`,
     196,
-    finalY + 11,
+    37.5,
     { align: 'right' }
   );
 
+  const kpiEndY = drawKpiStrip(doc, 41, [
+    {
+      label: 'Total Receivables',
+      value: fmt(data.totalReceivables, sym),
+      subtext: 'Online + Offline live',
+      highlightRgb: data.totalReceivables > 0.01 ? [180, 83, 9] : [5, 150, 105],
+    },
+    {
+      label: 'Cash Collected',
+      value: fmt(data.totalCollectedPeriod, sym),
+      subtext: `${data.receiptCount} receipt${data.receiptCount === 1 ? '' : 's'} (${data.periodLabel})`,
+      highlightRgb: [5, 150, 105],
+    },
+    {
+      label: 'Open Order Queue',
+      value: String(data.openOrderCount),
+      subtext: `Pending: ${fmt(data.pendingOrderTotalDue, sym)}`,
+      highlightRgb: data.openOrderCount > 0 ? [180, 83, 9] : [5, 150, 105],
+    },
+    {
+      label: 'Collection Channels',
+      value: `${data.methodBreakdown.length || 1} Active`,
+      subtext: data.methodBreakdown[0]
+        ? `Top: ${data.methodBreakdown[0].method}`
+        : 'Cash Settlement',
+      highlightRgb: [accent.r, accent.g, accent.b],
+    },
+  ]);
+
+  let cursorY = kpiEndY + 6;
+
+  // Compact Method Breakdown Banner
+  if (data.methodBreakdown.length > 0) {
+    doc.setDrawColor(225, 229, 236);
+    doc.setFillColor(249, 250, 252);
+    doc.roundedRect(14, cursorY, 182, 11, 2, 2, 'FD');
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(7.4);
+    doc.setTextColor(75, 82, 95);
+    doc.text('BY PAYMENT METHOD:', 18, cursorY + 6.7);
+    doc.setFont('helvetica', 'normal');
+    doc.setTextColor(23, 25, 28);
+    const breakdownText = data.methodBreakdown
+      .map((m) => `${m.method}: ${fmt(m.totalAmount, sym)} (${m.count})`)
+      .join('   |   ');
+    doc.text(breakdownText, 52, cursorY + 6.7, { maxWidth: 140 });
+    cursorY += 16;
+  }
+
+  // Section 1: Confirmed Payment Receipts
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(9.5);
+  doc.setTextColor(23, 25, 28);
+  doc.text(`1. Confirmed Payment Receipts (${data.receiptCount})`, 14, cursorY);
+
+  autoTable(doc, {
+    startY: cursorY + 3,
+    margin: { left: 14, right: 14, bottom: 22 },
+    showHead: 'everyPage',
+    head: [['Receipt #', 'Date', 'Shop', 'Order #', 'Method', 'Collected', 'Balance Due', 'Status']],
+    body:
+      data.receipts.length > 0
+        ? data.receipts.map((r) => [
+            r.receiptNumber,
+            formatPdfDate(r.dateIso),
+            r.shopName,
+            r.orderNumber,
+            r.method,
+            fmt(r.amountCollected, sym),
+            fmt(r.remainingBalance, sym),
+            r.status,
+          ])
+        : [['—', '—', 'No payment receipts in selected period', '—', '—', '-', '-', '—']],
+    foot: [
+      [
+        'TOTAL',
+        '',
+        `${data.receiptCount} receipt${data.receiptCount === 1 ? '' : 's'}`,
+        '',
+        '',
+        fmt(data.totalCollectedPeriod, sym),
+        '',
+        '',
+      ],
+    ],
+    theme: 'grid',
+    headStyles: { fillColor: [23, 25, 28], textColor: 255, fontSize: 7.4, fontStyle: 'bold' },
+    bodyStyles: { fontSize: 7.3, textColor: [28, 31, 38], valign: 'middle' },
+    footStyles: {
+      fillColor: [241, 245, 249],
+      textColor: [23, 25, 28],
+      fontSize: 7.6,
+      fontStyle: 'bold',
+    },
+    alternateRowStyles: { fillColor: [250, 251, 253] },
+    columnStyles: {
+      0: { cellWidth: 23, fontStyle: 'bold' },
+      1: { cellWidth: 20 },
+      2: { cellWidth: 34 },
+      3: { cellWidth: 22 },
+      4: { cellWidth: 25 },
+      5: { cellWidth: 21, halign: 'right', textColor: [5, 150, 105], fontStyle: 'bold' },
+      6: { cellWidth: 19, halign: 'right' },
+      7: { cellWidth: 18 },
+    },
+  });
+
+  cursorY = getLastTableY(doc, 140) + 9;
+
+  // Section 2: Outstanding / Pending Order Collections Queue
+  if (cursorY > 235) {
+    doc.addPage();
+    cursorY = 20;
+  }
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(9.5);
+  doc.setTextColor(23, 25, 28);
+  doc.text(
+    `2. Outstanding & Pending Order Collections (${data.openOrderCount} open · Due ${fmt(data.pendingOrderTotalDue, sym)})`,
+    14,
+    cursorY
+  );
+
+  autoTable(doc, {
+    startY: cursorY + 3,
+    margin: { left: 14, right: 14, bottom: 22 },
+    showHead: 'everyPage',
+    head: [['Order #', 'Date', 'Shop', 'Qty', 'Order Total', 'Paid', 'Balance Due', 'Status']],
+    body:
+      data.pendingOrders.length > 0
+        ? data.pendingOrders.map((o) => [
+            o.orderNumber,
+            formatPdfDate(o.dateIso),
+            o.shopName,
+            String(o.itemCount),
+            fmt(o.grandTotal, sym),
+            fmt(o.cashReceived, sym),
+            fmt(o.remainingBalance, sym),
+            o.status,
+          ])
+        : [['—', '—', 'All active orders are fully settled', '-', '-', '-', fmt(0, sym), 'Completed']],
+    foot: [
+      [
+        'TOTAL',
+        '',
+        `${data.openOrderCount} open order${data.openOrderCount === 1 ? '' : 's'}`,
+        '',
+        fmt(data.pendingOrders.reduce((s, o) => s + o.grandTotal, 0), sym),
+        fmt(data.pendingOrders.reduce((s, o) => s + o.cashReceived, 0), sym),
+        fmt(data.pendingOrderTotalDue, sym),
+        '',
+      ],
+    ],
+    theme: 'grid',
+    headStyles: { fillColor: [accent.r, accent.g, accent.b], textColor: 255, fontSize: 7.4, fontStyle: 'bold' },
+    bodyStyles: { fontSize: 7.3, textColor: [28, 31, 38], valign: 'middle' },
+    footStyles: {
+      fillColor: [241, 245, 249],
+      textColor: [23, 25, 28],
+      fontSize: 7.6,
+      fontStyle: 'bold',
+    },
+    alternateRowStyles: { fillColor: [250, 251, 253] },
+    columnStyles: {
+      0: { cellWidth: 23, fontStyle: 'bold' },
+      1: { cellWidth: 20 },
+      2: { cellWidth: 42 },
+      3: { cellWidth: 12, halign: 'right' },
+      4: { cellWidth: 22, halign: 'right' },
+      5: { cellWidth: 21, halign: 'right', textColor: [5, 150, 105] },
+      6: { cellWidth: 22, halign: 'right', textColor: [180, 83, 9], fontStyle: 'bold' },
+      7: { cellWidth: 20 },
+    },
+  });
+
   addFooter(doc, settings);
-  doc.save(`Ledger-${shopName.replace(/\s+/g, '-')}-${new Date().toISOString().slice(0, 10)}.pdf`);
+  doc.save(buildStatementFilename('Payment-Collection-Statement', data.periodLabel));
 }
+
+export function generateOfflineCollectionStatementPdf(
+  data: OfflineCollectionStatementData,
+  settings: SiteSettings
+): void {
+  const doc = new jsPDF({ orientation: 'portrait', unit: 'mm', format: 'a4' });
+  const sym = settings.currencySymbol;
+
+  addHeader(
+    doc,
+    settings,
+    'OFFLINE COLLECTIONS STATEMENT',
+    `Stmt #${data.statementNumber} | Period: ${data.periodLabel}`
+  );
+
+  doc.setFont('helvetica', 'normal');
+  doc.setFontSize(8);
+  doc.setTextColor(95, 102, 115);
+  doc.text(
+    `Generated: ${formatPdfDate(data.generatedAtIso)} · View: ${data.filterLabel}`,
+    14,
+    37.5
+  );
+
+  const kpiEndY = drawKpiStrip(doc, 41, [
+    {
+      label: 'Total Offline Billed',
+      value: fmt(data.totalBilled, sym),
+      subtext: `${data.billCount} bill${data.billCount === 1 ? '' : 's'}`,
+    },
+    {
+      label: 'Offline Cash Collected',
+      value: fmt(data.totalCollected, sym),
+      subtext: `${data.settledCount} settled`,
+      highlightRgb: [5, 150, 105],
+    },
+    {
+      label: 'Pending Offline Dues',
+      value: fmt(data.totalDue, sym),
+      subtext: `${data.openDueCount} bill${data.openDueCount === 1 ? '' : 's'} due`,
+      highlightRgb: data.totalDue > 0.01 ? [180, 83, 9] : [5, 150, 105],
+    },
+    {
+      label: 'Collection Rate',
+      value: `${data.totalBilled > 0 ? Math.min(100, Math.round((data.totalCollected / data.totalBilled) * 100)) : 100}%`,
+      subtext: 'Counter wholesale',
+    },
+  ]);
+
+  autoTable(doc, {
+    startY: kpiEndY + 7,
+    margin: { left: 14, right: 14, bottom: 22 },
+    showHead: 'everyPage',
+    head: [['TXN ID', 'Date', 'Offline Shop / Buyer', 'Products', 'Bill Total', 'Collected', 'Due', 'Status']],
+    body:
+      data.rows.length > 0
+        ? data.rows.map((r) => [
+            r.transactionId,
+            formatPdfDate(r.dateIso),
+            r.customerPhone ? `${r.customerName}\n${r.customerPhone}` : r.customerName,
+            r.itemsSummary,
+            fmt(r.grandTotal, sym),
+            fmt(r.cashReceived, sym),
+            fmt(r.remainingDue, sym),
+            r.status,
+          ])
+        : [['—', '—', 'No offline bills match the selected filter', '—', '-', '-', '-', '—']],
+    foot: [
+      [
+        'TOTAL',
+        '',
+        `${data.billCount} bill${data.billCount === 1 ? '' : 's'}`,
+        '',
+        fmt(data.totalBilled, sym),
+        fmt(data.totalCollected, sym),
+        fmt(data.totalDue, sym),
+        '',
+      ],
+    ],
+    theme: 'grid',
+    headStyles: { fillColor: [23, 25, 28], textColor: 255, fontSize: 7.4, fontStyle: 'bold' },
+    bodyStyles: { fontSize: 7.3, textColor: [28, 31, 38], valign: 'middle' },
+    footStyles: {
+      fillColor: [241, 245, 249],
+      textColor: [23, 25, 28],
+      fontSize: 7.6,
+      fontStyle: 'bold',
+    },
+    alternateRowStyles: { fillColor: [250, 251, 253] },
+    columnStyles: {
+      0: { cellWidth: 21, fontStyle: 'bold' },
+      1: { cellWidth: 19 },
+      2: { cellWidth: 33 },
+      3: { cellWidth: 34 },
+      4: { cellWidth: 19, halign: 'right' },
+      5: { cellWidth: 19, halign: 'right', textColor: [5, 150, 105] },
+      6: { cellWidth: 19, halign: 'right', textColor: [180, 83, 9], fontStyle: 'bold' },
+      7: { cellWidth: 18 },
+    },
+  });
+
+  addFooter(doc, settings);
+  doc.save(buildStatementFilename('Offline-Collections-Statement', data.periodLabel));
+}
+

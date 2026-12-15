@@ -7,6 +7,7 @@ import {
   ChevronUp,
   Clock,
   Download,
+  FileSpreadsheet,
   Phone,
   Search,
   Store,
@@ -15,10 +16,13 @@ import { useApp } from '../../contexts/AppContext';
 import type { OfflineSale, PaymentCollectionStatus } from '../../types';
 import { exportRowsToCsv, formatCurrency, roundMoney } from '../../utils/accounting';
 import {
+  formatCalendarFilterLabel,
   isIsoInCalendarFilter,
   type FinanceCalendarValue,
 } from '../../utils/financeCalendar';
 import { getOfflineSaleCollectionStatus } from '../../utils/offlineSales';
+import { generateOfflineCollectionStatementPdf } from '../../utils/pdf';
+import { prepareOfflineCollectionStatementData } from '../../utils/statementPdfBuilder';
 import { EmptyState, Modal, StatCard } from '../ui/Primitives';
 
 function OfflineCollectionBadge({ status }: { status: PaymentCollectionStatus }) {
@@ -188,6 +192,21 @@ export function OfflineCollectionsPanel({
     );
   };
 
+  const handleExportPdf = () => {
+    const filterLabel =
+      statusFilter === 'with_dues'
+        ? 'Pending Dues Only'
+        : statusFilter === 'paid'
+        ? 'Settled Offline Bills'
+        : 'All Offline Bills';
+    const data = prepareOfflineCollectionStatementData({
+      sales: filteredSales,
+      periodLabel: formatCalendarFilterLabel(calendarFilter),
+      filterLabel,
+    });
+    generateOfflineCollectionStatementPdf(data, settings);
+  };
+
   const modalRemaining = collectTarget
     ? roundMoney(Math.max(0, collectTarget.grandTotal - collectTarget.cashReceived))
     : 0;
@@ -290,8 +309,16 @@ export function OfflineCollectionsPanel({
               onClick={handleExportCsv}
               className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-medium border border-[#E9EBEF] dark:border-[#30333A] bg-white dark:bg-[#191B20] hover:border-[var(--accent)]"
             >
-              <Download className="w-3.5 h-3.5" />
+              <FileSpreadsheet className="w-3.5 h-3.5" />
               <span>Export CSV</span>
+            </button>
+            <button
+              type="button"
+              onClick={handleExportPdf}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold bg-[var(--accent)] text-[var(--accent-foreground)] hover:opacity-95"
+            >
+              <Download className="w-3.5 h-3.5" />
+              <span>Statement PDF</span>
             </button>
           </div>
 
