@@ -514,7 +514,7 @@ function PlacesSearchInput({
           onKeyDown={handleKeyDown}
           placeholder="Search Google Maps for shop, building, street, or paste Maps link..."
           aria-label="Search Google Maps location"
-          className="w-full pl-10 pr-9 py-2.5 text-sm rounded-xl border border-[#E9EBEF] dark:border-[#30333A] bg-white dark:bg-[#191B20] focus:outline-none focus:ring-2 focus:ring-[var(--accent)]/30"
+          className="w-full pl-10 pr-9 py-2.5 text-sm rounded-xl border border-[#E9EBEF] dark:border-[#30333A] bg-white dark:bg-[#191B20] focus:outline-none"
         />
         {loading ? (
           <Loader2 className="w-4 h-4 text-[var(--accent)] animate-spin absolute right-3 top-1/2 -translate-y-1/2" />

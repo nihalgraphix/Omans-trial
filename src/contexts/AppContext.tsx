@@ -46,6 +46,10 @@ import {
 import { validateProductImageUrl } from '../utils/productImage';
 import { filterCustomHeroSlides } from '../utils/heroSlides';
 import { toggleReactionMap } from '../utils/chatUtils';
+import {
+  applyOfflineDueCollection,
+  validateAndBuildOfflineSaleItems,
+} from '../utils/offlineSales';
 import type {
   AppNotification,
   AuditLog,
@@ -75,9 +79,16 @@ import {
   normalizeHexColor,
 } from '../utils/themeColor';
 import {
+  normalizeBrandTagline,
   readCachedBrandIdentity,
+  resolveBrandLogoUrl,
   writeCachedBrandIdentity,
 } from '../utils/brandLogo';
+import {
+  readPublicCatalogCache,
+  writeLastSessionRole,
+  writePublicCatalogCache,
+} from '../utils/publicCatalogCache';
 import {
   buildBackupFilename,
   buildBackupPayload,
@@ -218,6 +229,7 @@ function formatAuthError(err: unknown): string {
 
 export interface AppContextValue {
   authReady: boolean;
+  catalogReady: boolean;
   isSignedIn: boolean;
   pendingVerificationEmail: string | null;
   currentUser: UserProfile | null;
@@ -368,7 +380,14 @@ export interface AppContextValue {
     cashReceived: number;
     paymentMethod: string;
     notes?: string;
-  }) => Promise<void>;
+  }) => Promise<boolean>;
+  recordOfflineSaleCollection: (params: {
+    saleId: string;
+    amount: number;
+    method?: string;
+    collectedBy?: string;
+    notes?: string;
+  }) => Promise<boolean>;
   updateOfflineSale: (
     saleId: string,
     updates: {
@@ -499,7 +518,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const [firebaseEmail, setFirebaseEmail] = useState<string | null>(null);
   const [pendingVerificationEmail, setPendingVerificationEmail] = useState<string | null>(null);
 
-  // Live Cloud Firestore state
+  // Live Cloud Firestore state (synchronously hydrated from local cache for instant first paint)
+  const initialPublicCatalog = useMemo(() => readPublicCatalogCache(), []);
   const [settings, setSettings] = useState<SiteSettings>(() => {
     if (typeof window !== 'undefined') {
       const cachedBrand = readCachedBrandIdentity();
@@ -509,8 +529,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         return {
           ...DEFAULT_SITE_SETTINGS,
           ...(cachedBrand?.brandName ? { brandName: cachedBrand.brandName } : {}),
-          ...(cachedBrand?.tagline ? { tagline: cachedBrand.tagline } : {}),
-          ...(cachedBrand ? { logoUrl: cachedBrand.logoUrl } : {}),
+          ...(cachedBrand?.tagline ? { tagline: normalizeBrandTagline(cachedBrand.tagline) } : {}),
+          logoUrl: resolveBrandLogoUrl(cachedBrand?.logoUrl),
           ...(accent ? { accentColor: normalizeHexColor(accent) } : {}),
         };
       }
@@ -519,8 +539,19 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   });
   const [users, setUsers] = useState<UserProfile[]>([]);
   const [currentUser, setCurrentUser] = useState<UserProfile | null>(null);
-  const [categories, setCategories] = useState<Category[]>([]);
-  const [products, setProducts] = useState<Product[]>([]);
+  const [categories, setCategories] = useState<Category[]>(
+    () => initialPublicCatalog?.categories || []
+  );
+  const [products, setProducts] = useState<Product[]>(
+    () => initialPublicCatalog?.products || []
+  );
+  const [catalogReady, setCatalogReady] = useState<boolean>(
+    () => Boolean(initialPublicCatalog && initialPublicCatalog.products.length > 0)
+  );
+  const publicCatalogRef = useRef<{ categories: Category[]; products: Product[] }>({
+    categories: initialPublicCatalog?.categories || [],
+    products: initialPublicCatalog?.products || [],
+  });
   const [orders, setOrders] = useState<Order[]>([]);
   const [stockMovements, setStockMovements] = useState<StockMovement[]>([]);
   const [payments, setPayments] = useState<PaymentRecord[]>([]);
@@ -598,7 +629,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     setTheme((prev) => (prev === 'light' ? 'dark' : 'light'));
   }, []);
 
-  // Startup Firestore connection check, purge any legacy guest cart storage, & public site settings load
+  // Startup cleanup & immediate live site settings subscription (no blocking wait for auth)
   useEffect(() => {
     if (typeof window !== 'undefined') {
       try {
@@ -608,8 +639,10 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       }
     }
     void testFirestoreConnection();
-    getDoc(doc(db, 'settings', 'site'))
-      .then((snap) => {
+
+    const unsubSettings = onSnapshot(
+      doc(db, 'settings', 'site'),
+      (snap) => {
         if (snap.exists()) {
           const raw = snap.data() as SiteSettings;
           const rawName = (raw.brandName || '').trim();
@@ -619,31 +652,38 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
             rawName.toLowerCase() === 'omans'
               ? "Oman's"
               : raw.brandName;
-          const normalizedFooter =
-            raw.footerText && /verve wholesale|\bomans\b/i.test(raw.footerText)
-              ? raw.footerText
-                  .replace(/verve wholesale(\s+distribution)?/gi, "Oman's Food Products")
-                  .replace(/\bOMANS\b/gi, "Oman's")
-              : raw.footerText || DEFAULT_SITE_SETTINGS.footerText;
+          const normalizedFooter = raw.footerText
+            ? raw.footerText
+                .replace(/verve wholesale(\s+distribution)?/gi, "Oman's Foods & Beverages")
+                .replace(/\bOMANS\b/gi, "Oman's")
+                .replace(/f(oo|od)d\s+products/gi, 'Foods & Beverages')
+            : DEFAULT_SITE_SETTINGS.footerText;
           const nextSettings: SiteSettings = {
             ...DEFAULT_SITE_SETTINGS,
             ...raw,
             brandName: normalizedBrand,
+            tagline: normalizeBrandTagline(raw.tagline),
+            logoUrl: resolveBrandLogoUrl(raw.logoUrl),
             footerText: normalizedFooter,
             heroSlides: filterCustomHeroSlides(raw.heroSlides),
           };
           setSettings(nextSettings);
-          writeCachedBrandIdentity({
-            logoUrl: nextSettings.logoUrl,
-            brandName: nextSettings.brandName,
-            tagline: nextSettings.tagline,
-            accentColor: nextSettings.accentColor,
-          });
+          if (suppressNextBrandCacheRef.current) {
+            suppressNextBrandCacheRef.current = false;
+          } else {
+            writeCachedBrandIdentity({
+              logoUrl: nextSettings.logoUrl,
+              brandName: nextSettings.brandName,
+              tagline: nextSettings.tagline,
+              accentColor: nextSettings.accentColor,
+            });
+          }
         }
-      })
-      .catch(() => {
-        // Default settings fallback when uninitialized
-      });
+      },
+      () => {}
+    );
+
+    return unsubSettings;
   }, []);
 
   const bootstrapVerifiedUser = useCallback(
@@ -704,6 +744,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
               };
           await setDoc(userRef, newProfile);
           setCurrentUser(newProfile);
+          writeLastSessionRole(newProfile.role === 'super_admin' ? 'super_admin' : 'shop');
 
           if (!isDesignatedAdmin) {
             const notifId = makeId('notif');
@@ -720,7 +761,9 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
             });
           }
         } else {
-          setCurrentUser(snap.data() as UserProfile);
+          const loadedProfile = snap.data() as UserProfile;
+          setCurrentUser(loadedProfile);
+          writeLastSessionRole(loadedProfile.role === 'super_admin' ? 'super_admin' : 'shop');
         }
       } catch (err) {
         console.error('Auth profile bootstrap error:', err);
@@ -736,6 +779,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   useEffect(() => {
     const unsub = onAuthStateChanged(auth, async (fbUser) => {
       if (!fbUser) {
+        writeLastSessionRole(null);
         clearSessionState();
         setAuthReady(true);
         return;
@@ -753,53 +797,9 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
 
   const isSignedIn = Boolean(firebaseUid && currentUser && !pendingVerificationEmail);
 
-  // Public Storefront Catalog & Site Settings Listeners (active even before sign-in)
+  // Public Storefront Catalog Listeners (attach immediately on mount without waiting for authReady)
   useEffect(() => {
-    if (!authReady) return;
     const unsubs: (() => void)[] = [];
-
-    unsubs.push(
-      onSnapshot(
-        doc(db, 'settings', 'site'),
-        (snap) => {
-          if (snap.exists()) {
-            const raw = snap.data() as SiteSettings;
-            const rawName = (raw.brandName || '').trim();
-            const normalizedBrand =
-              !rawName ||
-              rawName.toLowerCase() === 'verve wholesale' ||
-              rawName.toLowerCase() === 'omans'
-                ? "Oman's"
-                : raw.brandName;
-            const normalizedFooter =
-              raw.footerText && /verve wholesale|\bomans\b/i.test(raw.footerText)
-                ? raw.footerText
-                    .replace(/verve wholesale(\s+distribution)?/gi, "Oman's Food Products")
-                    .replace(/\bOMANS\b/gi, "Oman's")
-                : raw.footerText || DEFAULT_SITE_SETTINGS.footerText;
-            const nextSettings: SiteSettings = {
-              ...DEFAULT_SITE_SETTINGS,
-              ...raw,
-              brandName: normalizedBrand,
-              footerText: normalizedFooter,
-              heroSlides: filterCustomHeroSlides(raw.heroSlides),
-            };
-            setSettings(nextSettings);
-            if (suppressNextBrandCacheRef.current) {
-              suppressNextBrandCacheRef.current = false;
-            } else {
-              writeCachedBrandIdentity({
-                logoUrl: nextSettings.logoUrl,
-                brandName: nextSettings.brandName,
-                tagline: nextSettings.tagline,
-                accentColor: nextSettings.accentColor,
-              });
-            }
-          }
-        },
-        () => {}
-      )
-    );
 
     const catQuery = isSuperAdmin
       ? query(collection(db, 'categories'), limit(100))
@@ -808,7 +808,12 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     unsubs.push(
       onSnapshot(
         catQuery,
-        (snap) => setCategories(snap.docs.map((d) => d.data() as Category)),
+        (snap) => {
+          const nextCategories = snap.docs.map((d) => d.data() as Category);
+          setCategories(nextCategories);
+          publicCatalogRef.current.categories = nextCategories;
+          writePublicCatalogCache(publicCatalogRef.current);
+        },
         (err) => console.warn('Public categories listener warning:', err)
       )
     );
@@ -820,15 +825,24 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     unsubs.push(
       onSnapshot(
         prodQuery,
-        (snap) => setProducts(snap.docs.map((d) => d.data() as Product)),
-        (err) => console.warn('Public products listener warning:', err)
+        (snap) => {
+          const nextProducts = snap.docs.map((d) => d.data() as Product);
+          setProducts(nextProducts);
+          setCatalogReady(true);
+          publicCatalogRef.current.products = nextProducts;
+          writePublicCatalogCache(publicCatalogRef.current);
+        },
+        (err) => {
+          console.warn('Public products listener warning:', err);
+          setCatalogReady(true);
+        }
       )
     );
 
     return () => {
       unsubs.forEach((u) => u());
     };
-  }, [authReady, isSuperAdmin]);
+  }, [isSuperAdmin]);
 
   // Clear any temporary guest cart when transitioning into an authenticated session;
   // only signed-in user/shop data from Firestore is persisted.
@@ -2434,62 +2448,98 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       cashReceived: number;
       paymentMethod: string;
       notes?: string;
-    }) => {
-      if (!isSuperAdmin) return;
-      const now = new Date().toISOString();
-      let subtotal = 0;
-      let costOfGoods = 0;
-      const lineItems = params.items.map((item) => {
-        const prod = products.find((p) => p.id === item.productId);
-        if (!prod) throw new Error('Product not found.');
-        if (prod.availableStock < item.quantity) {
-          throw new Error(`Insufficient stock for ${prod.name}.`);
-        }
-        const lineTotal = roundMoney(item.unitPrice * item.quantity);
-        const lineCost = roundMoney(prod.purchaseCost * item.quantity);
-        subtotal += lineTotal;
-        costOfGoods += lineCost;
-        return {
-          productId: prod.id,
-          productName: prod.name,
-          sku: prod.sku,
-          quantity: item.quantity,
-          unitPrice: item.unitPrice,
-          purchaseCost: prod.purchaseCost,
-          lineTotal,
-          lineCost,
-        };
-      });
+    }): Promise<boolean> => {
+      if (!isSuperAdmin) return false;
+      const cleanCustomer = params.customerName.trim();
+      if (!cleanCustomer) {
+        notifyToast('error', 'Please enter a shop or customer name.');
+        return false;
+      }
 
-      const grandTotal = roundMoney(Math.max(0, subtotal - params.discount));
-      const cashReceived = roundMoney(Math.min(grandTotal, params.cashReceived));
+      const validation = validateAndBuildOfflineSaleItems(
+        params.items.map((it, idx) => ({
+          rowId: `item-${idx}`,
+          productId: it.productId,
+          quantity: it.quantity,
+          unitPrice: it.unitPrice,
+        })),
+        products
+      );
+
+      if (!validation.valid) {
+        notifyToast('error', validation.error);
+        return false;
+      }
+
+      const now = new Date().toISOString();
+      const lineItems = validation.items;
+      const subtotal = validation.subtotal;
+      const costOfGoods = validation.costOfGoods;
+      const discount = roundMoney(Math.min(subtotal, Math.max(0, Number(params.discount) || 0)));
+      const grandTotal = roundMoney(Math.max(0, subtotal - discount));
+      const cashReceived = roundMoney(
+        Math.min(grandTotal, Math.max(0, Number(params.cashReceived) || 0))
+      );
       const outstandingBalance = roundMoney(Math.max(0, grandTotal - cashReceived));
+      const paymentStatus =
+        outstandingBalance <= 0.01 && grandTotal > 0
+          ? 'Paid'
+          : cashReceived > 0
+          ? 'Partial'
+          : 'Unpaid';
+
+      const initialCollectionHistory =
+        cashReceived > 0
+          ? [
+              {
+                id: makeId('ofc'),
+                receiptNumber: `OFC-${Math.floor(1000 + Math.random() * 8999)}`,
+                amount: cashReceived,
+                method: params.paymentMethod || 'Cash Counter',
+                collectedBy: currentUser?.fullName || 'Executive Admin',
+                notes: 'Initial payment received at sale',
+                createdAt: now,
+              },
+            ]
+          : [];
+
       const sale: OfflineSale = {
         id: makeId('off'),
         transactionId: `OFF-${Math.floor(3100 + Math.random() * 6800)}`,
-        customerName: params.customerName.trim(),
-        customerPhone: params.customerPhone || '',
+        customerName: cleanCustomer,
+        customerPhone: params.customerPhone?.trim() || '',
         items: lineItems,
-        subtotal: roundMoney(subtotal),
-        discount: roundMoney(params.discount),
+        subtotal,
+        discount,
         grandTotal,
-        costOfGoods: roundMoney(costOfGoods),
+        costOfGoods,
         cashReceived,
         outstandingBalance,
+        paymentStatus,
         paymentMethod: params.paymentMethod,
+        collectionHistory: initialCollectionHistory,
         reversed: false,
-        notes: params.notes || '',
+        notes: params.notes?.trim() || '',
         createdAt: now,
       };
+
+      // Aggregate total quantity deducted per productId so batch updates never collide
+      const deductedByProduct = new Map<string, number>();
+      lineItems.forEach((line) => {
+        deductedByProduct.set(
+          line.productId,
+          (deductedByProduct.get(line.productId) || 0) + line.quantity
+        );
+      });
 
       try {
         const batch = writeBatch(db);
         batch.set(doc(db, 'offlineSales', sale.id), sale);
-        lineItems.forEach((line) => {
-          const prod = products.find((p) => p.id === line.productId);
+        deductedByProduct.forEach((deductQty, productId) => {
+          const prod = products.find((p) => p.id === productId);
           if (prod) {
             batch.update(doc(db, 'products', prod.id), {
-              availableStock: Math.max(0, prod.availableStock - line.quantity),
+              availableStock: Math.max(0, prod.availableStock - deductQty),
               updatedAt: now,
             });
           }
@@ -2498,15 +2548,84 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         await appendAudit(
           'OFFLINE_SALE_CREATED',
           'OfflineSale',
-          `${sale.transactionId} — ${sale.customerName} (${settings.currencySymbol}${sale.grandTotal})`,
+          `${sale.transactionId} — ${sale.customerName} (${lineItems.length} product${lineItems.length === 1 ? '' : 's'}, ${settings.currencySymbol}${sale.grandTotal}${outstandingBalance > 0 ? `, due ${settings.currencySymbol}${outstandingBalance}` : ''})`,
           sale.id
         );
-        notifyToast('success', `Offline sale ${sale.transactionId} recorded.`);
+        notifyToast(
+          'success',
+          outstandingBalance > 0
+            ? `Offline sale ${sale.transactionId} recorded. Remaining due (${settings.currencySymbol}${outstandingBalance}) added to Offline Collections.`
+            : `Offline sale ${sale.transactionId} recorded (${lineItems.length} product${lineItems.length === 1 ? '' : 's'}).`
+        );
+        return true;
       } catch (err) {
         handleFirestoreError(err, OperationType.WRITE, `offlineSales/${sale.id}`);
+        return false;
       }
     },
-    [settings.currencySymbol, appendAudit, isSuperAdmin, notifyToast, products]
+    [settings.currencySymbol, appendAudit, currentUser?.fullName, isSuperAdmin, notifyToast, products]
+  );
+
+  const recordOfflineSaleCollection = useCallback(
+    async (params: {
+      saleId: string;
+      amount: number;
+      method?: string;
+      collectedBy?: string;
+      notes?: string;
+    }): Promise<boolean> => {
+      if (!isSuperAdmin) return false;
+      const existing = offlineSales.find((s) => s.id === params.saleId);
+      if (!existing) {
+        notifyToast('error', 'Offline sale record not found.');
+        return false;
+      }
+
+      const now = new Date().toISOString();
+      const result = applyOfflineDueCollection(existing, params.amount, {
+        id: makeId('ofc'),
+        receiptNumber: `OFC-${Math.floor(1000 + Math.random() * 8999)}`,
+        method: params.method || 'Offline Cash Collection',
+        collectedBy: params.collectedBy?.trim() || currentUser?.fullName || 'Executive Admin',
+        notes: params.notes,
+        createdAt: now,
+      });
+
+      if (!result.valid) {
+        notifyToast('error', result.error);
+        return false;
+      }
+
+      try {
+        await updateDoc(
+          doc(db, 'offlineSales', existing.id),
+          stripUndefined({
+            cashReceived: result.cashReceived,
+            outstandingBalance: result.outstandingBalance,
+            paymentStatus: result.paymentStatus,
+            collectionHistory: result.collectionHistory,
+            updatedAt: now,
+          })
+        );
+        await appendAudit(
+          'OFFLINE_DUE_COLLECTED',
+          'OfflineSale',
+          `Collected ${settings.currencySymbol}${result.entry.amount} on ${existing.transactionId} (${existing.customerName}) · Receipt ${result.entry.receiptNumber}`,
+          existing.id
+        );
+        notifyToast(
+          'success',
+          result.outstandingBalance <= 0.01
+            ? `Full offline due settled for ${existing.customerName} (${result.entry.receiptNumber}).`
+            : `Collected ${settings.currencySymbol}${result.entry.amount} from ${existing.customerName}. Remaining due: ${settings.currencySymbol}${result.outstandingBalance}.`
+        );
+        return true;
+      } catch (err) {
+        handleFirestoreError(err, OperationType.UPDATE, `offlineSales/${existing.id}`);
+        return false;
+      }
+    },
+    [appendAudit, currentUser?.fullName, isSuperAdmin, notifyToast, offlineSales, settings.currencySymbol]
   );
 
   const reverseOfflineSale = useCallback(
@@ -4645,6 +4764,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
 
   const value: AppContextValue = {
     authReady,
+    catalogReady,
     isSignedIn,
     pendingVerificationEmail,
     currentUser,
@@ -4704,6 +4824,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     saveCategory,
     deleteCategory,
     createOfflineSale,
+    recordOfflineSaleCollection,
     updateOfflineSale,
     reverseOfflineSale,
     deleteOfflineSale,

@@ -34,10 +34,12 @@ import {
   RotateCcw,
   Search,
   Sliders,
+  Store,
   Trash2,
   Upload,
 } from 'lucide-react';
 import { useApp } from '../../contexts/AppContext';
+import { OfflineCollectionsPanel } from '../../components/admin/OfflineCollectionsPanel';
 import type {
   Expense,
   ExpenseCategory,
@@ -88,8 +90,14 @@ import {
   type FinanceCalendarValue,
 } from '../../utils/financeCalendar';
 import { UserProfileHub } from '../../components/profile/UserProfileHub';
+import { AdminLowStockAlertModal } from '../../components/admin/AdminLowStockAlertModal';
 import { filterCustomHeroSlides, sanitizeHeroSlides } from '../../utils/heroSlides';
-import { compressLogoFile, validateBrandLogoUrl } from '../../utils/brandLogo';
+import {
+  compressLogoFile,
+  DEFAULT_BRAND_LOGO_URL,
+  resolveBrandLogoUrl,
+  validateBrandLogoUrl,
+} from '../../utils/brandLogo';
 import {
   ACCENT_THEME_PRESETS,
   applyAccentTokensToDocument,
@@ -135,12 +143,15 @@ export function AdminPaymentsView() {
     payments,
     users,
     orders,
+    offlineSales,
     settings,
     recordCashPayment,
     updatePaymentRecord,
     deletePaymentRecord,
   } = useApp();
   const sym = settings.currencySymbol;
+
+  const [collectionChannelTab, setCollectionChannelTab] = useState<'online' | 'offline'>('online');
 
   // Inline Order Dropdown Confirmation Desk state
   const [queueFilter, setQueueFilter] = useState<'all' | 'Not Completed' | 'Pending Payment'>('all');
@@ -195,9 +206,43 @@ export function AdminPaymentsView() {
     [orders]
   );
 
+  const activeOfflineSales = useMemo(
+    () => offlineSales.filter((s) => !s.reversed),
+    [offlineSales]
+  );
+
+  const offlinePendingDues = useMemo(
+    () =>
+      activeOfflineSales.filter(
+        (s) => roundMoney(Math.max(0, s.grandTotal - s.cashReceived)) > 0.01
+      ),
+    [activeOfflineSales]
+  );
+
+  const offlinePendingDueTotal = useMemo(
+    () =>
+      roundMoney(
+        offlinePendingDues.reduce(
+          (sum, s) => sum + Math.max(0, s.grandTotal - s.cashReceived),
+          0
+        )
+      ),
+    [offlinePendingDues]
+  );
+
   const paymentActivityDates = useMemo(
-    () => [...payments.map((p) => p.createdAt), ...activeOrders.map((o) => o.createdAt)],
-    [payments, activeOrders]
+    () => [
+      ...payments.map((p) => p.createdAt),
+      ...activeOrders.map((o) => o.createdAt),
+      ...activeOfflineSales.map((s) => s.createdAt),
+    ],
+    [payments, activeOrders, activeOfflineSales]
+  );
+
+  const dateFilteredOfflineSalesCount = useMemo(
+    () =>
+      activeOfflineSales.filter((s) => isIsoInCalendarFilter(s.createdAt, calendarFilter)).length,
+    [activeOfflineSales, calendarFilter]
   );
 
   const dateFilteredPayments = useMemo(
@@ -496,14 +541,90 @@ export function AdminPaymentsView() {
         }
       />
 
+      {/* Online vs Offline Collections Channel Switcher */}
+      <div
+        role="tablist"
+        aria-label="Payment collection channel tabs"
+        className="inline-flex flex-wrap p-1 rounded-2xl bg-white dark:bg-[#191B20] border border-[#E9EBEF] dark:border-[#30333A] gap-1"
+      >
+        <button
+          type="button"
+          role="tab"
+          aria-selected={collectionChannelTab === 'online'}
+          onClick={() => setCollectionChannelTab('online')}
+          className={`inline-flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-semibold transition-colors ${
+            collectionChannelTab === 'online'
+              ? 'bg-[var(--accent)] text-[var(--accent-foreground)]'
+              : 'text-[#858B95] hover:text-[#17191C] dark:hover:text-white'
+          }`}
+        >
+          <Banknote className="w-3.5 h-3.5" />
+          <span>Online Collections</span>
+          {unconfirmedOrders.length > 0 && (
+            <span
+              className={`px-1.5 py-0.5 rounded-full text-[10px] font-mono-num ${
+                collectionChannelTab === 'online'
+                  ? 'bg-white/20 text-current'
+                  : 'bg-[#F7F8FA] dark:bg-[#22252B] text-[#5B606A] dark:text-[#C4C8D0]'
+              }`}
+            >
+              {unconfirmedOrders.length}
+            </span>
+          )}
+        </button>
+
+        <button
+          type="button"
+          role="tab"
+          aria-selected={collectionChannelTab === 'offline'}
+          onClick={() => setCollectionChannelTab('offline')}
+          className={`inline-flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-semibold transition-colors ${
+            collectionChannelTab === 'offline'
+              ? 'bg-[var(--accent)] text-[var(--accent-foreground)]'
+              : 'text-[#858B95] hover:text-[#17191C] dark:hover:text-white'
+          }`}
+        >
+          <Store className="w-3.5 h-3.5" />
+          <span>Offline Collections</span>
+          {offlinePendingDues.length > 0 && (
+            <span
+              className={`px-1.5 py-0.5 rounded-full text-[10px] font-mono-num font-semibold ${
+                collectionChannelTab === 'offline'
+                  ? 'bg-white/20 text-current'
+                  : 'bg-amber-100 text-amber-800 dark:bg-amber-500/20 dark:text-amber-300'
+              }`}
+            >
+              {offlinePendingDues.length} due · {formatCurrency(offlinePendingDueTotal, sym)}
+            </span>
+          )}
+        </button>
+      </div>
+
       <FinanceCalendarFilter
         value={calendarFilter}
         onChange={setCalendarFilter}
         activityDates={paymentActivityDates}
-        matchCount={historyTab === 'records' ? filteredPayments.length : filteredAllOrders.length}
-        itemLabel={historyTab === 'records' ? 'receipts' : 'orders'}
+        matchCount={
+          collectionChannelTab === 'offline'
+            ? dateFilteredOfflineSalesCount
+            : historyTab === 'records'
+            ? filteredPayments.length
+            : filteredAllOrders.length
+        }
+        itemLabel={
+          collectionChannelTab === 'offline'
+            ? 'offline bills'
+            : historyTab === 'records'
+            ? 'receipts'
+            : 'orders'
+        }
         ariaLabel="Payments and collections calendar filter"
       />
+
+      {collectionChannelTab === 'offline' ? (
+        <OfflineCollectionsPanel calendarFilter={calendarFilter} />
+      ) : (
+        <>
 
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
         <StatCard
@@ -1276,6 +1397,8 @@ export function AdminPaymentsView() {
           </div>
         )}
       </div>
+        </>
+      )}
 
       <Modal
         open={modalOpen}
@@ -2231,14 +2354,24 @@ export function WebsiteCustomizationView() {
   const [savingLogo, setSavingLogo] = useState(false);
   const [logoError, setLogoError] = useState<string | null>(null);
   const [logoUrlDraft, setLogoUrlDraft] = useState(
-    settings.logoUrl && !settings.logoUrl.startsWith('data:') ? settings.logoUrl : ''
+    settings.logoUrl &&
+      !settings.logoUrl.startsWith('data:') &&
+      settings.logoUrl !== DEFAULT_BRAND_LOGO_URL
+      ? settings.logoUrl
+      : ''
   );
   const [hexDraft, setHexDraft] = useState(settings.accentColor || '#2563EB');
 
   useEffect(() => {
     setForm(settings);
     setHexDraft(settings.accentColor || '#2563EB');
-    setLogoUrlDraft(settings.logoUrl && !settings.logoUrl.startsWith('data:') ? settings.logoUrl : '');
+    setLogoUrlDraft(
+      settings.logoUrl &&
+        !settings.logoUrl.startsWith('data:') &&
+        settings.logoUrl !== DEFAULT_BRAND_LOGO_URL
+        ? settings.logoUrl
+        : ''
+    );
   }, [settings]);
 
   // Live preview the selected accent color across the UI while editing, reverting to saved color on unmount
@@ -2308,13 +2441,13 @@ export function WebsiteCustomizationView() {
     }
   };
 
-  const handleRemoveLogo = async () => {
+  const handleResetDefaultLogo = async () => {
     setLogoError(null);
     setSavingLogo(true);
     try {
-      setForm((prev) => ({ ...prev, logoUrl: '' }));
+      setForm((prev) => ({ ...prev, logoUrl: DEFAULT_BRAND_LOGO_URL }));
       setLogoUrlDraft('');
-      await updateSiteSettings({ logoUrl: '' });
+      await updateSiteSettings({ logoUrl: DEFAULT_BRAND_LOGO_URL });
     } finally {
       setSavingLogo(false);
     }
@@ -2374,15 +2507,15 @@ export function WebsiteCustomizationView() {
                   className="hidden"
                 />
               </label>
-              {form.logoUrl && (
+              {resolveBrandLogoUrl(form.logoUrl) !== DEFAULT_BRAND_LOGO_URL && (
                 <button
                   type="button"
                   disabled={savingLogo}
-                  onClick={() => void handleRemoveLogo()}
-                  className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium rounded-xl border border-[#E9EBEF] dark:border-[#30333A] bg-white dark:bg-[#191B20] text-red-600 hover:bg-red-50/70 dark:hover:bg-red-500/10 disabled:opacity-50 whitespace-nowrap"
+                  onClick={() => void handleResetDefaultLogo()}
+                  className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium rounded-xl border border-[#E9EBEF] dark:border-[#30333A] bg-white dark:bg-[#191B20] text-[#525866] dark:text-[#A1A5AE] hover:text-[#17191C] dark:hover:text-white disabled:opacity-50 whitespace-nowrap"
                 >
-                  <Trash2 className="w-3.5 h-3.5" />
-                  <span>Remove</span>
+                  <RotateCcw className="w-3.5 h-3.5" />
+                  <span>Reset Default</span>
                 </button>
               )}
             </div>
@@ -2687,7 +2820,7 @@ export function AdminProfileView({ onNavigate }: { onNavigate?: (tab: string) =>
   return <UserProfileHub onNavigate={onNavigate} />;
 }
 
-export function SystemSettingsView() {
+export function SystemSettingsView({ onNavigate }: { onNavigate?: (tab: string) => void } = {}) {
   const { settings, updateSiteSettings } = useApp();
   const stockEnforced = isStorefrontStockEnforced(settings);
   const savedAccent = normalizeHexColor(settings.accentColor);
@@ -2878,7 +3011,7 @@ export function SystemSettingsView() {
               </div>
               <div className="text-xs text-[#858B95]">
                 {stockEnforced
-                  ? 'ON — Live stock counts are shown on the shopping web and customers receive an alert popup blocking out-of-stock orders.'
+                  ? 'ON — Live stock counts are shown on the shopping web, out-of-stock checkout is disabled cleanly, and the Executive Admin receives low-stock alert popups.'
                   : 'OFF — Stock counts are hidden on the shopping web and customers can place orders even when an item is out of stock.'}
               </div>
             </div>
@@ -2888,7 +3021,7 @@ export function SystemSettingsView() {
               aria-checked={stockEnforced}
               aria-label="Show stock count and block out-of-stock orders on shopping web"
               onClick={handleStockToggleClick}
-              className="inline-flex items-center gap-2.5 shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)] rounded-full"
+              className="inline-flex items-center gap-2.5 shrink-0 rounded-full"
             >
               <span
                 className={`text-xs font-semibold font-mono-num ${
@@ -2919,7 +3052,7 @@ export function SystemSettingsView() {
               <div className="flex items-start gap-2">
                 <AlertCircle className="w-4 h-4 text-amber-600 dark:text-amber-400 shrink-0 mt-0.5" />
                 <span>
-                  <strong>Active Alert Rule:</strong> Shopping web visitors see live stock counts and an alert popup blocks ordering any out-of-stock item.
+                  <strong>Executive Low-Stock Alerts Active:</strong> You receive automatic low-stock &amp; out-of-stock alert popups here in the Executive Admin portal whenever catalog stock drops below threshold.
                 </span>
               </div>
               <button
@@ -2927,7 +3060,7 @@ export function SystemSettingsView() {
                 onClick={() => setStockActiveAlertOpen(true)}
                 className="text-[11px] font-semibold underline shrink-0 hover:opacity-80"
               >
-                View Alert
+                View Low-Stock Alert
               </button>
             </div>
           )}
@@ -2938,7 +3071,7 @@ export function SystemSettingsView() {
             <div className="text-sm font-medium">Show Out-of-Stock Products in Shop Catalog</div>
             <div className="text-xs text-[#858B95]">
               {stockEnforced
-                ? 'Shops can see out-of-stock SKUs in the catalog (Add to Cart remains blocked with an alert popup while stock enforcement is ON).'
+                ? 'Shops can see out-of-stock SKUs in the catalog (Add to Cart stays disabled while stock protection is ON).'
                 : 'All active products stay visible and orderable while stock visibility & out-of-stock blocking is OFF.'}
             </div>
           </div>
@@ -2985,8 +3118,8 @@ export function SystemSettingsView() {
               <p className="font-semibold">When this toggle is ON:</p>
               <ul className="list-disc pl-4 space-y-1">
                 <li>Exact live stock counts are displayed on every product card and product detail page.</li>
-                <li>Out-of-stock products are blocked from checkout and trigger an alert popup if a shopper attempts to order them.</li>
-                <li>Order quantities are capped to available warehouse stock.</li>
+                <li>Out-of-stock items are cleanly disabled for shoppers (no intrusive shopper popup).</li>
+                <li>The Executive Admin receives an automatic Low-Stock Alert Popup whenever items are low, critical, or out of stock.</li>
               </ul>
             </div>
           </div>
@@ -3011,32 +3144,12 @@ export function SystemSettingsView() {
         </div>
       </Modal>
 
-      {/* Active Status Alert Popup once turned ON */}
-      <Modal
-        open={stockActiveAlertOpen}
-        onClose={() => setStockActiveAlertOpen(false)}
-        title="Stock Protection Is Active"
-        subtitle="Show Stock Count & Block Out-of-Stock Orders on Shopping Web is currently ON."
-        maxWidth="max-w-md"
-      >
-        <div className="space-y-4">
-          <div className="flex items-start gap-3 rounded-xl border border-emerald-200 dark:border-emerald-800/60 bg-emerald-50/80 dark:bg-emerald-950/30 p-3.5 text-xs text-emerald-900 dark:text-emerald-200">
-            <CheckCircle2 className="w-5 h-5 text-emerald-600 dark:text-emerald-400 shrink-0 mt-0.5" />
-            <p>
-              Live inventory counts are now visible on the shopping web, and shoppers will see an out-of-stock alert popup whenever they try to order unavailable items.
-            </p>
-          </div>
-          <div className="flex justify-end">
-            <button
-              type="button"
-              onClick={() => setStockActiveAlertOpen(false)}
-              className="px-4 py-2 text-xs font-semibold rounded-xl bg-[var(--accent)] text-[var(--accent-foreground)]"
-            >
-              Got It
-            </button>
-          </div>
-        </div>
-      </Modal>
+      {/* Executive Admin Low-Stock Alert Popup (opened on demand or after enabling stock protection) */}
+      <AdminLowStockAlertModal
+        forceOpen={stockActiveAlertOpen}
+        onForceClose={() => setStockActiveAlertOpen(false)}
+        onNavigate={onNavigate || (() => {})}
+      />
     </div>
   );
 }

@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Archive,
   ArchiveRestore,
+  ArrowRight,
   Bell,
   Check,
   CheckCheck,
@@ -39,6 +40,7 @@ import {
   formatRelativeTime,
   getNotificationCategoryLabel,
   partitionNotifications,
+  resolveNotificationDestination,
 } from '../../utils/notifications';
 import { EmptyState, Modal, SectionHeader, UserAvatar } from '../../components/ui/Primitives';
 import { ConfirmDeleteModal } from '../../components/ui/ConfirmDeleteModal';
@@ -1400,7 +1402,13 @@ function ShopMessagesViewInner({ initialShopId }: { initialShopId?: string | nul
   );
 }
 
-export function NotificationsView() {
+export function NotificationsView({
+  onNavigate,
+  onOpenChat,
+}: {
+  onNavigate?: (tab: string) => void;
+  onOpenChat?: (shopId: string) => void;
+} = {}) {
   const {
     isSuperAdmin,
     settings,
@@ -1414,6 +1422,18 @@ export function NotificationsView() {
   } = useApp();
   const [filter, setFilter] = useState<'inbox' | 'general' | 'unread' | 'archived'>('inbox');
   const [deletingNotif, setDeletingNotif] = useState<AppNotification | null>(null);
+
+  const handleOpenNotification = (notif: AppNotification) => {
+    if (!notif.read) {
+      void markNotificationRead(notif.id);
+    }
+    const dest = resolveNotificationDestination(notif, isSuperAdmin);
+    if (dest.chatShopId && onOpenChat) {
+      onOpenChat(dest.chatShopId);
+      return;
+    }
+    onNavigate?.(dest.tab);
+  };
 
   const usersByUid = useMemo(() => {
     const map: Record<string, (typeof users)[number]> = {};
@@ -1523,14 +1543,20 @@ export function NotificationsView() {
                     : undefined)
                 : undefined;
 
+            const dest = resolveNotificationDestination(notif, isSuperAdmin);
+
             return (
               <div
                 key={notif.id}
-                className={`p-5 flex items-start justify-between gap-4 transition-colors ${
-                  notif.read || notif.archived ? 'opacity-80' : 'bg-[var(--accent-soft)]/30'
+                className={`p-5 flex items-start justify-between gap-4 transition-colors hover:bg-[#F7F8FA]/80 dark:hover:bg-[#20232B]/70 group ${
+                  notif.read || notif.archived ? 'opacity-85' : 'bg-[var(--accent-soft)]/30'
                 }`}
               >
-                <div className="flex items-start gap-3.5">
+                <button
+                  type="button"
+                  onClick={() => handleOpenNotification(notif)}
+                  className="flex items-start gap-3.5 text-left flex-1 min-w-0 cursor-pointer"
+                >
                   {isSuperAdmin && matchedShop ? (
                     <UserAvatar
                       src={matchedShop.avatarUrl}
@@ -1556,9 +1582,11 @@ export function NotificationsView() {
                       )}
                     </div>
                   )}
-                  <div>
+                  <div className="min-w-0 flex-1">
                     <div className="flex flex-wrap items-center gap-2">
-                      <h3 className="text-sm font-semibold">{notif.title}</h3>
+                      <h3 className="text-sm font-semibold group-hover:text-[var(--accent)] transition-colors">
+                        {notif.title}
+                      </h3>
                       <span className="text-xs text-[#858B95]">·</span>
                       <span className="text-xs text-[#858B95]">
                         {getNotificationCategoryLabel(notif.category)}
@@ -1571,14 +1599,21 @@ export function NotificationsView() {
                       )}
                     </div>
                     <p className="text-sm text-[#858B95] dark:text-[#A1A5AE] mt-1">{notif.body}</p>
-                    <p className="text-xs text-[#858B95] mt-1.5">
-                      {formatRelativeTime(notif.createdAt)} ·{' '}
-                      <span className="font-mono-num">
-                        {new Date(notif.createdAt).toLocaleString('en-IN')}
+                    <div className="flex flex-wrap items-center gap-2 text-xs text-[#858B95] mt-1.5">
+                      <span>
+                        {formatRelativeTime(notif.createdAt)} ·{' '}
+                        <span className="font-mono-num">
+                          {new Date(notif.createdAt).toLocaleString('en-IN')}
+                        </span>
                       </span>
-                    </p>
+                      <span aria-hidden="true">·</span>
+                      <span className="inline-flex items-center gap-1 font-medium text-[var(--accent)]">
+                        <span>Open {dest.sectionLabel}</span>
+                        <ArrowRight className="w-3 h-3" />
+                      </span>
+                    </div>
                   </div>
-                </div>
+                </button>
                 <div className="flex items-center gap-1.5 shrink-0">
                   {!notif.read && !notif.archived && (
                     <button

@@ -323,7 +323,7 @@ export function DangerZoneResetPanel() {
               onChange={(e) => setConfirmText(e.target.value)}
               placeholder={RESET_CONFIRMATION_PHRASE}
               autoComplete="off"
-              className="w-full px-3.5 py-2.5 text-sm font-mono-num rounded-xl border border-[#E9EBEF] dark:border-[#30333A] bg-white dark:bg-[#101114] focus:outline-none focus:ring-2 focus:ring-red-500/40"
+              className="w-full px-3.5 py-2.5 text-sm font-mono-num rounded-xl border border-[#E9EBEF] dark:border-[#30333A] bg-white dark:bg-[#101114] focus:outline-none"
             />
           </div>
 

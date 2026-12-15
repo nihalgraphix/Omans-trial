@@ -227,3 +227,73 @@ export function summarizeStockAlerts(
 
   return summary;
 }
+
+export interface ExecutiveLowStockDigestItem {
+  id: string;
+  name: string;
+  sku: string;
+  unitType: string;
+  availableStock: number;
+  evaluation: StockWarningEvaluation;
+}
+
+export interface ExecutiveLowStockDigest {
+  summary: StockAlertSummary;
+  items: ExecutiveLowStockDigestItem[];
+  totalAlertItems: number;
+  signature: string;
+  shouldAlert: boolean;
+}
+
+/**
+ * Builds an ordered low-stock alert digest exclusively for the Executive Admin popup.
+ */
+export function buildExecutiveLowStockDigest(
+  products: Pick<Product, 'id' | 'name' | 'sku' | 'unitType' | 'availableStock' | 'minStockLevel' | 'archived'>[],
+  rawConfig?: Partial<LowStockThresholdConfig> | null,
+  maxItems = 8
+): ExecutiveLowStockDigest {
+  const config = normalizeLowStockConfig(rawConfig);
+  const summary = summarizeStockAlerts(products, config);
+  const alerted: ExecutiveLowStockDigestItem[] = [];
+
+  for (const prod of products) {
+    if (prod.archived) continue;
+    const evaluation = evaluateProductStockStatus(prod, config);
+    if (!evaluation.isAlert) continue;
+    alerted.push({
+      id: prod.id,
+      name: prod.name,
+      sku: prod.sku,
+      unitType: prod.unitType,
+      availableStock: Math.max(0, Math.round(Number(prod.availableStock) || 0)),
+      evaluation,
+    });
+  }
+
+  alerted.sort((a, b) => {
+    if (a.evaluation.rank !== b.evaluation.rank) {
+      return a.evaluation.rank - b.evaluation.rank;
+    }
+    if (a.availableStock !== b.availableStock) {
+      return a.availableStock - b.availableStock;
+    }
+    return a.name.localeCompare(b.name);
+  });
+
+  const signature =
+    alerted.length === 0
+      ? ''
+      : `${summary.out}:${summary.critical}:${summary.low}|${alerted
+          .map((item) => `${item.id}:${item.availableStock}:${item.evaluation.severity}`)
+          .join(',')}`;
+
+  return {
+    summary,
+    items: alerted.slice(0, Math.max(1, maxItems)),
+    totalAlertItems: alerted.length,
+    signature,
+    shouldAlert: alerted.length > 0,
+  };
+}
+

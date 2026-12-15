@@ -274,11 +274,22 @@ export interface OfflineSaleItem {
   productId: string;
   productName: string;
   sku: string;
+  unitType?: string;
   quantity: number;
   unitPrice: number;
   purchaseCost: number;
   lineTotal: number;
   lineCost: number;
+}
+
+export interface OfflineSaleCollectionEntry {
+  id: string;
+  receiptNumber: string;
+  amount: number;
+  method: string;
+  collectedBy?: string;
+  notes?: string;
+  createdAt: string;
 }
 
 export interface OfflineSale {
@@ -293,7 +304,9 @@ export interface OfflineSale {
   costOfGoods: number;
   cashReceived: number;
   outstandingBalance: number;
+  paymentStatus?: PaymentStatus;
   paymentMethod: string;
+  collectionHistory?: OfflineSaleCollectionEntry[];
   reversed: boolean;
   notes?: string;
   createdAt: string;

@@ -1,10 +1,13 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  DEFAULT_BRAND_LOGO_URL,
   getBrandMonogram,
   MAX_LOGO_DATA_URL_CHARS,
   normalizeBrandName,
+  normalizeBrandTagline,
   parseBrandCache,
+  resolveBrandLogoUrl,
   serializeBrandCache,
   validateBrandLogoUrl,
 } from './brandLogo';
@@ -68,5 +71,19 @@ test('Brand logo utilities', async (t) => {
     // Handles malformed JSON safely
     assert.equal(parseBrandCache('{not-json'), null);
     assert.equal(parseBrandCache(null), null);
+  });
+
+  await t.test('falls back to the Oman\'s Foods & Beverages default logo and normalizes Food Products taglines', () => {
+    assert.equal(resolveBrandLogoUrl(''), DEFAULT_BRAND_LOGO_URL);
+    assert.equal(resolveBrandLogoUrl('   '), DEFAULT_BRAND_LOGO_URL);
+    assert.equal(resolveBrandLogoUrl('javascript:alert(1)'), DEFAULT_BRAND_LOGO_URL);
+    assert.equal(
+      resolveBrandLogoUrl('https://cdn.example.com/custom.png'),
+      'https://cdn.example.com/custom.png'
+    );
+    assert.equal(
+      normalizeBrandTagline('Food Products & Direct Trade Distribution'),
+      'Foods & Beverages & Direct Trade Distribution'
+    );
   });
 });

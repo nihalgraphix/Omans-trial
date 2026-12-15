@@ -1,5 +1,7 @@
 export const MAX_LOGO_DATA_URL_CHARS = 140_000;
 export const BRAND_CACHE_KEY = 'omans_brand_cache_v1';
+export const DEFAULT_BRAND_LOGO_URL =
+  '/assets/aistudio/Oman_s_Foods___Beverages_Logo-Photoroom_8919ecc3.png';
 
 export interface LogoValidationResult {
   valid: boolean;
@@ -20,6 +22,20 @@ export function normalizeBrandName(brandName?: string): string {
   const lower = clean.toLowerCase();
   if (lower === 'omans' || lower === 'verve wholesale') return "Oman's";
   return clean;
+}
+
+export function normalizeBrandTagline(tagline?: string): string {
+  const clean = (tagline || '').trim();
+  if (!clean) return 'Foods & Beverages & Direct Trade Distribution';
+  return clean.replace(/f(oo|od)d\s+products/gi, 'Foods & Beverages');
+}
+
+export function resolveBrandLogoUrl(logoUrl?: string | null): string {
+  const check = validateBrandLogoUrl(logoUrl);
+  if (check.valid && check.normalized) {
+    return check.normalized;
+  }
+  return DEFAULT_BRAND_LOGO_URL;
 }
 
 export function getBrandMonogram(brandName?: string): string {
@@ -60,10 +76,11 @@ export function parseBrandCache(raw: string | null | undefined): CachedBrandIden
         ? "Oman's"
         : rawBrandName
       : '';
+    const rawTagline = typeof parsed.tagline === 'string' ? parsed.tagline.trim().slice(0, 140) : '';
     return {
       logoUrl: logoCheck.valid ? logoCheck.normalized : '',
       brandName,
-      tagline: typeof parsed.tagline === 'string' ? parsed.tagline.trim().slice(0, 140) : '',
+      tagline: rawTagline ? rawTagline.replace(/f(oo|od)d\s+products/gi, 'Foods & Beverages') : '',
       accentColor:
         typeof parsed.accentColor === 'string' ? parsed.accentColor.trim().slice(0, 16) : undefined,
     };

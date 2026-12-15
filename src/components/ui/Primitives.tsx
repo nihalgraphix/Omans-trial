@@ -3,7 +3,7 @@ import { AnimatePresence, motion } from 'motion/react';
 import { FolderKanban, Package, X } from 'lucide-react';
 import type { DateRangePreset } from '../../types';
 import { getUserInitials } from '../../utils/profileUtils';
-import { getBrandMonogram } from '../../utils/brandLogo';
+import { getBrandMonogram, resolveBrandLogoUrl } from '../../utils/brandLogo';
 import { LIQUID_EASE, LIQUID_SPRING } from '../../utils/liquidMotion';
 
 export function Modal({
@@ -514,7 +514,7 @@ export function BrandLogo({
     setFailed(false);
   }, [src]);
 
-  const cleanSrc = (src || '').trim();
+  const cleanSrc = resolveBrandLogoUrl(src);
   const monogram = getBrandMonogram(brandName);
 
   const imageSizeClass = {

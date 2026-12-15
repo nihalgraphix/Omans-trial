@@ -11,7 +11,7 @@ import {
   Truck,
 } from 'lucide-react';
 import { useApp } from '../../contexts/AppContext';
-import { CategoryIcon, EmptyState, Modal, ProductImage } from '../../components/ui/Primitives';
+import { CategoryIcon, EmptyState, ProductImage } from '../../components/ui/Primitives';
 import { formatCurrency } from '../../utils/accounting';
 import {
   getEffectiveWholesalePrice,
@@ -60,7 +60,6 @@ export function ProductDetailView({
   const [selectedImageIdx, setSelectedImageIdx] = useState(0);
   const [qty, setQty] = useState(1);
   const [justAdded, setJustAdded] = useState(false);
-  const [outOfStockAlertOpen, setOutOfStockAlertOpen] = useState(false);
 
   const enforceStock = isStorefrontStockEnforced(settings);
 
@@ -120,11 +119,7 @@ export function ProductDetailView({
   const activeImage = gallery[selectedImageIdx] || product.imageUrl;
 
   const handleAdd = () => {
-    if (orderBlocked) {
-      setOutOfStockAlertOpen(true);
-      return;
-    }
-    if (safeQty <= 0) return;
+    if (orderBlocked || safeQty <= 0) return;
     addToCart(product.id, safeQty);
     setJustAdded(true);
     window.setTimeout(() => setJustAdded(false), 1800);
@@ -375,10 +370,11 @@ export function ProductDetailView({
 
                 <button
                   type="button"
+                  disabled={orderBlocked}
                   onClick={handleAdd}
                   className={`flex-1 min-h-[46px] px-6 py-3 rounded-xl text-sm font-semibold transition-all inline-flex items-center justify-center gap-2 whitespace-nowrap ${
                     orderBlocked
-                      ? 'bg-red-50 dark:bg-red-950/40 text-red-600 dark:text-red-400 border border-red-200 dark:border-red-900/50 hover:bg-red-100/70'
+                      ? 'bg-red-50 dark:bg-red-950/40 text-red-600 dark:text-red-400 border border-red-200 dark:border-red-900/50 cursor-not-allowed opacity-75'
                       : 'text-[var(--accent-foreground)] bg-[var(--accent)] hover:opacity-95'
                   }`}
                 >
@@ -514,33 +510,6 @@ export function ProductDetailView({
           </div>
         </section>
       )}
-      <Modal
-        open={outOfStockAlertOpen}
-        onClose={() => setOutOfStockAlertOpen(false)}
-        title="Product Out of Stock"
-        subtitle="Ordering is currently blocked while stock protection is active."
-        maxWidth="max-w-md"
-      >
-        <div className="space-y-4">
-          <div className="rounded-xl border border-red-200 dark:border-red-900/60 bg-red-50/80 dark:bg-red-950/30 p-3.5 text-xs text-red-800 dark:text-red-200 space-y-1">
-            <div className="font-semibold">
-              {product.name} ({product.sku})
-            </div>
-            <p>
-              Available stock is currently <strong className="font-mono-num">0</strong>. Orders for out-of-stock products cannot be placed while stock protection is enabled.
-            </p>
-          </div>
-          <div className="flex justify-end">
-            <button
-              type="button"
-              onClick={() => setOutOfStockAlertOpen(false)}
-              className="px-4 py-2 text-xs font-semibold rounded-xl bg-[var(--accent)] text-[var(--accent-foreground)]"
-            >
-              OK, Understood
-            </button>
-          </div>
-        </div>
-      </Modal>
     </div>
   );
 }

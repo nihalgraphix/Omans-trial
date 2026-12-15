@@ -47,6 +47,14 @@ import { computeInventoryValuation } from '../../utils/inventory';
 import { generateFinancialReportPdf } from '../../utils/pdf';
 import { summarizeOrderItems } from '../../utils/productCatalog';
 import {
+  calculateOfflineSaleSummary,
+  createDraftLineForProduct,
+  pickNextAvailableProduct,
+  selectProductOnDraftLine,
+  validateAndBuildOfflineSaleItems,
+  type OfflineSaleDraftLine,
+} from '../../utils/offlineSales';
+import {
   DateFilterBar,
   EmptyState,
   Modal,
@@ -652,7 +660,7 @@ export function AdminOverview({ onNavigate }: { onNavigate: (tab: string) => voi
                         type="button"
                         onClick={() => setProductsPopupOrder(o)}
                         aria-label={`View ordered products and quantities for ${o.orderNumber}`}
-                        className="w-full text-left rounded-xl p-1.5 -m-1.5 transition-colors hover:bg-[#F1F3F7] dark:hover:bg-[#262A32] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)] group cursor-pointer space-y-0.5"
+                        className="w-full text-left rounded-xl p-1.5 -m-1.5 transition-colors hover:bg-[#F1F3F7] dark:hover:bg-[#262A32] group cursor-pointer space-y-0.5"
                       >
                         {summary.visibleItems.map((it) => (
                           <div key={it.productId} className="flex items-baseline justify-between gap-2">
@@ -832,7 +840,7 @@ export function OnlineBusinessView({ onNavigate }: { onNavigate: (tab: string) =
                       type="button"
                       onClick={() => setProductsPopupOrder(o)}
                       aria-label={`View ordered products and quantities for ${o.orderNumber}`}
-                      className="w-full text-left rounded-xl p-1.5 -m-1.5 transition-colors hover:bg-[#F1F3F7] dark:hover:bg-[#262A32] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)] group cursor-pointer space-y-0.5"
+                      className="w-full text-left rounded-xl p-1.5 -m-1.5 transition-colors hover:bg-[#F1F3F7] dark:hover:bg-[#262A32] group cursor-pointer space-y-0.5"
                     >
                       {summary.visibleItems.map((it) => (
                         <div key={it.productId} className="flex items-baseline justify-between gap-2">
@@ -905,12 +913,13 @@ export function OfflineBusinessView() {
   const [deleteExpTarget, setDeleteExpTarget] = useState<Expense | null>(null);
   const [customerName, setCustomerName] = useState('');
   const [customerPhone, setCustomerPhone] = useState('');
-  const [selectedProdId, setSelectedProdId] = useState(products[0]?.id || '');
-  const [saleQty, setSaleQty] = useState(1);
-  const [salePrice, setSalePrice] = useState(products[0]?.wholesalePrice || 0);
+  const [saleLines, setSaleLines] = useState<OfflineSaleDraftLine[]>([]);
   const [saleDiscount, setSaleDiscount] = useState(0);
   const [saleCash, setSaleCash] = useState(0);
+  const [cashManuallyEdited, setCashManuallyEdited] = useState(false);
   const [saleNotes, setSaleNotes] = useState('');
+  const [saleError, setSaleError] = useState<string | null>(null);
+  const [savingSale, setSavingSale] = useState(false);
 
   // Expense form
   const [expCategory, setExpCategory] = useState<string>('Fuel');
@@ -921,29 +930,156 @@ export function OfflineBusinessView() {
   const metrics = useMemo(() => computeOfflineMetrics(offlineSales, expenses), [offlineSales, expenses]);
   const sym = settings.currencySymbol;
 
-  const activeProducts = products.filter((p) => !p.archived && p.availableStock > 0);
-  const currentProd = products.find((p) => p.id === selectedProdId) ?? activeProducts[0];
-  const computedTotal = Math.max(0, (salePrice || currentProd?.wholesalePrice || 0) * saleQty - saleDiscount);
+  const activeProducts = useMemo(
+    () => products.filter((p) => !p.archived && p.availableStock > 0),
+    [products]
+  );
+
+  const saleSummary = useMemo(
+    () => calculateOfflineSaleSummary(saleLines, products, saleDiscount, saleCash),
+    [saleLines, products, saleDiscount, saleCash]
+  );
+
+  const syncAutoCash = (nextLines: OfflineSaleDraftLine[], nextDiscount: number, forceAuto = false) => {
+    if (forceAuto || !cashManuallyEdited) {
+      const nextSummary = calculateOfflineSaleSummary(nextLines, products, nextDiscount, 0);
+      setSaleCash(nextSummary.grandTotal);
+    }
+  };
+
+  const openNewSaleModal = () => {
+    setSaleError(null);
+    setCustomerName('');
+    setCustomerPhone('');
+    setSaleDiscount(0);
+    setSaleNotes('');
+    setCashManuallyEdited(false);
+    if (activeProducts[0]) {
+      const initialLine = createDraftLineForProduct(
+        activeProducts[0],
+        `row-${Date.now()}-0`,
+        1
+      );
+      setSaleLines([initialLine]);
+      setSaleCash(initialLine.unitPrice);
+    } else {
+      setSaleLines([]);
+      setSaleCash(0);
+    }
+    setSaleModalOpen(true);
+  };
+
+  const handleAddProductLine = () => {
+    const nextProd = pickNextAvailableProduct(activeProducts, saleLines);
+    if (!nextProd) return;
+    const newLine = createDraftLineForProduct(
+      nextProd,
+      `row-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+      1
+    );
+    const nextLines = [...saleLines, newLine];
+    setSaleLines(nextLines);
+    setSaleError(null);
+    syncAutoCash(nextLines, saleDiscount);
+  };
+
+  const handleRemoveProductLine = (rowId: string) => {
+    if (saleLines.length <= 1) return;
+    const nextLines = saleLines.filter((l) => l.rowId !== rowId);
+    setSaleLines(nextLines);
+    setSaleError(null);
+    syncAutoCash(nextLines, saleDiscount);
+  };
+
+  const handleProductChange = (rowId: string, productId: string) => {
+    const prod = products.find((p) => p.id === productId);
+    if (!prod) return;
+    const nextLines = saleLines.map((l) =>
+      l.rowId === rowId ? selectProductOnDraftLine(l, prod) : l
+    );
+    setSaleLines(nextLines);
+    setSaleError(null);
+    syncAutoCash(nextLines, saleDiscount);
+  };
+
+  const handleQtyChange = (rowId: string, qty: number) => {
+    const safeQty = Math.max(1, Math.floor(Number(qty) || 1));
+    const nextLines = saleLines.map((l) =>
+      l.rowId === rowId ? { ...l, quantity: safeQty } : l
+    );
+    setSaleLines(nextLines);
+    setSaleError(null);
+    syncAutoCash(nextLines, saleDiscount);
+  };
+
+  const handlePriceChange = (rowId: string, price: number) => {
+    const safePrice = Math.max(0, Number(price) || 0);
+    const nextLines = saleLines.map((l) =>
+      l.rowId === rowId ? { ...l, unitPrice: safePrice, priceManuallyEdited: true } : l
+    );
+    setSaleLines(nextLines);
+    setSaleError(null);
+    syncAutoCash(nextLines, saleDiscount);
+  };
+
+  const handleResetLinePrice = (rowId: string) => {
+    const nextLines = saleLines.map((l) => {
+      if (l.rowId !== rowId) return l;
+      const prod = products.find((p) => p.id === l.productId);
+      return prod
+        ? { ...l, unitPrice: prod.wholesalePrice, priceManuallyEdited: false }
+        : l;
+    });
+    setSaleLines(nextLines);
+    syncAutoCash(nextLines, saleDiscount);
+  };
 
   const handleSaveOfflineSale = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!currentProd || !customerName.trim() || saleQty <= 0) return;
-    await createOfflineSale({
-      customerName,
-      customerPhone,
-      items: [{ productId: currentProd.id, quantity: saleQty, unitPrice: salePrice || currentProd.wholesalePrice }],
-      discount: saleDiscount,
-      cashReceived: saleCash,
-      paymentMethod: saleCash >= computedTotal ? 'Cash Counter' : 'Cash Partial',
-      notes: saleNotes,
-    });
-    setSaleModalOpen(false);
-    setCustomerName('');
-    setCustomerPhone('');
-    setSaleQty(1);
-    setSaleDiscount(0);
-    setSaleCash(0);
-    setSaleNotes('');
+    setSaleError(null);
+    if (!customerName.trim()) {
+      setSaleError('Please enter a shop or customer name.');
+      return;
+    }
+    const validation = validateAndBuildOfflineSaleItems(saleLines, products);
+    if (!validation.valid) {
+      setSaleError(validation.error);
+      return;
+    }
+
+    setSavingSale(true);
+    try {
+      const ok = await createOfflineSale({
+        customerName,
+        customerPhone,
+        items: validation.items.map((it) => ({
+          productId: it.productId,
+          quantity: it.quantity,
+          unitPrice: it.unitPrice,
+        })),
+        discount: saleSummary.discount,
+        cashReceived: saleSummary.cashReceived,
+        paymentMethod:
+          saleSummary.outstandingBalance <= 0.01
+            ? 'Cash Counter'
+            : saleSummary.cashReceived > 0
+            ? 'Cash Partial'
+            : 'Credit / Due',
+        notes: saleNotes,
+      });
+      if (ok) {
+        setSaleModalOpen(false);
+        setCustomerName('');
+        setCustomerPhone('');
+        setSaleLines([]);
+        setSaleDiscount(0);
+        setSaleCash(0);
+        setSaleNotes('');
+        setSaleError(null);
+      }
+    } finally {
+      setSavingSale(false);
+    }
   };
 
   const handleSaveExpense = async (e: React.FormEvent) => {
@@ -981,14 +1117,7 @@ export function OfflineBusinessView() {
           <div className="flex items-center gap-2.5">
             <button
               type="button"
-              onClick={() => {
-                if (activeProducts[0]) {
-                  setSelectedProdId(activeProducts[0].id);
-                  setSalePrice(activeProducts[0].wholesalePrice);
-                  setSaleCash(activeProducts[0].wholesalePrice);
-                }
-                setSaleModalOpen(true);
-              }}
+              onClick={openNewSaleModal}
               className="px-4 py-2 rounded-xl text-xs font-semibold text-[var(--accent-foreground)] bg-[var(--accent)] hover:opacity-95 inline-flex items-center gap-1.5"
             >
               <Plus className="w-3.5 h-3.5" />
@@ -1025,7 +1154,7 @@ export function OfflineBusinessView() {
                 <tr className="text-left text-xs text-[#858B95] border-b border-[#E9EBEF] dark:border-[#30333A]">
                   <th className="pb-2.5 font-medium">TXN ID</th>
                   <th className="pb-2.5 font-medium">Date</th>
-                  <th className="pb-2.5 font-medium">Customer</th>
+                  <th className="pb-2.5 font-medium">Shop / Customer &amp; Products</th>
                   <th className="pb-2.5 font-medium text-right">Total</th>
                   <th className="pb-2.5 font-medium text-right">Cash Recd</th>
                   <th className="pb-2.5 font-medium text-right">Due</th>
@@ -1035,16 +1164,40 @@ export function OfflineBusinessView() {
               <tbody className="divide-y divide-[#E9EBEF] dark:divide-[#30333A]">
                 {offlineSales.map((s) => (
                   <tr key={s.id} className={s.reversed ? 'opacity-50 line-through' : ''}>
-                    <td className="py-3 font-mono-num text-xs font-semibold">{s.transactionId}</td>
-                    <td className="py-3 text-xs text-[#858B95]">{new Date(s.createdAt).toLocaleDateString('en-IN')}</td>
-                    <td className="py-3">
-                      <div className="font-medium">{s.customerName}</div>
-                      <div className="text-xs text-[#858B95]">{s.items.map((i) => `${i.quantity}× ${i.sku}`).join(', ')}</div>
+                    <td className="py-3 font-mono-num text-xs font-semibold align-top">{s.transactionId}</td>
+                    <td className="py-3 text-xs text-[#858B95] align-top whitespace-nowrap">{new Date(s.createdAt).toLocaleDateString('en-IN')}</td>
+                    <td className="py-3 align-top">
+                      <div className="font-medium flex items-center gap-2 flex-wrap">
+                        <span>{s.customerName}</span>
+                        {s.customerPhone && (
+                          <span className="text-[11px] font-normal text-[#858B95]">{s.customerPhone}</span>
+                        )}
+                      </div>
+                      <div className="mt-1 flex flex-wrap gap-1.5">
+                        {s.items.map((i, idx) => (
+                          <span
+                            key={`${s.id}-${i.productId}-${idx}`}
+                            className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[11px] bg-[#F7F8FA] dark:bg-[#22252B] text-[#5B606A] dark:text-[#C4C8D0] border border-[#E9EBEF] dark:border-[#30333A]"
+                          >
+                            <span className="font-semibold text-[#17191C] dark:text-white">{i.quantity}×</span>
+                            <span>{i.productName || i.sku}</span>
+                            <span className="font-mono-num text-[10px] text-[#858B95]">({formatCurrency(i.unitPrice, sym)})</span>
+                          </span>
+                        ))}
+                      </div>
                     </td>
-                    <td className="py-3 text-right font-mono-num">{formatCurrency(s.grandTotal, sym)}</td>
-                    <td className="py-3 text-right font-mono-num text-emerald-600 dark:text-emerald-400">{formatCurrency(s.cashReceived, sym)}</td>
-                    <td className="py-3 text-right font-mono-num text-amber-600 dark:text-amber-400">{formatCurrency(s.outstandingBalance, sym)}</td>
-                    <td className="py-3 text-right whitespace-nowrap">
+                    <td className="py-3 text-right font-mono-num align-top">{formatCurrency(s.grandTotal, sym)}</td>
+                    <td className="py-3 text-right font-mono-num text-emerald-600 dark:text-emerald-400 align-top">{formatCurrency(s.cashReceived, sym)}</td>
+                    <td className="py-3 text-right font-mono-num align-top">
+                      {s.outstandingBalance > 0.01 ? (
+                        <span className="text-amber-600 dark:text-amber-400 font-semibold">
+                          {formatCurrency(s.outstandingBalance, sym)}
+                        </span>
+                      ) : (
+                        <span className="text-emerald-600 dark:text-emerald-400 text-xs font-medium">Paid</span>
+                      )}
+                    </td>
+                    <td className="py-3 text-right whitespace-nowrap align-top">
                       <div className="inline-flex items-center gap-1">
                         <button
                           type="button"
@@ -1164,74 +1317,283 @@ export function OfflineBusinessView() {
         </div>
       </div>
 
-      {/* Record Offline Sale Modal */}
-      <Modal open={saleModalOpen} onClose={() => setSaleModalOpen(false)} title="Record Offline Wholesale Sale">
+      {/* Record Offline Sale Modal (Multi-Product with Auto-Filled Selling Price) */}
+      <Modal
+        open={saleModalOpen}
+        onClose={() => setSaleModalOpen(false)}
+        title="Record Offline Wholesale Sale"
+        subtitle="Add one or more products — selling prices auto-fill from each product's wholesale rate."
+        maxWidth="max-w-2xl"
+      >
         <form onSubmit={handleSaveOfflineSale} className="space-y-4">
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <div>
-              <label className="block text-xs font-medium mb-1" htmlFor="off-cust">Customer Name *</label>
-              <input id="off-cust" required value={customerName} onChange={(e) => setCustomerName(e.target.value)} className="w-full px-3.5 py-2 text-sm rounded-xl border border-[#E9EBEF] dark:border-[#30333A] bg-white dark:bg-[#191B20]" />
+              <label className="block text-xs font-medium mb-1" htmlFor="off-cust">Shop / Customer Name *</label>
+              <input
+                id="off-cust"
+                required
+                value={customerName}
+                onChange={(e) => setCustomerName(e.target.value)}
+                placeholder="e.g. Al Noor Supermarket"
+                className="w-full px-3.5 py-2 text-sm rounded-xl border border-[#E9EBEF] dark:border-[#30333A] bg-white dark:bg-[#191B20]"
+              />
             </div>
             <div>
               <label className="block text-xs font-medium mb-1" htmlFor="off-phone">Phone</label>
-              <input id="off-phone" value={customerPhone} onChange={(e) => setCustomerPhone(e.target.value)} className="w-full px-3.5 py-2 text-sm rounded-xl border border-[#E9EBEF] dark:border-[#30333A] bg-white dark:bg-[#191B20]" />
+              <input
+                id="off-phone"
+                value={customerPhone}
+                onChange={(e) => setCustomerPhone(e.target.value)}
+                placeholder="Optional contact number"
+                className="w-full px-3.5 py-2 text-sm rounded-xl border border-[#E9EBEF] dark:border-[#30333A] bg-white dark:bg-[#191B20]"
+              />
             </div>
           </div>
-          <div>
-            <label className="block text-xs font-medium mb-1" htmlFor="off-prod">Product *</label>
-            <select
-              id="off-prod"
-              value={currentProd?.id || ''}
-              onChange={(e) => {
-                setSelectedProdId(e.target.value);
-                const found = products.find((p) => p.id === e.target.value);
-                if (found) {
-                  setSalePrice(found.wholesalePrice);
-                  setSaleCash(found.wholesalePrice * saleQty);
-                }
-              }}
-              className="w-full px-3.5 py-2 text-sm rounded-xl border border-[#E9EBEF] dark:border-[#30333A] bg-white dark:bg-[#191B20]"
-            >
-              {activeProducts.map((p) => (
-                <option key={p.id} value={p.id}>
-                  {p.name} ({p.availableStock} avail · {formatCurrency(p.wholesalePrice, sym)})
-                </option>
-              ))}
-            </select>
+
+          {/* Multi-Product Rows */}
+          <div className="space-y-2.5">
+            <div className="flex items-center justify-between gap-2">
+              <div>
+                <span className="text-xs font-semibold">Products &amp; Quantities *</span>
+                <span className="ml-2 text-[11px] text-[#858B95]">
+                  {saleSummary.lineCount} item{saleSummary.lineCount === 1 ? '' : 's'} · {saleSummary.totalUnits} total qty
+                </span>
+              </div>
+              <button
+                type="button"
+                disabled={activeProducts.length === 0}
+                onClick={handleAddProductLine}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold bg-[var(--accent-soft)] text-[var(--accent)] hover:opacity-90 disabled:opacity-40"
+              >
+                <Plus className="w-3.5 h-3.5" />
+                <span>Add Product</span>
+              </button>
+            </div>
+
+            {activeProducts.length === 0 ? (
+              <div className="p-4 rounded-xl border border-amber-200 dark:border-amber-500/30 bg-amber-50/70 dark:bg-amber-500/10 text-xs text-amber-800 dark:text-amber-300">
+                No active in-stock products available. Restock inventory before recording an offline sale.
+              </div>
+            ) : (
+              <div className="space-y-2.5 max-h-[290px] overflow-y-auto pr-0.5">
+                {saleLines.map((line, index) => {
+                  const prod = products.find((p) => p.id === line.productId);
+                  const lineTotal = (Number(line.unitPrice) || 0) * Math.max(0, Number(line.quantity) || 0);
+                  return (
+                    <div
+                      key={line.rowId}
+                      className="p-3 rounded-xl border border-[#E9EBEF] dark:border-[#30333A] bg-[#F7F8FA]/70 dark:bg-[#101114]/70 space-y-2.5"
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-[11px] font-semibold uppercase tracking-wide text-[#858B95]">
+                          Product #{index + 1}
+                          {prod ? ` · SKU ${prod.sku}` : ''}
+                        </span>
+                        <div className="flex items-center gap-2">
+                          <span className="text-xs font-mono-num font-semibold text-[#17191C] dark:text-white">
+                            {formatCurrency(lineTotal, sym)}
+                          </span>
+                          {saleLines.length > 1 && (
+                            <button
+                              type="button"
+                              onClick={() => handleRemoveProductLine(line.rowId)}
+                              aria-label={`Remove product row ${index + 1}`}
+                              className="p-1 rounded-lg text-red-600 hover:bg-red-50 dark:hover:bg-red-500/10"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                            </button>
+                          )}
+                        </div>
+                      </div>
+
+                      <div className="grid grid-cols-1 sm:grid-cols-12 gap-2.5 items-end">
+                        <div className="sm:col-span-6">
+                          <label
+                            htmlFor={`off-prod-${line.rowId}`}
+                            className="block text-[11px] font-medium text-[#858B95] mb-1"
+                          >
+                            Select Product
+                          </label>
+                          <select
+                            id={`off-prod-${line.rowId}`}
+                            value={line.productId}
+                            onChange={(e) => handleProductChange(line.rowId, e.target.value)}
+                            className="w-full px-3 py-2 text-xs sm:text-sm rounded-xl border border-[#E9EBEF] dark:border-[#30333A] bg-white dark:bg-[#191B20]"
+                          >
+                            {activeProducts.map((p) => (
+                              <option key={p.id} value={p.id}>
+                                {p.name} ({p.availableStock} {p.unitType} · {formatCurrency(p.wholesalePrice, sym)})
+                              </option>
+                            ))}
+                          </select>
+                        </div>
+
+                        <div className="sm:col-span-2">
+                          <label
+                            htmlFor={`off-qty-${line.rowId}`}
+                            className="block text-[11px] font-medium text-[#858B95] mb-1"
+                          >
+                            Qty (max {prod?.availableStock ?? 0})
+                          </label>
+                          <input
+                            id={`off-qty-${line.rowId}`}
+                            type="number"
+                            min={1}
+                            max={prod?.availableStock || 999}
+                            value={line.quantity}
+                            onChange={(e) => handleQtyChange(line.rowId, Number(e.target.value))}
+                            className="w-full px-2.5 py-2 text-sm rounded-xl border border-[#E9EBEF] dark:border-[#30333A] bg-white dark:bg-[#191B20] font-mono-num"
+                          />
+                        </div>
+
+                        <div className="sm:col-span-4">
+                          <div className="flex items-center justify-between mb-1">
+                            <label
+                              htmlFor={`off-price-${line.rowId}`}
+                              className="text-[11px] font-medium text-[#858B95]"
+                            >
+                              Selling Price ({sym})
+                            </label>
+                            {line.priceManuallyEdited && prod && (
+                              <button
+                                type="button"
+                                onClick={() => handleResetLinePrice(line.rowId)}
+                                className="text-[10px] font-semibold text-[var(--accent)] hover:underline"
+                              >
+                                Reset ({formatCurrency(prod.wholesalePrice, sym)})
+                              </button>
+                            )}
+                          </div>
+                          <input
+                            id={`off-price-${line.rowId}`}
+                            type="number"
+                            min={0}
+                            step="0.01"
+                            value={line.unitPrice}
+                            onChange={(e) => handlePriceChange(line.rowId, Number(e.target.value))}
+                            className="w-full px-2.5 py-2 text-sm rounded-xl border border-[#E9EBEF] dark:border-[#30333A] bg-white dark:bg-[#191B20] font-mono-num"
+                          />
+                        </div>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
           </div>
-          <div className="grid grid-cols-3 gap-3">
-            <div>
-              <label className="block text-xs font-medium mb-1" htmlFor="off-qty">Qty</label>
-              <input id="off-qty" type="number" min={1} max={currentProd?.availableStock || 999} value={saleQty} onChange={(e) => setSaleQty(Number(e.target.value))} className="w-full px-3 py-2 text-sm rounded-xl border border-[#E9EBEF] dark:border-[#30333A] bg-white dark:bg-[#191B20] font-mono-num" />
+
+          {saleError && (
+            <div className="p-3 rounded-xl border border-red-200 dark:border-red-500/30 bg-red-50 dark:bg-red-500/10 text-xs text-red-700 dark:text-red-300">
+              {saleError}
             </div>
+          )}
+
+          {/* Discount, Cash Received & Live Totals */}
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
             <div>
-              <label className="block text-xs font-medium mb-1" htmlFor="off-price">Selling Price</label>
-              <input id="off-price" type="number" min={0} value={salePrice} onChange={(e) => setSalePrice(Number(e.target.value))} className="w-full px-3 py-2 text-sm rounded-xl border border-[#E9EBEF] dark:border-[#30333A] bg-white dark:bg-[#191B20] font-mono-num" />
+              <label className="block text-xs font-medium mb-1" htmlFor="off-disc">Discount ({sym})</label>
+              <input
+                id="off-disc"
+                type="number"
+                min={0}
+                max={saleSummary.subtotal}
+                step="0.01"
+                value={saleDiscount}
+                onChange={(e) => {
+                  const nextDisc = Math.max(0, Number(e.target.value) || 0);
+                  setSaleDiscount(nextDisc);
+                  syncAutoCash(saleLines, nextDisc);
+                }}
+                className="w-full px-3 py-2 text-sm rounded-xl border border-[#E9EBEF] dark:border-[#30333A] bg-white dark:bg-[#191B20] font-mono-num"
+              />
             </div>
+
             <div>
-              <label className="block text-xs font-medium mb-1" htmlFor="off-disc">Discount</label>
-              <input id="off-disc" type="number" min={0} value={saleDiscount} onChange={(e) => setSaleDiscount(Number(e.target.value))} className="w-full px-3 py-2 text-sm rounded-xl border border-[#E9EBEF] dark:border-[#30333A] bg-white dark:bg-[#191B20] font-mono-num" />
+              <div className="flex items-center justify-between mb-1">
+                <label className="text-xs font-medium" htmlFor="off-cash">Cash Received ({sym})</label>
+                <div className="flex items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setCashManuallyEdited(false);
+                      setSaleCash(saleSummary.grandTotal);
+                    }}
+                    className="text-[10px] font-semibold text-emerald-600 dark:text-emerald-400 hover:underline"
+                  >
+                    Full
+                  </button>
+                  <span className="text-[#858B95] text-[10px]">·</span>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setCashManuallyEdited(true);
+                      setSaleCash(0);
+                    }}
+                    className="text-[10px] font-semibold text-amber-600 dark:text-amber-400 hover:underline"
+                  >
+                    Due
+                  </button>
+                </div>
+              </div>
+              <input
+                id="off-cash"
+                type="number"
+                min={0}
+                max={saleSummary.grandTotal}
+                step="0.01"
+                value={saleCash}
+                onChange={(e) => {
+                  setCashManuallyEdited(true);
+                  setSaleCash(Math.max(0, Number(e.target.value) || 0));
+                }}
+                className="w-full px-3 py-2 text-sm rounded-xl border border-[#E9EBEF] dark:border-[#30333A] bg-white dark:bg-[#191B20] font-mono-num"
+              />
             </div>
-          </div>
-          <div className="grid grid-cols-2 gap-3">
-            <div>
-              <label className="block text-xs font-medium mb-1" htmlFor="off-cash">Cash Received</label>
-              <input id="off-cash" type="number" min={0} max={computedTotal} value={saleCash} onChange={(e) => setSaleCash(Number(e.target.value))} className="w-full px-3 py-2 text-sm rounded-xl border border-[#E9EBEF] dark:border-[#30333A] bg-white dark:bg-[#191B20] font-mono-num" />
-            </div>
-            <div className="rounded-xl bg-[#F7F8FA] dark:bg-[#22252B] p-3 text-right">
-              <div className="text-[11px] text-[#858B95]">Net Bill / Receivable</div>
+
+            <div className="rounded-xl bg-[#F7F8FA] dark:bg-[#22252B] p-3 text-right flex flex-col justify-center">
+              <div className="text-[11px] text-[#858B95]">Net Bill / Remaining Due</div>
               <div className="text-sm font-semibold font-mono-num">
-                {formatCurrency(computedTotal, sym)} / {formatCurrency(Math.max(0, computedTotal - saleCash), sym)}
+                <span>{formatCurrency(saleSummary.grandTotal, sym)}</span>
+                <span className="mx-1 text-[#858B95]">/</span>
+                <span className={saleSummary.outstandingBalance > 0.01 ? 'text-amber-600 dark:text-amber-400' : 'text-emerald-600 dark:text-emerald-400'}>
+                  {formatCurrency(saleSummary.outstandingBalance, sym)}
+                </span>
               </div>
             </div>
           </div>
+
+          {saleSummary.outstandingBalance > 0.01 && (
+            <div className="p-2.5 rounded-xl bg-amber-50/70 dark:bg-amber-500/10 border border-amber-200 dark:border-amber-500/30 text-[11px] text-amber-800 dark:text-amber-300">
+              Remaining due of <strong className="font-mono-num">{formatCurrency(saleSummary.outstandingBalance, sym)}</strong> will automatically appear in <strong>Payments &amp; Collections → Offline Collections</strong> until collected.
+            </div>
+          )}
+
           <div>
             <label className="block text-xs font-medium mb-1" htmlFor="off-notes">Notes</label>
-            <input id="off-notes" value={saleNotes} onChange={(e) => setSaleNotes(e.target.value)} placeholder="Bill remarks or due date" className="w-full px-3.5 py-2 text-sm rounded-xl border border-[#E9EBEF] dark:border-[#30333A] bg-white dark:bg-[#191B20]" />
+            <input
+              id="off-notes"
+              value={saleNotes}
+              onChange={(e) => setSaleNotes(e.target.value)}
+              placeholder="Bill remarks or due date"
+              className="w-full px-3.5 py-2 text-sm rounded-xl border border-[#E9EBEF] dark:border-[#30333A] bg-white dark:bg-[#191B20]"
+            />
           </div>
+
           <div className="flex justify-end gap-2 pt-2">
-            <button type="button" onClick={() => setSaleModalOpen(false)} className="px-4 py-2 rounded-xl text-xs font-medium border border-[#E9EBEF] dark:border-[#30333A]">Cancel</button>
-            <button type="submit" className="px-5 py-2 rounded-xl text-xs font-semibold text-[var(--accent-foreground)] bg-[var(--accent)]">Save Offline Sale</button>
+            <button
+              type="button"
+              onClick={() => setSaleModalOpen(false)}
+              className="px-4 py-2 rounded-xl text-xs font-medium border border-[#E9EBEF] dark:border-[#30333A]"
+            >
+              Cancel
+            </button>
+            <button
+              type="submit"
+              disabled={savingSale || saleLines.length === 0 || activeProducts.length === 0}
+              className="px-5 py-2 rounded-xl text-xs font-semibold text-[var(--accent-foreground)] bg-[var(--accent)] disabled:opacity-45"
+            >
+              {savingSale ? 'Saving...' : `Save Offline Sale (${saleSummary.lineCount} item${saleSummary.lineCount === 1 ? '' : 's'})`}
+            </button>
           </div>
         </form>
       </Modal>

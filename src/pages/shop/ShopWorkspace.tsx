@@ -404,7 +404,7 @@ export function ShopCatalogView({
   onSelectProduct?: (productId: string) => void;
   onRequireSignIn?: () => void;
 }) {
-  const { isSignedIn, products, categories, currentUser, settings, cart, addToCart, notifyToast } = useApp();
+  const { isSignedIn, catalogReady, products, categories, currentUser, settings, cart, addToCart, notifyToast } = useApp();
   const catalogSectionRef = useRef<HTMLDivElement | null>(null);
   const [categoryId, setCategoryId] = useState<string>(initialCategoryId || 'all');
   const [sortBy, setSortBy] = useState<'default' | 'priceAsc' | 'priceDesc' | 'inStock'>('default');
@@ -423,11 +423,6 @@ export function ShopCatalogView({
   }, [products]);
 
   const enforceStock = isStorefrontStockEnforced(settings);
-  const [outOfStockAlertProduct, setOutOfStockAlertProduct] = useState<{
-    name: string;
-    sku: string;
-    availableStock: number;
-  } | null>(null);
 
   const parsedQuickOrder = useMemo(
     () =>
@@ -575,7 +570,27 @@ export function ShopCatalogView({
         </div>
       </div>
 
-      {visibleProducts.length === 0 ? (
+      {!catalogReady && visibleProducts.length === 0 ? (
+        <div
+          aria-busy="true"
+          aria-label="Loading products"
+          className="grid grid-cols-3 min-[480px]:grid-cols-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-2 sm:gap-5"
+        >
+          {Array.from({ length: 8 }).map((_, idx) => (
+            <div
+              key={idx}
+              className="card-shell p-2 sm:p-4 rounded-xl sm:rounded-2xl space-y-2.5 sm:space-y-3 animate-pulse"
+            >
+              <div className="aspect-[4/3] w-full rounded-lg sm:rounded-xl bg-[#EEF0F4] dark:bg-[#23262E]" />
+              <div className="space-y-1.5">
+                <div className="h-3.5 w-3/4 rounded bg-[#EEF0F4] dark:bg-[#23262E]" />
+                <div className="h-3 w-1/2 rounded bg-[#F2F4F8] dark:bg-[#1E2128]" />
+              </div>
+              <div className="h-8 w-full rounded-xl bg-[#EEF0F4] dark:bg-[#23262E]" />
+            </div>
+          ))}
+        </div>
+      ) : visibleProducts.length === 0 ? (
         <EmptyState
           title={categoryId !== 'all' ? 'No products found' : 'Catalog is currently empty'}
           description={
@@ -621,7 +636,7 @@ export function ShopCatalogView({
                   type="button"
                   onClick={() => onSelectProduct?.(prod.id)}
                   aria-label={`View ${prod.name}`}
-                  className="text-left space-y-1.5 sm:space-y-3 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)] rounded-lg sm:rounded-xl"
+                  className="text-left space-y-1.5 sm:space-y-3 rounded-lg sm:rounded-xl"
                 >
                   <ProductImage
                     src={prod.imageUrl}
@@ -677,21 +692,15 @@ export function ShopCatalogView({
                   <div className="sm:hidden">
                     <button
                       type="button"
+                      disabled={isOrderBlocked}
                       onClick={() => {
-                        if (isOrderBlocked) {
-                          setOutOfStockAlertProduct({
-                            name: prod.name,
-                            sku: prod.sku,
-                            availableStock: prod.availableStock,
-                          });
-                          return;
-                        }
+                        if (isOrderBlocked) return;
                         addToCart(prod.id, 1);
                       }}
                       aria-label={isOrderBlocked ? `${prod.name} is out of stock` : `Add ${prod.name} to cart`}
                       className={`w-full py-1.5 px-1.5 text-[10px] font-semibold rounded-lg whitespace-nowrap truncate transition-opacity ${
                         isOrderBlocked
-                          ? 'bg-red-50 dark:bg-red-950/40 text-red-600 dark:text-red-400 border border-red-200 dark:border-red-900/50'
+                          ? 'bg-red-50 dark:bg-red-950/40 text-red-600 dark:text-red-400 border border-red-200 dark:border-red-900/50 cursor-not-allowed opacity-75'
                           : 'bg-[var(--accent)] text-[var(--accent-foreground)] hover:opacity-95'
                       }`}
                     >
@@ -726,20 +735,14 @@ export function ShopCatalogView({
                     </div>
                     <button
                       type="button"
+                      disabled={isOrderBlocked}
                       onClick={() => {
-                        if (isOrderBlocked) {
-                          setOutOfStockAlertProduct({
-                            name: prod.name,
-                            sku: prod.sku,
-                            availableStock: prod.availableStock,
-                          });
-                          return;
-                        }
+                        if (isOrderBlocked) return;
                         addToCart(prod.id, qty);
                       }}
                       className={`flex-1 py-2 text-xs font-medium rounded-xl active:scale-[0.97] transition-all whitespace-nowrap ${
                         isOrderBlocked
-                          ? 'bg-red-50 dark:bg-red-950/40 text-red-600 dark:text-red-400 border border-red-200 dark:border-red-900/50 hover:bg-red-100/70'
+                          ? 'bg-red-50 dark:bg-red-950/40 text-red-600 dark:text-red-400 border border-red-200 dark:border-red-900/50 cursor-not-allowed opacity-75'
                           : 'bg-[var(--accent)] text-[var(--accent-foreground)] hover:opacity-95'
                       }`}
                     >
@@ -752,37 +755,6 @@ export function ShopCatalogView({
           })}
         </div>
       )}
-
-      {/* Out-of-Stock Order Alert Popup */}
-      <Modal
-        open={Boolean(outOfStockAlertProduct)}
-        onClose={() => setOutOfStockAlertProduct(null)}
-        title="Product Out of Stock"
-        subtitle="Ordering is currently blocked while stock protection is active."
-        maxWidth="max-w-md"
-      >
-        {outOfStockAlertProduct && (
-          <div className="space-y-4">
-            <div className="rounded-xl border border-red-200 dark:border-red-900/60 bg-red-50/80 dark:bg-red-950/30 p-3.5 text-xs text-red-800 dark:text-red-200 space-y-1">
-              <div className="font-semibold">
-                {outOfStockAlertProduct.name} ({outOfStockAlertProduct.sku})
-              </div>
-              <p>
-                Available stock is currently <strong className="font-mono-num">0</strong>. Please check back once stock is replenished or contact dispatch for restock timing.
-              </p>
-            </div>
-            <div className="flex justify-end">
-              <button
-                type="button"
-                onClick={() => setOutOfStockAlertProduct(null)}
-                className="px-4 py-2 text-xs font-semibold rounded-xl bg-[var(--accent)] text-[var(--accent-foreground)]"
-              >
-                OK, Understood
-              </button>
-            </div>
-          </div>
-        )}
-      </Modal>
 
       {/* Quick Order Pad Modal */}
       <Modal

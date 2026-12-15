@@ -95,3 +95,58 @@ export function extractOrderReference(notif: AppNotification): string | null {
   if (!match) return null;
   return match[1].startsWith('#') ? match[1] : `#${match[1]}`;
 }
+
+export interface NotificationDestination {
+  tab: string;
+  chatShopId?: string;
+  sectionLabel: string;
+}
+
+/**
+ * Maps any notification category to the exact valid navigation tab for Executive Admin or Shop users.
+ */
+export function resolveNotificationDestination(
+  notif: Pick<AppNotification, 'category' | 'referenceId' | 'title' | 'body'>,
+  isSuperAdmin: boolean
+): NotificationDestination {
+  switch (notif.category) {
+    case 'chat':
+      return {
+        tab: 'messages',
+        chatShopId: isSuperAdmin && notif.referenceId ? notif.referenceId : undefined,
+        sectionLabel: 'Messages',
+      };
+    case 'order':
+      return {
+        tab: isSuperAdmin ? 'orders' : 'shop-orders',
+        sectionLabel: 'Orders',
+      };
+    case 'payment':
+      return {
+        tab: isSuperAdmin ? 'payments' : 'shop-ledger',
+        sectionLabel: isSuperAdmin ? 'Payments & Collections' : 'My Trade Ledger',
+      };
+    case 'shop':
+      return {
+        tab: isSuperAdmin ? 'shops' : 'shop-profile',
+        sectionLabel: isSuperAdmin ? 'Registered Shops' : 'Shop Profile',
+      };
+    case 'inventory':
+      return {
+        tab: isSuperAdmin ? 'inventory' : 'shop-products',
+        sectionLabel: isSuperAdmin ? 'Inventory' : 'Catalog',
+      };
+    case 'delivery':
+      return {
+        tab: isSuperAdmin ? 'routes' : 'shop-orders',
+        sectionLabel: isSuperAdmin ? 'Delivery Routes' : 'Orders',
+      };
+    case 'system':
+    default:
+      return {
+        tab: isSuperAdmin ? 'system-settings' : 'shop-dashboard',
+        sectionLabel: isSuperAdmin ? 'System Settings' : 'Dashboard',
+      };
+  }
+}
+

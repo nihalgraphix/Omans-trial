@@ -1,12 +1,13 @@
 import type { SiteSettings } from '../types';
 import { DEFAULT_LOW_STOCK_CONFIG } from '../utils/lowStockAlerts';
+import { DEFAULT_BRAND_LOGO_URL } from '../utils/brandLogo';
 
 export const BRAND_HERO_IMAGE = '/src/assets/images/hero_wholesale_depot_1796651055180.jpg';
 
 export const DEFAULT_SITE_SETTINGS: SiteSettings = {
   brandName: "Oman's",
-  tagline: 'Food Products & Direct Trade Distribution',
-  logoUrl: '',
+  tagline: 'Foods & Beverages & Direct Trade Distribution',
+  logoUrl: DEFAULT_BRAND_LOGO_URL,
   headerText: 'Scheduled dispatch across metro zones · Cash on Delivery & Trade Ledger',
   homepageTitle: 'Direct Wholesale Supply for Modern Retail Partners',
   homepageDescription:
@@ -22,7 +23,7 @@ export const DEFAULT_SITE_SETTINGS: SiteSettings = {
   depotLat: 12.9716,
   depotLng: 77.5946,
   invoiceFooter: 'Cash Settlement Only',
-  footerText: "© 2026 Oman's Food Products. All rights reserved.",
+  footerText: "© 2026 Oman's Foods & Beverages. All rights reserved.",
   currencySymbol: '₹',
   showOutOfStock: true,
   enforceStorefrontStock: true,

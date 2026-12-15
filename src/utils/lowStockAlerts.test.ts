@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  buildExecutiveLowStockDigest,
   DEFAULT_LOW_STOCK_CONFIG,
   evaluateProductStockStatus,
   getEffectiveLowStockThreshold,
@@ -109,5 +110,29 @@ test('Low Stock Threshold & Warning Badge Engine', async (t) => {
     assert.equal(summary.healthy, 1);
     assert.equal(summary.totalAlerts, 3);
     assert.equal(summary.urgentAlerts, 2);
+  });
+
+  await t.test('builds ordered Executive Admin low-stock digest and alert signature', () => {
+    const products = [
+      { id: 'p-healthy', name: 'Healthy Tea', sku: 'HT-1', unitType: 'Box', availableStock: 50, minStockLevel: 10, archived: false },
+      { id: 'p-low', name: 'Low Rice', sku: 'LR-1', unitType: 'Bag', availableStock: 8, minStockLevel: 10, archived: false },
+      { id: 'p-out', name: 'Out Spice', sku: 'OS-1', unitType: 'Pack', availableStock: 0, minStockLevel: 12, archived: false },
+      { id: 'p-crit', name: 'Critical Oil', sku: 'CO-1', unitType: 'Tin', availableStock: 3, minStockLevel: 10, archived: false },
+      { id: 'p-arch', name: 'Archived Zero', sku: 'AZ-1', unitType: 'Pack', availableStock: 0, minStockLevel: 10, archived: true },
+    ];
+
+    const digest = buildExecutiveLowStockDigest(products, DEFAULT_LOW_STOCK_CONFIG, 6);
+    assert.equal(digest.shouldAlert, true);
+    assert.equal(digest.totalAlertItems, 3);
+    assert.deepEqual(
+      digest.items.map((item) => item.id),
+      ['p-out', 'p-crit', 'p-low']
+    );
+    assert.ok(digest.signature.startsWith('1:1:1|p-out:0:out'));
+
+    const cleanDigest = buildExecutiveLowStockDigest([products[0]], DEFAULT_LOW_STOCK_CONFIG);
+    assert.equal(cleanDigest.shouldAlert, false);
+    assert.equal(cleanDigest.items.length, 0);
+    assert.equal(cleanDigest.signature, '');
   });
 });

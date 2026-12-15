@@ -25,6 +25,7 @@ import {
   Moon,
   Package,
   Palette,
+  QrCode,
   Receipt,
   Route,
   Search,
@@ -64,6 +65,9 @@ import {
   AdminOrdersView,
   AdminProductsView,
 } from './pages/admin/AdminOrdersAndCatalog';
+import { AdminProductCodesView } from './components/admin/AdminProductCodesView';
+import { PWAInstallButton } from './components/pwa/PWAInstallButton';
+import { OfflineIndicator } from './components/pwa/OfflineIndicator';
 import {
   AdminDeliveryRoutesView,
   AdminShopsView,
@@ -98,7 +102,10 @@ import { ProductDetailView } from './pages/shop/ProductDetailView';
 import { MessagesView, NotificationsView } from './pages/shared/ChatAndNotifications';
 import { ShopAccountGate } from './components/shop/ShopAccountGate';
 import { BrandLogo, Modal, UserAvatar } from './components/ui/Primitives';
+import { AdminLowStockAlertModal } from './components/admin/AdminLowStockAlertModal';
 import { ACCENT_THEME_PRESETS, normalizeHexColor } from './utils/themeColor';
+import { resolveBrandLogoUrl } from './utils/brandLogo';
+import { readLastSessionRole } from './utils/publicCatalogCache';
 import { getUserInitials } from './utils/profileUtils';
 
 interface NavItem {
@@ -292,6 +299,7 @@ function AppShell() {
         items: [
           { id: 'orders', label: 'Orders', icon: ShoppingBag, badge: pendingOrdersCount },
           { id: 'products', label: 'Products', icon: Package },
+          { id: 'product-codes', label: 'Product Codes', icon: QrCode },
           { id: 'categories', label: 'Categories', icon: FolderKanban },
           { id: 'inventory', label: 'Inventory', icon: Boxes },
           { id: 'shops', label: 'Shops / Customers', icon: Store },
@@ -338,7 +346,7 @@ function AppShell() {
   const shopNavGroups: NavGroup[] = useMemo(
     () => [
       {
-        group: 'FOOD PRODUCTS',
+        group: 'FOODS & BEVERAGES',
         items: [
           { id: 'shop-products', label: 'Products', icon: Package },
           { id: 'shop-categories', label: 'Categories', icon: FolderKanban },
@@ -484,7 +492,7 @@ function AppShell() {
   }, [globalQuery, quickActions, navGroups, orders, products, users, isSuperAdmin]);
 
   useEffect(() => {
-    const logo = (settings.logoUrl || '').trim();
+    const logo = resolveBrandLogoUrl(settings.logoUrl);
     if (!logo) return;
     let link = document.querySelector<HTMLLinkElement>("link[rel='icon']");
     if (!link) {
@@ -495,7 +503,9 @@ function AppShell() {
     link.href = logo;
   }, [settings.logoUrl]);
 
-  if (!authReady) {
+  const expectingAdminSession = !authReady && readLastSessionRole() === 'super_admin';
+
+  if (expectingAdminSession) {
     return (
       <div className="min-h-screen flex items-center justify-center bg-[#F7F8FA] dark:bg-[#101114] p-6">
         <div className="card-shell px-9 py-8 text-center space-y-4 min-w-[240px]">
@@ -667,7 +677,17 @@ function AppShell() {
         />
       );
     }
-    if (activeTab === 'notifications') return <NotificationsView />;
+    if (activeTab === 'notifications') {
+      return (
+        <NotificationsView
+          onNavigate={handleNavigate}
+          onOpenChat={(shopId) => {
+            setChatShopFocus(shopId);
+            handleNavigate('messages');
+          }}
+        />
+      );
+    }
 
     if (isSuperAdmin) {
       switch (activeTab) {
@@ -693,6 +713,8 @@ function AppShell() {
           return <AdminOrdersView />;
         case 'products':
           return <AdminProductsView />;
+        case 'product-codes':
+          return <AdminProductCodesView onNavigate={handleNavigate} />;
         case 'categories':
           return <AdminCategoriesView />;
         case 'inventory':
@@ -729,7 +751,7 @@ function AppShell() {
         case 'admin-profile':
           return <AdminProfileView onNavigate={handleNavigate} />;
         case 'system-settings':
-          return <SystemSettingsView />;
+          return <SystemSettingsView onNavigate={handleNavigate} />;
         case 'activity-logs':
           return <ActivityLogsView />;
         case 'backup-export':
@@ -802,7 +824,7 @@ function AppShell() {
                   ? 'Admin Control Center'
                   : isSignedIn
                   ? currentUser?.businessTitle || 'Shop Portal'
-                  : 'Food Products'}
+                  : 'Foods & Beverages'}
               </div>
             </div>
           )}
@@ -1012,12 +1034,13 @@ function AppShell() {
                   ? 'Super Admin'
                   : isSignedIn
                   ? currentUser?.shopName || currentUser?.fullName
-                  : 'Food Products'}
+                  : 'Foods & Beverages'}
               </div>
             </div>
           </div>
 
           <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+            <PWAInstallButton compact />
             <button
               type="button"
               onClick={() => setSearchOpen(true)}
@@ -1166,7 +1189,7 @@ function AppShell() {
               onNavigate={handleNavigate}
               onOpenChat={(shopId) => {
                 setChatShopFocus(shopId);
-                handleNavigate('chat');
+                handleNavigate('messages');
               }}
               onRequireSignIn={() => setShowAuthScreen(true)}
             />
@@ -1234,6 +1257,7 @@ function AppShell() {
         </main>
 
         <LiquidBackToTop />
+        <OfflineIndicator />
 
         {/* Mobile Floating Translucent Liquid Glass Bottom Dock */}
         <div className="md:hidden fixed bottom-3 inset-x-0 z-40 px-4 pb-safe pointer-events-none flex justify-center">
@@ -1485,6 +1509,9 @@ function AppShell() {
           </div>
         </div>
       </Modal>
+
+      {/* Executive Admin Low-Stock Alert Popup (never shown to shop/guest users) */}
+      {isSuperAdmin && <AdminLowStockAlertModal onNavigate={handleNavigate} />}
     </div>
   );
 }

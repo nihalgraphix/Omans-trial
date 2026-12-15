@@ -3,12 +3,19 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>Oman's — Food Products &amp; Business Management</title>
+    <meta name="theme-color" content="#2563EB" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+    <meta name="apple-mobile-web-app-title" content="Oman's" />
+    <title>Oman's — Foods &amp; Beverages &amp; Business Management</title>
+    <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+    <link rel="icon" href="/assets/aistudio/Oman_s_Foods___Beverages_Logo-Photoroom_8919ecc3.png" />
     <meta
       name="description"
       content="Centralized wholesale e-commerce and business management platform with real-time order lifecycle, cash ledger accounting, inventory control, delivery route optimization, and PDF invoicing."
     />
-    <meta property="og:title" content="Oman's — Food Products &amp; Business Management" />
+    <meta property="og:title" content="Oman's — Foods &amp; Beverages &amp; Business Management" />
     <meta
       property="og:description"
       content="Centralized wholesale e-commerce and business management platform with real-time order lifecycle, cash ledger accounting, inventory control, delivery route optimization, and PDF invoicing."
@@ -39,7 +46,8 @@
             cachedBrandName.toLowerCase() === 'verve wholesale'
               ? "Oman's"
               : cachedBrandName;
-          var tagline = (brand && typeof brand.tagline === 'string' && brand.tagline.trim()) || 'Food Products';
+          var rawTagline = (brand && typeof brand.tagline === 'string' && brand.tagline.trim()) || 'Foods & Beverages';
+          var tagline = rawTagline.replace(/f(oo|od)d\s+products/gi, 'Foods & Beverages');
           var rawAccent =
             window.localStorage.getItem('verve_accent_color') ||
             (brand && typeof brand.accentColor === 'string' && brand.accentColor) ||
@@ -65,7 +73,8 @@
           docRoot.style.setProperty('--accent-border', 'rgba(' + ar + ', ' + ag + ', ' + ab + ', 0.28)');
           docRoot.style.setProperty('--accent-rgb', ar + ', ' + ag + ', ' + ab);
           docRoot.style.setProperty('--accent-foreground', accentFg);
-          var logoUrl = (brand && typeof brand.logoUrl === 'string' && brand.logoUrl.trim()) || '';
+          var defaultLogoUrl = '/assets/aistudio/Oman_s_Foods___Beverages_Logo-Photoroom_8919ecc3.png';
+          var logoUrl = (brand && typeof brand.logoUrl === 'string' && brand.logoUrl.trim()) || defaultLogoUrl;
 
           var isSafeLogo =
             logoUrl &&

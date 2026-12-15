@@ -529,7 +529,7 @@ export function AdminOrdersView() {
                           type="button"
                           onClick={() => setProductsPopupOrder(ord)}
                           aria-label={`View ordered products and quantities for ${ord.orderNumber}`}
-                          className="w-full text-left pt-1.5 pb-1 px-1.5 -mx-1.5 rounded-lg border-t border-[#E9EBEF]/70 dark:border-[#30333A]/70 space-y-1 hover:bg-white/80 dark:hover:bg-[#191B20]/80 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)] transition-colors group cursor-pointer"
+                          className="w-full text-left pt-1.5 pb-1 px-1.5 -mx-1.5 rounded-lg border-t border-[#E9EBEF]/70 dark:border-[#30333A]/70 space-y-1 hover:bg-white/80 dark:hover:bg-[#191B20]/80 transition-colors group cursor-pointer"
                         >
                           {summary.visibleItems.map((it) => (
                             <div
@@ -663,7 +663,7 @@ export function AdminOrdersView() {
                             type="button"
                             onClick={() => setProductsPopupOrder(o)}
                             aria-label={`View ordered products and quantities for ${o.orderNumber}`}
-                            className="w-full text-left rounded-xl p-2 transition-colors hover:bg-[#F1F3F7] dark:hover:bg-[#262A32] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)] group cursor-pointer space-y-1"
+                            className="w-full text-left rounded-xl p-2 transition-colors hover:bg-[#F1F3F7] dark:hover:bg-[#262A32] group cursor-pointer space-y-1"
                           >
                             {summary.visibleItems.map((item) => (
                               <div
@@ -2089,7 +2089,7 @@ export function AdminProductsView() {
               <div className="sm:col-span-2 flex items-center gap-6 text-xs">
                 <label className="inline-flex items-center gap-2 cursor-pointer">
                   <input type="checkbox" checked={editing.enabled ?? true} onChange={(e) => setEditing({ ...editing, enabled: e.target.checked })} />
-                  <span>Active on Food Products Catalog</span>
+                  <span>Active on Foods &amp; Beverages Catalog</span>
                 </label>
               </div>
             </div>
@@ -2325,7 +2325,7 @@ export function AdminCategoriesView() {
                     onClick={() => openCategoryModal(cat)}
                     title={`Change icon image for ${cat.name}`}
                     aria-label={`Change icon image for ${cat.name}`}
-                    className="group relative shrink-0 rounded-2xl focus:outline-none focus:ring-2 focus:ring-[var(--accent)]"
+                    className="group relative shrink-0 rounded-2xl"
                   >
                     <CategoryIcon src={cat.imageUrl} name={cat.name} size="md" />
                     <span className="absolute inset-0 rounded-2xl bg-black/50 text-white opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center">
@@ -2578,7 +2578,7 @@ export function AdminCategoriesView() {
                   checked={editingCat.active ?? true}
                   onChange={(e) => setEditingCat({ ...editingCat, active: e.target.checked })}
                 />
-                <span>Visible on Food Products storefront</span>
+                <span>Visible on Foods &amp; Beverages storefront</span>
               </label>
             </div>
 

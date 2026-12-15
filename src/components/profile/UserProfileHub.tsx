@@ -686,7 +686,7 @@ export function UserProfileHub({ onNavigate }: UserProfileHubProps) {
               <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
                 {[
                   {
-                    label: 'Browse Food Products',
+                    label: 'Browse Foods & Beverages',
                     sub: `${activeProductsCount} active SKUs`,
                     icon: Package,
                     tab: 'shop-products',
@@ -753,7 +753,7 @@ export function UserProfileHub({ onNavigate }: UserProfileHubProps) {
                     <div className="space-y-1">
                       <h3 className="text-sm font-semibold">No wholesale orders placed yet</h3>
                       <p className="text-xs text-[#858B95] max-w-md mx-auto">
-                        Pin your exact delivery gate in the Delivery Map tab, then browse Oman's Food Products to submit your first order.
+                        Pin your exact delivery gate in the Delivery Map tab, then browse Oman's Foods & Beverages to submit your first order.
                       </p>
                     </div>
                     <div className="flex flex-wrap justify-center gap-2 pt-1">
@@ -884,7 +884,7 @@ export function UserProfileHub({ onNavigate }: UserProfileHubProps) {
                   tab: 'routes',
                 },
                 {
-                  title: 'Food Products Catalog',
+                  title: 'Foods & Beverages Catalog',
                   metric: `${activeProductsCount} active SKUs`,
                   desc: 'Update wholesale pricing, stock levels, and catalog products.',
                   icon: Package,

@@ -28,6 +28,7 @@ import {
   getNotificationCategoryLabel,
   NotificationTab,
   partitionNotifications,
+  resolveNotificationDestination,
 } from '../../utils/notifications';
 
 interface NotificationPopoverProps {
@@ -125,41 +126,12 @@ export function NotificationPopover({
     setOpen(false);
     setSettingsMode(false);
 
-    if (notif.category === 'chat') {
-      if (isSuperAdmin && notif.referenceId && onOpenChat) {
-        onOpenChat(notif.referenceId);
-      } else {
-        onNavigate(isSuperAdmin ? 'chat' : 'shop-chat');
-      }
+    const dest = resolveNotificationDestination(notif, isSuperAdmin);
+    if (dest.chatShopId && onOpenChat) {
+      onOpenChat(dest.chatShopId);
       return;
     }
-
-    if (notif.category === 'order') {
-      onNavigate(isSuperAdmin ? 'orders' : 'shop-orders');
-      return;
-    }
-
-    if (notif.category === 'payment') {
-      onNavigate(isSuperAdmin ? 'payments' : 'shop-payments');
-      return;
-    }
-
-    if (notif.category === 'shop') {
-      onNavigate(isSuperAdmin ? 'shops' : 'shop-profile');
-      return;
-    }
-
-    if (notif.category === 'inventory') {
-      onNavigate(isSuperAdmin ? 'inventory' : 'shop-products');
-      return;
-    }
-
-    if (notif.category === 'delivery') {
-      onNavigate(isSuperAdmin ? 'delivery' : 'shop-orders');
-      return;
-    }
-
-    onNavigate('notifications');
+    onNavigate(dest.tab);
   };
 
   const handleOrderDecision = async (
@@ -237,9 +209,12 @@ export function NotificationPopover({
     if (extracted) {
       return `Order ${extracted}`;
     }
-    if (notif.category === 'payment') return 'View payment record';
-    if (notif.category === 'chat') return 'Open direct message';
-    if (notif.category === 'delivery') return 'View delivery route';
+    if (notif.category === 'payment') return isSuperAdmin ? 'Open Payments & Collections' : 'Open Trade Ledger';
+    if (notif.category === 'chat') return 'Open Direct Message';
+    if (notif.category === 'delivery') return isSuperAdmin ? 'Open Delivery Routes' : 'Track Order Delivery';
+    if (notif.category === 'inventory') return isSuperAdmin ? 'Open Inventory' : 'Browse Catalog';
+    if (notif.category === 'shop') return isSuperAdmin ? 'Open Registered Shops' : 'Open Shop Profile';
+    if (notif.category === 'system') return isSuperAdmin ? 'Open System Settings' : 'Open Dashboard';
     return null;
   };
 

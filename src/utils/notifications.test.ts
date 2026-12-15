@@ -5,6 +5,7 @@ import {
   formatRelativeTime,
   getNotificationCategoryLabel,
   partitionNotifications,
+  resolveNotificationDestination,
 } from './notifications';
 import { AppNotification } from '../types';
 
@@ -84,4 +85,30 @@ test('extractOrderReference extracts order codes from notification text', () => 
     extractOrderReference(makeNotif({ title: 'Low Stock Alert', body: 'Masala Pack is low' })),
     null,
   );
+});
+
+test('resolveNotificationDestination maps every category to valid Admin and Shop tabs', () => {
+  // Executive Admin destinations
+  assert.deepEqual(
+    resolveNotificationDestination(makeNotif({ category: 'chat', referenceId: 'shop-99' }), true),
+    { tab: 'messages', chatShopId: 'shop-99', sectionLabel: 'Messages' }
+  );
+  assert.equal(resolveNotificationDestination(makeNotif({ category: 'order' }), true).tab, 'orders');
+  assert.equal(resolveNotificationDestination(makeNotif({ category: 'payment' }), true).tab, 'payments');
+  assert.equal(resolveNotificationDestination(makeNotif({ category: 'shop' }), true).tab, 'shops');
+  assert.equal(resolveNotificationDestination(makeNotif({ category: 'inventory' }), true).tab, 'inventory');
+  assert.equal(resolveNotificationDestination(makeNotif({ category: 'delivery' }), true).tab, 'routes');
+  assert.equal(resolveNotificationDestination(makeNotif({ category: 'system' }), true).tab, 'system-settings');
+
+  // Shop user destinations
+  assert.deepEqual(
+    resolveNotificationDestination(makeNotif({ category: 'chat', referenceId: 'admin' }), false),
+    { tab: 'messages', chatShopId: undefined, sectionLabel: 'Messages' }
+  );
+  assert.equal(resolveNotificationDestination(makeNotif({ category: 'order' }), false).tab, 'shop-orders');
+  assert.equal(resolveNotificationDestination(makeNotif({ category: 'payment' }), false).tab, 'shop-ledger');
+  assert.equal(resolveNotificationDestination(makeNotif({ category: 'shop' }), false).tab, 'shop-profile');
+  assert.equal(resolveNotificationDestination(makeNotif({ category: 'inventory' }), false).tab, 'shop-products');
+  assert.equal(resolveNotificationDestination(makeNotif({ category: 'delivery' }), false).tab, 'shop-orders');
+  assert.equal(resolveNotificationDestination(makeNotif({ category: 'system' }), false).tab, 'shop-dashboard');
 });
