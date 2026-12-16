@@ -34,7 +34,8 @@ import {
 } from 'lucide-react';
 import { useApp } from '../../contexts/AppContext';
 import { ROLE_CONFIGS, type Order, type OrderStatus, type SavedShoppingList } from '../../types';
-import { buildChronologicalLedger, formatCurrency } from '../../utils/accounting';
+import { formatCurrency } from '../../utils/accounting';
+import { computeShopPendingDuesSummary } from '../../utils/shopDues';
 import {
   buildOrderLineItems,
   canShopEditOrCancelOrder,
@@ -66,7 +67,7 @@ export function ShopDashboardView({
 }: {
   onNavigate: (tab: string) => void;
 }) {
-  const { currentUser, orders, products, shopLedgers, settings, addToCart, notifyToast } = useApp();
+  const { currentUser, orders, products, settings, addToCart, notifyToast } = useApp();
   const tier = currentUser ? ROLE_CONFIGS[currentUser.role] : ROLE_CONFIGS.shop;
   const savedLists = currentUser?.savedLists ?? [];
 
@@ -81,9 +82,9 @@ export function ShopDashboardView({
   const pendingCount = orders.filter((o) => o.status === 'Pending' || o.status === 'Amendment Requested').length;
   const completedCount = orders.filter((o) => o.status === 'Delivered' || o.status === 'Completed').length;
 
-  const ledger = useMemo(
-    () => (currentUser ? buildChronologicalLedger(shopLedgers, currentUser.uid) : { closingBalance: 0, rows: [] }),
-    [shopLedgers, currentUser]
+  const duesSummary = useMemo(
+    () => computeShopPendingDuesSummary(orders, currentUser?.creditLimit ?? 0),
+    [orders, currentUser?.creditLimit]
   );
 
   const monthlyData = useMemo(() => {
@@ -209,7 +210,7 @@ export function ShopDashboardView({
         </div>
       </div>
 
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
         <StatCard
           label="Total Purchases"
           value={formatCurrency(totalPurchases, settings.currencySymbol)}
@@ -231,10 +232,10 @@ export function ShopDashboardView({
           icon={<CheckCircle2 className="w-4 h-4" />}
         />
         <StatCard
-          label="Outstanding Balance"
-          value={formatCurrency(Math.max(0, ledger.closingBalance), settings.currencySymbol)}
-          subtext="Cash on Delivery & ledger due"
-          tone={ledger.closingBalance > 0 ? 'warning' : 'positive'}
+          label="Pending Due"
+          value={formatCurrency(duesSummary.totalDue, settings.currencySymbol)}
+          subtext={duesSummary.dueOrders.length > 0 ? `${duesSummary.dueOrders.length} pending orders` : 'All settled'}
+          tone={duesSummary.totalDue > 0 ? 'warning' : 'positive'}
           icon={<Wallet className="w-4 h-4" />}
         />
       </div>
@@ -351,7 +352,7 @@ export function ShopDashboardView({
             All Wholesale Products
           </button>
         </div>
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+        <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
           {frequentProducts.map((p) => {
             const { unitPrice, discountPercent } = getEffectiveWholesalePrice(p, currentUser);
             return (
@@ -520,7 +521,7 @@ export function ShopCatalogView({
         <div
           aria-busy="true"
           aria-label="Loading products"
-          className="grid grid-cols-3 min-[480px]:grid-cols-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-2 sm:gap-5"
+          className="grid grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-3 sm:gap-5"
         >
           {Array.from({ length: 8 }).map((_, idx) => (
             <div
@@ -558,7 +559,7 @@ export function ShopCatalogView({
           }
         />
       ) : (
-        <div className="grid grid-cols-3 min-[480px]:grid-cols-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-2 sm:gap-5">
+        <div className="grid grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-3 sm:gap-5">
           {visibleProducts.map((prod, idx) => {
             const { unitPrice, discountPercent } = getEffectiveWholesalePrice(prod, currentUser);
             const qty = qtyDraft[prod.id] ?? 1;
@@ -576,7 +577,7 @@ export function ShopCatalogView({
                   delay: computeStaggerDelay(idx),
                   ease: LIQUID_EASE,
                 }}
-                className="card-shell liquid-card-hover p-1.5 sm:p-4 rounded-xl sm:rounded-2xl flex flex-col justify-between gap-2 sm:gap-4 hover:border-[var(--accent)]/60 group"
+                className="card-shell liquid-card-hover p-2.5 sm:p-4 rounded-2xl flex flex-col justify-between gap-2.5 sm:gap-4 hover:border-[var(--accent)]/60 group"
               >
                 <button
                   type="button"
@@ -644,13 +645,13 @@ export function ShopCatalogView({
                         addToCart(prod.id, 1);
                       }}
                       aria-label={isOrderBlocked ? `${prod.name} is out of stock` : `Add ${prod.name} to cart`}
-                      className={`w-full py-1.5 px-1.5 text-[10px] font-semibold rounded-lg whitespace-nowrap truncate transition-opacity ${
+                      className={`w-full py-2 min-h-[38px] px-2 text-xs font-semibold rounded-xl whitespace-nowrap truncate transition-opacity ${
                         isOrderBlocked
                           ? 'bg-red-50 dark:bg-red-950/40 text-red-600 dark:text-red-400 border border-red-200 dark:border-red-900/50 cursor-not-allowed opacity-75'
                           : 'bg-[var(--accent)] text-[var(--accent-foreground)] hover:opacity-95'
                       }`}
                     >
-                      {isOrderBlocked ? 'Out of Stock' : inCartQty > 0 ? `+ Add (${inCartQty})` : 'Add'}
+                      {isOrderBlocked ? 'Out of Stock' : inCartQty > 0 ? `+ Add (${inCartQty})` : 'Add to Cart'}
                     </button>
                   </div>
 
@@ -761,8 +762,8 @@ export function ShopCartView({
     isSignedIn,
     cart,
     products,
+    orders,
     currentUser,
-    shopLedgers,
     settings,
     addToCart,
     updateCartQty,
@@ -818,8 +819,8 @@ export function ShopCartView({
 
   const currentOutstanding = useMemo(() => {
     if (!currentUser) return 0;
-    return Math.max(0, buildChronologicalLedger(shopLedgers, currentUser.uid).closingBalance);
-  }, [shopLedgers, currentUser]);
+    return computeShopPendingDuesSummary(orders, currentUser.creditLimit ?? 0).totalDue;
+  }, [orders, currentUser]);
 
   const creditLimit = currentUser?.creditLimit ?? 0;
   const projectedBalance = currentOutstanding + summary.grandTotal;
@@ -1103,7 +1104,7 @@ export function ShopCartView({
       />
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
         <div className="lg:col-span-7 space-y-4">
-          <div className="card-shell p-5 divide-y divide-[#E9EBEF] dark:divide-[#30333A]">
+          <div className="card-shell p-4 sm:p-5 divide-y divide-[#E9EBEF] dark:divide-[#30333A]">
             {summary.items.map((item) => {
               const prod = productsById[item.productId];
               const maxItemQty = prod
@@ -1112,44 +1113,51 @@ export function ShopCartView({
                   : MAX_UNRESTRICTED_ORDER_QTY
                 : MAX_UNRESTRICTED_ORDER_QTY;
               return (
-                <div key={item.productId} className="py-4 first:pt-0 last:pb-0 flex items-center gap-4">
-                  <ProductImage src={prod?.imageUrl} alt={item.productName} className="w-16 h-16 shrink-0" />
-                  <div className="flex-1 min-w-0">
-                    <div className="font-medium text-sm truncate">{item.productName}</div>
-                    <div className="text-xs text-[#858B95] font-mono-num">
-                      {formatCurrency(item.unitPrice, settings.currencySymbol)} / {item.unitType}
-                      {item.discountPercent > 0 ? ` · ${item.discountPercent}% off` : ''}
+                <div
+                  key={item.productId}
+                  className="py-4 first:pt-0 last:pb-0 flex flex-col sm:flex-row sm:items-center gap-3 sm:gap-4"
+                >
+                  <div className="flex items-center gap-3 flex-1 min-w-0">
+                    <ProductImage src={prod?.imageUrl} alt={item.productName} className="w-16 h-16 shrink-0" />
+                    <div className="flex-1 min-w-0">
+                      <div className="font-medium text-sm truncate">{item.productName}</div>
+                      <div className="text-xs text-[#858B95] font-mono-num">
+                        {formatCurrency(item.unitPrice, settings.currencySymbol)} / {item.unitType}
+                        {item.discountPercent > 0 ? ` · ${item.discountPercent}% off` : ''}
+                      </div>
                     </div>
                   </div>
-                  <div className="flex items-center border border-[#E9EBEF] dark:border-[#30333A] rounded-xl overflow-hidden">
+                  <div className="flex items-center justify-between sm:justify-end gap-3 pl-[76px] sm:pl-0">
+                    <div className="flex items-center border border-[#E9EBEF] dark:border-[#30333A] rounded-xl overflow-hidden">
+                      <button
+                        type="button"
+                        onClick={() => updateCartQty(item.productId, item.quantity - 1)}
+                        className="p-2 min-h-[38px] min-w-[38px] flex items-center justify-center hover:bg-[#F7F8FA] dark:hover:bg-[#22252B]"
+                      >
+                        <Minus className="w-3.5 h-3.5" />
+                      </button>
+                      <span className="px-3 text-xs font-mono-num font-semibold">{item.quantity}</span>
+                      <button
+                        type="button"
+                        disabled={Boolean(prod && item.quantity >= maxItemQty)}
+                        onClick={() => updateCartQty(item.productId, item.quantity + 1)}
+                        className="p-2 min-h-[38px] min-w-[38px] flex items-center justify-center hover:bg-[#F7F8FA] dark:hover:bg-[#22252B] disabled:opacity-40"
+                      >
+                        <Plus className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+                    <div className="min-w-[80px] text-right font-mono-num text-sm font-semibold">
+                      {formatCurrency(item.lineTotal, settings.currencySymbol)}
+                    </div>
                     <button
                       type="button"
-                      onClick={() => updateCartQty(item.productId, item.quantity - 1)}
-                      className="p-2 hover:bg-[#F7F8FA] dark:hover:bg-[#22252B]"
+                      onClick={() => removeFromCart(item.productId)}
+                      aria-label={`Remove ${item.productName}`}
+                      className="p-2 rounded-lg text-[#858B95] hover:text-red-500"
                     >
-                      <Minus className="w-3.5 h-3.5" />
-                    </button>
-                    <span className="px-3 text-xs font-mono-num font-semibold">{item.quantity}</span>
-                    <button
-                      type="button"
-                      disabled={Boolean(prod && item.quantity >= maxItemQty)}
-                      onClick={() => updateCartQty(item.productId, item.quantity + 1)}
-                      className="p-2 hover:bg-[#F7F8FA] dark:hover:bg-[#22252B] disabled:opacity-40"
-                    >
-                      <Plus className="w-3.5 h-3.5" />
+                      <Trash2 className="w-4 h-4" />
                     </button>
                   </div>
-                  <div className="w-24 text-right font-mono-num text-sm font-semibold">
-                    {formatCurrency(item.lineTotal, settings.currencySymbol)}
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => removeFromCart(item.productId)}
-                    aria-label={`Remove ${item.productName}`}
-                    className="p-1.5 rounded-lg text-[#858B95] hover:text-red-500"
-                  >
-                    <Trash2 className="w-4 h-4" />
-                  </button>
                 </div>
               );
             })}

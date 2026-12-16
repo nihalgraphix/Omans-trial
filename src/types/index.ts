@@ -86,6 +86,8 @@ export interface UserProfile {
   businessReg?: string;
   creditLimit: number;
   avatarUrl?: string;
+  googlePhotoUrl?: string;
+  avatarCustomized?: boolean;
   notifyOrders?: boolean;
   notifyPayments?: boolean;
   notifyChat?: boolean;

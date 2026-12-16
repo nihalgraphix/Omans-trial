@@ -2,9 +2,9 @@ import type { Product, SiteSettings } from '../types';
 import { roundMoney } from './accounting';
 
 export const DEFAULT_STICKER_ADDRESS = 'Chakkaraparambu road Chakkraparambu Cochin 682032';
-export const DEFAULT_STICKER_PHONE = '9895613344';
+export const DEFAULT_STICKER_PHONE = '9895673344';
 
-export type StickerSizeId = '50x30' | '75x50' | '100x70';
+export type StickerSizeId = '70x50' | '50x30' | '75x50' | '100x70';
 
 export interface StickerSizeSpec {
   id: StickerSizeId;
@@ -15,6 +15,13 @@ export interface StickerSizeSpec {
 }
 
 export const STICKER_SIZE_PRESETS: Record<StickerSizeId, StickerSizeSpec> = {
+  '70x50': {
+    id: '70x50',
+    label: '70 × 50 mm (7×5 cm)',
+    widthMm: 70,
+    heightMm: 50,
+    description: 'Default 7×5 cm A4 wholesale label',
+  },
   '50x30': {
     id: '50x30',
     label: '50 × 30 mm',

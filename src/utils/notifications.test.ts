@@ -106,7 +106,7 @@ test('resolveNotificationDestination maps every category to valid Admin and Shop
     { tab: 'messages', chatShopId: undefined, sectionLabel: 'Messages' }
   );
   assert.equal(resolveNotificationDestination(makeNotif({ category: 'order' }), false).tab, 'shop-orders');
-  assert.equal(resolveNotificationDestination(makeNotif({ category: 'payment' }), false).tab, 'shop-ledger');
+  assert.equal(resolveNotificationDestination(makeNotif({ category: 'payment' }), false).tab, 'shop-dues');
   assert.equal(resolveNotificationDestination(makeNotif({ category: 'shop' }), false).tab, 'shop-profile');
   assert.equal(resolveNotificationDestination(makeNotif({ category: 'inventory' }), false).tab, 'shop-products');
   assert.equal(resolveNotificationDestination(makeNotif({ category: 'delivery' }), false).tab, 'shop-orders');

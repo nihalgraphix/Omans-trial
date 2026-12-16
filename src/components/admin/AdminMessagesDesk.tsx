@@ -792,7 +792,7 @@ export function AdminMessagesDesk({
               className="flex-1 h-9 px-3 rounded-xl text-xs font-semibold bg-[var(--accent)] text-[var(--accent-foreground)] hover:opacity-95 transition-opacity whitespace-nowrap"
             >
               {onOpenLedger
-                ? 'Open Ledger'
+                ? 'View Payments'
                 : activeConversation?.mutedByAdmin
                 ? 'Unmute Thread'
                 : 'Mute Thread'}

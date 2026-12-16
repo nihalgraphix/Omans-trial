@@ -272,7 +272,7 @@ export function AdminOverview({ onNavigate }: { onNavigate: (tab: string) => voi
       />
 
       {/* Primary KPI Grid */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
         <StatCard
           label="Combined Recognized Revenue"
           value={formatCurrency(combined.combinedRevenue, sym)}

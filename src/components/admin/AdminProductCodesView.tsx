@@ -266,7 +266,87 @@ export function AdminProductCodesView({
             description="Add products in the Products tab or adjust your search and filter criteria."
           />
         ) : (
-          <div className="overflow-x-auto">
+          <>
+            <div className="md:hidden divide-y divide-[#E9EBEF] dark:divide-[#30333A]">
+              {filteredProducts.map((p) => {
+                const normalizedSku = (p.sku || '').trim().toUpperCase();
+                const isDup = Boolean(normalizedSku && duplicateSkuSet.has(normalizedSku));
+                const skuCopied = copiedKey === `sku-${p.id}`;
+                return (
+                  <div key={p.id} className="py-3.5 first:pt-0 last:pb-0 space-y-2.5">
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="flex items-center gap-2.5 min-w-0">
+                        {p.imageUrl ? (
+                          <img
+                            src={p.imageUrl}
+                            alt={p.name}
+                            referrerPolicy="no-referrer"
+                            className="w-10 h-10 rounded-lg object-cover border border-[#E9EBEF] dark:border-[#30333A] shrink-0"
+                          />
+                        ) : (
+                          <div className="w-10 h-10 rounded-lg bg-[#F7F8FA] dark:bg-[#22252B] border border-[#E9EBEF] dark:border-[#30333A] flex items-center justify-center shrink-0 text-[#858B95]">
+                            <Package className="w-4 h-4" />
+                          </div>
+                        )}
+                        <div className="min-w-0">
+                          <div className="font-semibold text-sm truncate">{p.name}</div>
+                          <div className="text-[11px] text-[#858B95] truncate">
+                            {p.categoryName || 'Uncategorized'} · {p.unitType}
+                          </div>
+                        </div>
+                      </div>
+                      <span className="font-mono-num text-sm font-bold shrink-0">
+                        {formatCurrency(p.wholesalePrice, sym)}
+                      </span>
+                    </div>
+
+                    <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <span
+                          className={`font-mono-num text-xs font-semibold px-2 py-0.5 rounded-lg border ${
+                            isDup
+                              ? 'bg-amber-50 text-amber-800 border-amber-300 dark:bg-amber-500/15 dark:text-amber-300 dark:border-amber-500/40'
+                              : 'bg-[var(--accent-soft)] text-[var(--accent)] border-transparent'
+                          }`}
+                        >
+                          {p.sku || 'UNASSIGNED'}
+                        </span>
+                        {p.barcode && (
+                          <span className="font-mono-num text-[11px] px-2 py-0.5 rounded-md bg-[#F7F8FA] dark:bg-[#22252B] border border-[#E9EBEF] dark:border-[#30333A]">
+                            {p.barcode}
+                          </span>
+                        )}
+                      </div>
+                      <div className="flex items-center gap-1.5">
+                        {p.sku && (
+                          <button
+                            type="button"
+                            onClick={() => void handleCopyText(p.sku, `sku-${p.id}`, 'Product code')}
+                            aria-label={`Copy product code ${p.sku}`}
+                            className="p-2 min-h-[38px] rounded-xl border border-[#E9EBEF] dark:border-[#30333A] text-[#858B95]"
+                          >
+                            {skuCopied ? <Check className="w-3.5 h-3.5 text-emerald-600" /> : <Copy className="w-3.5 h-3.5" />}
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setStickerProduct(p);
+                            setStickerOpen(true);
+                          }}
+                          aria-label={`Open sticker studio for ${p.name}`}
+                          className="inline-flex items-center gap-1.5 px-3 py-2 min-h-[38px] rounded-xl text-xs font-semibold border border-[#E9EBEF] dark:border-[#30333A] bg-white dark:bg-[#191B20] text-[var(--accent)]"
+                        >
+                          <Tag className="w-3.5 h-3.5" />
+                          <span>Sticker</span>
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+            <div className="hidden md:block overflow-x-auto">
             <table className="w-full text-sm">
               <thead>
                 <tr className="border-b border-[#E9EBEF] dark:border-[#30333A] text-left text-xs text-[#858B95]">
@@ -417,6 +497,7 @@ export function AdminProductCodesView({
               </tbody>
             </table>
           </div>
+          </>
         )}
       </div>
 

@@ -78,7 +78,18 @@ import {
   applyAccentTokensToDocument,
   normalizeHexColor,
 } from '../utils/themeColor';
-import { playCartAddSound, playCheckoutSuccessSound } from '../utils/soundFeedback';
+import {
+  playCartAddSound,
+  playCheckoutSuccessSound,
+  primeAudioContext,
+} from '../utils/soundFeedback';
+import {
+  collectNewlyArrivedNotifications,
+  computeUnreadBadgeCount,
+  shouldSurfaceNotificationToUser,
+  showPwaOsNotification,
+  syncNavigatorAppBadge,
+} from '../utils/pwaNotifications';
 import {
   normalizeBrandTagline,
   readCachedBrandIdentity,
@@ -573,6 +584,9 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const [conversations, setConversations] = useState<Conversation[]>([]);
   const [messagesByConversation, setMessagesByConversation] = useState<Record<string, ChatMessage[]>>({});
   const [notifications, setNotifications] = useState<AppNotification[]>([]);
+  const [notificationsHydrated, setNotificationsHydrated] = useState(false);
+  const knownNotifIdsRef = useRef<Set<string>>(new Set());
+  const notifBaselineReadyRef = useRef(false);
   const [auditLogs, setAuditLogs] = useState<AuditLog[]>([]);
   const [activeConvSub, setActiveConvSub] = useState<string | null>(null);
   const suppressNextBrandCacheRef = useRef(false);
@@ -620,6 +634,10 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     setConversations([]);
     setMessagesByConversation({});
     setNotifications([]);
+    setNotificationsHydrated(false);
+    knownNotifIdsRef.current = new Set();
+    notifBaselineReadyRef.current = false;
+    void syncNavigatorAppBadge(0);
     setAuditLogs([]);
     setCart([]);
     setActiveConvSub(null);
@@ -723,6 +741,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         const userRef = doc(db, 'users', fbUser.uid);
         const snap = await getDoc(userRef);
         const now = new Date().toISOString();
+        const googlePhoto = (fbUser.photoURL || '').trim();
         const isDesignatedAdmin =
           fbUser.email?.toLowerCase() === SUPER_ADMIN_EMAIL.toLowerCase() &&
           fbUser.emailVerified;
@@ -739,6 +758,9 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
                 profileComplete: true,
                 shopName: "Oman's HQ",
                 creditLimit: 0,
+                avatarUrl: googlePhoto,
+                googlePhotoUrl: googlePhoto,
+                avatarCustomized: false,
                 createdAt: now,
                 updatedAt: now,
               }
@@ -751,6 +773,9 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
                 accountStatus: 'active',
                 profileComplete: false,
                 creditLimit: 0,
+                avatarUrl: googlePhoto,
+                googlePhotoUrl: googlePhoto,
+                avatarCustomized: false,
                 notifyOrders: true,
                 notifyPayments: true,
                 notifyChat: true,
@@ -777,8 +802,25 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
           }
         } else {
           const loadedProfile = snap.data() as UserProfile;
-          setCurrentUser(loadedProfile);
-          writeLastSessionRole(loadedProfile.role === 'super_admin' ? 'super_admin' : 'shop');
+          let finalProfile = loadedProfile;
+          if (
+            googlePhoto &&
+            ((!loadedProfile.avatarCustomized && loadedProfile.avatarUrl !== googlePhoto) ||
+              (!loadedProfile.avatarUrl && !loadedProfile.avatarCustomized) ||
+              loadedProfile.googlePhotoUrl !== googlePhoto)
+          ) {
+            const patch: Partial<UserProfile> = {
+              googlePhotoUrl: googlePhoto,
+              ...(!loadedProfile.avatarCustomized ? { avatarUrl: googlePhoto } : {}),
+              updatedAt: now,
+            };
+            finalProfile = { ...loadedProfile, ...patch };
+            void updateDoc(userRef, patch).catch(() => {
+              // Non-blocking Google profile photo sync
+            });
+          }
+          setCurrentUser(finalProfile);
+          writeLastSessionRole(finalProfile.role === 'super_admin' ? 'super_admin' : 'shop');
         }
       } catch (err) {
         console.error('Auth profile bootstrap error:', err);
@@ -870,6 +912,9 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   useEffect(() => {
     if (!authReady || !firebaseUid || !currentUser || pendingVerificationEmail) return;
 
+    setNotificationsHydrated(false);
+    knownNotifIdsRef.current = new Set();
+    notifBaselineReadyRef.current = false;
     const unsubs: (() => void)[] = [];
 
     // Own user profile listener
@@ -987,12 +1032,14 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       unsubs.push(
         onSnapshot(
           query(collection(db, 'adminNotifications'), limit(100)),
-          (snap) =>
+          (snap) => {
             setNotifications(
               snap.docs
                 .map((d) => ({ ...(d.data() as AppNotification), id: d.id }))
                 .sort((a, b) => (b.createdAt || '').localeCompare(a.createdAt || ''))
-            ),
+            );
+            setNotificationsHydrated(true);
+          },
           (err) => handleFirestoreError(err, OperationType.LIST, 'adminNotifications')
         )
       );
@@ -1138,12 +1185,14 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       unsubs.push(
         onSnapshot(
           query(collection(db, 'users', firebaseUid, 'notifications'), limit(100)),
-          (snap) =>
+          (snap) => {
             setNotifications(
               snap.docs
                 .map((d) => d.data() as AppNotification)
                 .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
-            ),
+            );
+            setNotificationsHydrated(true);
+          },
           (err) =>
             handleFirestoreError(err, OperationType.LIST, `users/${firebaseUid}/notifications`)
         )
@@ -1154,6 +1203,51 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       unsubs.forEach((u) => u());
     };
   }, [authReady, firebaseUid, currentUser?.uid, isSuperAdmin, pendingVerificationEmail]);
+
+  // Sync PWA App Badge Bubble + Dispatch Real-Time OS Notifications
+  useEffect(() => {
+    if (!authReady || !firebaseUid || !currentUser || pendingVerificationEmail) {
+      void syncNavigatorAppBadge(0);
+      return;
+    }
+
+    const unreadNotifications = notifications.filter((n) => !n.archived && !n.read).length;
+    const unreadMessages = isSuperAdmin
+      ? conversations.reduce((sum, c) => sum + (Number(c.unreadByAdmin) || 0), 0)
+      : conversations.reduce((sum, c) => sum + (Number(c.unreadByShop) || 0), 0);
+
+    const totalBadge = computeUnreadBadgeCount({ unreadNotifications, unreadMessages });
+    void syncNavigatorAppBadge(totalBadge);
+
+    if (!notificationsHydrated) return;
+
+    const { newUnread, nextKnownIds } = collectNewlyArrivedNotifications(
+      knownNotifIdsRef.current,
+      notifications,
+      notifBaselineReadyRef.current
+    );
+    knownNotifIdsRef.current = nextKnownIds;
+
+    if (!notifBaselineReadyRef.current) {
+      notifBaselineReadyRef.current = true;
+      return;
+    }
+
+    for (const notif of newUnread.slice(0, 3)) {
+      if (shouldSurfaceNotificationToUser(notif, currentUser)) {
+        void showPwaOsNotification(notif, isSuperAdmin);
+      }
+    }
+  }, [
+    authReady,
+    firebaseUid,
+    currentUser,
+    pendingVerificationEmail,
+    isSuperAdmin,
+    notifications,
+    notificationsHydrated,
+    conversations,
+  ]);
 
   // Active Per-User Chat Messages Subcollection Listener
   useEffect(() => {
@@ -1328,10 +1422,26 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       if (!currentUser) return;
       const now = new Date().toISOString();
       const safeFullName = (profileData.fullName ?? currentUser.fullName ?? '').trim() || currentUser.fullName || 'Account User';
+      const googlePhoto =
+        profileData.googlePhotoUrl ||
+        currentUser.googlePhotoUrl ||
+        auth.currentUser?.photoURL ||
+        '';
+      const nextAvatarUrl = ((profileData.avatarUrl !== undefined ? profileData.avatarUrl : currentUser.avatarUrl) || '').trim();
+      const avatarCustomized =
+        profileData.avatarCustomized !== undefined
+          ? Boolean(profileData.avatarCustomized)
+          : profileData.avatarUrl !== undefined
+          ? nextAvatarUrl !== googlePhoto
+          : Boolean(currentUser.avatarCustomized);
+
       const updated: UserProfile = {
         ...currentUser,
         ...profileData,
         fullName: safeFullName,
+        avatarUrl: nextAvatarUrl,
+        googlePhotoUrl: googlePhoto,
+        avatarCustomized,
         profileComplete: true,
         updatedAt: now,
       };
@@ -1348,7 +1458,9 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
           deliveryLng: updated.deliveryLng ?? 77.5946,
           gstNumber: (updated.gstNumber || '').trim(),
           businessReg: (updated.businessReg || '').trim(),
-          avatarUrl: (updated.avatarUrl || '').trim(),
+          avatarUrl: nextAvatarUrl,
+          googlePhotoUrl: googlePhoto,
+          avatarCustomized,
           profileComplete: true,
           notifyOrders: updated.notifyOrders ?? true,
           notifyPayments: updated.notifyPayments ?? true,
@@ -1425,6 +1537,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
 
   const addToCart = useCallback(
     (productId: string, qty = 1) => {
+      primeAudioContext();
       const prod = productsByIdRef.current[productId];
       if (!prod || prod.archived || !prod.enabled) {
         notifyToast('error', 'This product is currently unavailable.');
@@ -1616,6 +1729,9 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       }
       const targetItems = params.itemsOverride ?? cart;
       if (targetItems.length === 0) throw new Error('Your cart is empty.');
+
+      // Prime audio synchronously before entering async Firestore transaction
+      primeAudioContext();
 
       const now = new Date().toISOString();
       const orderId = makeId('ord');
@@ -2229,7 +2345,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         description: input.description ?? existing?.description ?? '',
         categoryId: input.categoryId,
         categoryName: cat?.name || input.categoryName || 'General',
-        unitType: input.unitType || existing?.unitType || 'Carton',
+        unitType: (input.unitType || '').trim() || existing?.unitType || 'Carton',
         purchaseCost: Number(input.purchaseCost ?? existing?.purchaseCost ?? 0),
         wholesalePrice: Number(input.wholesalePrice ?? existing?.wholesalePrice ?? 0),
         discountPercent: Number(input.discountPercent ?? existing?.discountPercent ?? 0),

@@ -858,7 +858,7 @@ export function ProductStickerModal({
                     </div>
                   )}
 
-                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+                  <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5">
                     <div>
                       <label
                         htmlFor="sticker-margin-top"
@@ -875,6 +875,46 @@ export function ProductStickerModal({
                         value={layoutConfig.marginTopMm}
                         onChange={(e) =>
                           updateLayout({ marginTopMm: Math.max(0, Number(e.target.value) || 0) })
+                        }
+                        className="w-full px-2.5 py-1.5 text-xs font-mono-num rounded-lg border border-[#E9EBEF] dark:border-[#30333A] bg-white dark:bg-[#191B20]"
+                      />
+                    </div>
+                    <div>
+                      <label
+                        htmlFor="sticker-margin-right"
+                        className="block text-[11px] font-medium text-[#858B95] mb-1"
+                      >
+                        Right Margin (mm)
+                      </label>
+                      <input
+                        id="sticker-margin-right"
+                        type="number"
+                        min={0}
+                        max={60}
+                        step={1}
+                        value={layoutConfig.marginRightMm}
+                        onChange={(e) =>
+                          updateLayout({ marginRightMm: Math.max(0, Number(e.target.value) || 0) })
+                        }
+                        className="w-full px-2.5 py-1.5 text-xs font-mono-num rounded-lg border border-[#E9EBEF] dark:border-[#30333A] bg-white dark:bg-[#191B20]"
+                      />
+                    </div>
+                    <div>
+                      <label
+                        htmlFor="sticker-margin-bottom"
+                        className="block text-[11px] font-medium text-[#858B95] mb-1"
+                      >
+                        Bottom Margin (mm)
+                      </label>
+                      <input
+                        id="sticker-margin-bottom"
+                        type="number"
+                        min={0}
+                        max={60}
+                        step={1}
+                        value={layoutConfig.marginBottomMm}
+                        onChange={(e) =>
+                          updateLayout({ marginBottomMm: Math.max(0, Number(e.target.value) || 0) })
                         }
                         className="w-full px-2.5 py-1.5 text-xs font-mono-num rounded-lg border border-[#E9EBEF] dark:border-[#30333A] bg-white dark:bg-[#191B20]"
                       />
@@ -1191,6 +1231,22 @@ export function ProductStickerModal({
                     }}
                     className="relative bg-white text-[#14161A] border border-[#CBD0D9] shadow-sm overflow-hidden shrink-0"
                   >
+                    {(computedLayout.marginTopMm > 0 ||
+                      computedLayout.marginRightMm > 0 ||
+                      computedLayout.marginBottomMm > 0 ||
+                      computedLayout.marginLeftMm > 0) && (
+                      <div
+                        data-testid="sticker-sheet-margin-overlay"
+                        aria-hidden="true"
+                        style={{
+                          left: `${(computedLayout.marginLeftMm / computedLayout.paperWidthMm) * 100}%`,
+                          top: `${(computedLayout.marginTopMm / computedLayout.paperHeightMm) * 100}%`,
+                          right: `${(computedLayout.marginRightMm / computedLayout.paperWidthMm) * 100}%`,
+                          bottom: `${(computedLayout.marginBottomMm / computedLayout.paperHeightMm) * 100}%`,
+                        }}
+                        className="absolute border border-dashed border-[var(--accent)]/55 pointer-events-none"
+                      />
+                    )}
                     {computedLayout.firstPageSlots.map((slot) => {
                       const leftPct = (slot.xMm / computedLayout.paperWidthMm) * 100;
                       const topPct = (slot.yMm / computedLayout.paperHeightMm) * 100;

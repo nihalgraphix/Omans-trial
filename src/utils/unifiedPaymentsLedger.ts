@@ -14,9 +14,8 @@ import {
   isIsoInCalendarFilter,
   type FinanceCalendarValue,
 } from './financeCalendar';
-import { buildAllShopsLedgerSummary } from './ledgerEngine';
 
-export type UnifiedFinanceTab = 'collections' | 'ledgers' | 'offline';
+export type UnifiedFinanceTab = 'collections' | 'offline';
 
 export interface UnifiedFinanceSummary {
   // Receivables across both channels
@@ -34,42 +33,33 @@ export interface UnifiedFinanceSummary {
   notCompletedOnlineCount: number;
   pendingPaymentOnlineCount: number;
   openOfflineDueCount: number;
-  // Shop ledger health
-  totalShopsCount: number;
-  shopsWithDuesCount: number;
-  settledShopsCount: number;
-  varianceShopsCount: number;
 }
 
 /**
- * Resolves which tab of the unified Payments & Shop Ledgers hub should open initially.
+ * Resolves which tab of the Payments & Collections hub should open initially.
  */
 export function resolveUnifiedPaymentsTab(
-  initialTab?: UnifiedFinanceTab | null,
-  initialShopId?: string | null
+  initialTab?: string | null
 ): UnifiedFinanceTab {
-  if (initialTab === 'collections' || initialTab === 'ledgers' || initialTab === 'offline') {
-    return initialTab;
-  }
-  if (initialShopId && initialShopId.trim()) {
-    return 'ledgers';
+  if (initialTab === 'offline') {
+    return 'offline';
   }
   return 'collections';
 }
 
 /**
- * Single source of truth for the top KPI strip in the unified Payments & Shop Ledgers hub.
- * Keeps Online Order Collections, Shop Ledgers, and Offline Collections 100% consistent.
+ * Single source of truth for the top KPI strip in the Payments & Collections hub.
+ * Keeps Online Order Collections and Offline Collections 100% consistent.
  */
 export function computeUnifiedFinanceSummary(params: {
   orders: Order[];
   payments: PaymentRecord[];
   offlineSales: OfflineSale[];
-  shops: UserProfile[];
-  shopLedgers: ShopLedgerEntry[];
+  shops?: UserProfile[];
+  shopLedgers?: ShopLedgerEntry[];
   calendarFilter: FinanceCalendarValue;
 }): UnifiedFinanceSummary {
-  const { orders, payments, offlineSales, shops, shopLedgers, calendarFilter } = params;
+  const { orders, payments, offlineSales, calendarFilter } = params;
 
   const unconfirmedOrders = getUnconfirmedCollectionOrders(orders);
   let notCompletedOnlineCount = 0;
@@ -83,14 +73,7 @@ export function computeUnifiedFinanceSummary(params: {
     else if (st.status === 'Pending Payment') pendingPaymentOnlineCount += 1;
   }
 
-  const directory = buildAllShopsLedgerSummary(shops, shopLedgers, orders, payments);
-
-  // Use ledger directory receivables when ledgers exist; fallback to unpaid order total if no ledger entries yet
-  const onlineReceivables = roundMoney(
-    directory.totalReceivables > 0 || shopLedgers.length > 0
-      ? directory.totalReceivables
-      : onlineOrderRemaining
-  );
+  const onlineReceivables = roundMoney(onlineOrderRemaining);
 
   const activeOfflineSales = offlineSales.filter((s) => !s.reversed);
   let offlineReceivables = 0;
@@ -134,9 +117,5 @@ export function computeUnifiedFinanceSummary(params: {
     notCompletedOnlineCount,
     pendingPaymentOnlineCount,
     openOfflineDueCount,
-    totalShopsCount: directory.items.length,
-    shopsWithDuesCount: directory.shopsWithDuesCount,
-    settledShopsCount: directory.settledShopsCount,
-    varianceShopsCount: directory.varianceCount,
   };
 }

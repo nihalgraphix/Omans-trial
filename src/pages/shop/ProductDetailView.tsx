@@ -445,7 +445,7 @@ export function ProductDetailView({
                   <Truck className="w-3.5 h-3.5" />
                   <span>Fulfillment & Payment</span>
                 </span>
-                <span className="font-medium text-right">Cash on Delivery · Trade Ledger</span>
+                <span className="font-medium text-right">Cash on Delivery</span>
               </div>
             </div>
           </div>
@@ -468,7 +468,7 @@ export function ProductDetailView({
             </button>
           </div>
 
-          <div className="grid grid-cols-3 min-[480px]:grid-cols-4 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-6 gap-2 sm:gap-4">
+          <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-6 gap-2.5 sm:gap-4">
             {relatedProducts.map((rel) => {
               const { unitPrice: relPrice } = getEffectiveWholesalePrice(rel, currentUser);
               const relOut = rel.availableStock <= 0;

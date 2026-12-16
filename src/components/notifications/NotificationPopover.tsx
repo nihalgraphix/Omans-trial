@@ -30,6 +30,11 @@ import {
   partitionNotifications,
   resolveNotificationDestination,
 } from '../../utils/notifications';
+import {
+  getBrowserNotificationPermission,
+  requestPwaNotificationPermission,
+  type BrowserNotificationPermissionState,
+} from '../../utils/pwaNotifications';
 
 interface NotificationPopoverProps {
   onNavigate: (tab: string) => void;
@@ -65,6 +70,18 @@ export function NotificationPopover({
   const [settingsMode, setSettingsMode] = useState(false);
   const [busyId, setBusyId] = useState<string | null>(null);
   const [savingPrefs, setSavingPrefs] = useState(false);
+  const [osNotifPermission, setOsNotifPermission] =
+    useState<BrowserNotificationPermissionState>(() => getBrowserNotificationPermission());
+
+  const handleEnableOsAlerts = async () => {
+    const next = await requestPwaNotificationPermission();
+    setOsNotifPermission(next);
+    if (next === 'granted') {
+      notifyToast('success', 'App alerts and badge notifications enabled.');
+    } else if (next === 'denied') {
+      notifyToast('info', 'Browser blocked alerts. Enable Notifications in site/app settings.');
+    }
+  };
 
   const containerRef = useRef<HTMLDivElement>(null);
 
@@ -209,7 +226,7 @@ export function NotificationPopover({
     if (extracted) {
       return `Order ${extracted}`;
     }
-    if (notif.category === 'payment') return isSuperAdmin ? 'Open Payments & Collections' : 'Open Trade Ledger';
+    if (notif.category === 'payment') return isSuperAdmin ? 'Open Payments & Collections' : 'Open Pending Dues';
     if (notif.category === 'chat') return 'Open Direct Message';
     if (notif.category === 'delivery') return isSuperAdmin ? 'Open Delivery Routes' : 'Track Order Delivery';
     if (notif.category === 'inventory') return isSuperAdmin ? 'Open Inventory' : 'Browse Catalog';
@@ -437,6 +454,41 @@ export function NotificationPopover({
                         </div>
                       ))}
                     </div>
+                    {osNotifPermission !== 'unsupported' && (
+                      <div className="p-3 rounded-xl border border-[#ECEDF1] dark:border-[#2C2F37] flex items-center justify-between gap-3">
+                        <div className="min-w-0">
+                          <div className="text-xs font-semibold text-[#17191C] dark:text-white">
+                            Device App Alerts &amp; Badge
+                          </div>
+                          <div className="text-[11px] text-[#858B95]">
+                            {osNotifPermission === 'granted'
+                              ? 'OS push alerts & app badge active'
+                              : osNotifPermission === 'denied'
+                              ? 'Blocked in browser/app site settings'
+                              : 'Show banner alerts when app is installed'}
+                          </div>
+                        </div>
+                        {osNotifPermission === 'default' ? (
+                          <button
+                            type="button"
+                            onClick={() => void handleEnableOsAlerts()}
+                            className="px-3 py-1.5 rounded-lg text-xs font-semibold bg-[var(--accent)] text-[var(--accent-foreground)] whitespace-nowrap shrink-0"
+                          >
+                            Enable
+                          </button>
+                        ) : (
+                          <span
+                            className={`text-[11px] font-semibold whitespace-nowrap shrink-0 ${
+                              osNotifPermission === 'granted'
+                                ? 'text-emerald-600 dark:text-emerald-400'
+                                : 'text-amber-600 dark:text-amber-400'
+                            }`}
+                          >
+                            {osNotifPermission === 'granted' ? 'Enabled' : 'Blocked'}
+                          </span>
+                        )}
+                      </div>
+                    )}
                     <button
                       type="button"
                       onClick={() => {
@@ -503,6 +555,41 @@ export function NotificationPopover({
                         </button>
                       );
                     })}
+                    {osNotifPermission !== 'unsupported' && (
+                      <div className="p-3 rounded-xl border border-[#ECEDF1] dark:border-[#2C2F37] flex items-center justify-between gap-3">
+                        <div className="min-w-0">
+                          <div className="text-xs font-semibold text-[#17191C] dark:text-white">
+                            Device App Alerts &amp; Badge
+                          </div>
+                          <div className="text-[11px] text-[#858B95]">
+                            {osNotifPermission === 'granted'
+                              ? 'OS notifications & badge icon enabled'
+                              : osNotifPermission === 'denied'
+                              ? 'Blocked in browser site settings'
+                              : 'Receive OS alerts & unread badge counts'}
+                          </div>
+                        </div>
+                        {osNotifPermission === 'default' ? (
+                          <button
+                            type="button"
+                            onClick={() => void handleEnableOsAlerts()}
+                            className="px-3 py-1.5 rounded-lg text-xs font-semibold bg-[var(--accent)] text-[var(--accent-foreground)] whitespace-nowrap shrink-0"
+                          >
+                            Enable
+                          </button>
+                        ) : (
+                          <span
+                            className={`text-[11px] font-semibold whitespace-nowrap shrink-0 ${
+                              osNotifPermission === 'granted'
+                                ? 'text-emerald-600 dark:text-emerald-400'
+                                : 'text-amber-600 dark:text-amber-400'
+                            }`}
+                          >
+                            {osNotifPermission === 'granted' ? 'Enabled' : 'Blocked'}
+                          </span>
+                        )}
+                      </div>
+                    )}
                   </div>
                 )}
               </div>
@@ -770,19 +857,29 @@ export function NotificationPopover({
 
             {/* Footer */}
             {!settingsMode && isSignedIn && (
-              <div className="px-5 py-2.5 border-t border-[#ECEDF1] dark:border-[#2C2F37] bg-[#FAFBFD] dark:bg-[#15171C] flex items-center justify-between">
-                <span className="text-[11.5px] text-[#858B95]">
-                  {partitioned.unreadCount > 0
-                    ? `${partitioned.unreadCount} unread`
-                    : 'All caught up'}
-                </span>
+              <div className="px-5 py-2.5 border-t border-[#ECEDF1] dark:border-[#2C2F37] bg-[#FAFBFD] dark:bg-[#15171C] flex items-center justify-between gap-2">
+                {osNotifPermission === 'default' ? (
+                  <button
+                    type="button"
+                    onClick={() => void handleEnableOsAlerts()}
+                    className="text-[11.5px] font-semibold text-[var(--accent)] hover:underline whitespace-nowrap"
+                  >
+                    Enable App Alerts
+                  </button>
+                ) : (
+                  <span className="text-[11.5px] text-[#858B95]">
+                    {partitioned.unreadCount > 0
+                      ? `${partitioned.unreadCount} unread`
+                      : 'All caught up'}
+                  </span>
+                )}
                 <button
                   type="button"
                   onClick={() => {
                     setOpen(false);
                     onNavigate('notifications');
                   }}
-                  className="text-xs font-semibold text-[#17191C] dark:text-[#F5F5F5] hover:text-[var(--accent)] inline-flex items-center gap-1 transition-colors"
+                  className="text-xs font-semibold text-[#17191C] dark:text-[#F5F5F5] hover:text-[var(--accent)] inline-flex items-center gap-1 transition-colors whitespace-nowrap"
                 >
                   <span>View all notifications</span>
                   <ArrowRight className="w-3.5 h-3.5" />

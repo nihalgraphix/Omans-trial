@@ -9,23 +9,7 @@ import type {
   OfflineSale,
   Order,
   PaymentRecord,
-  ShopLedgerEntry,
-  UserProfile,
 } from '../types';
-
-const sampleShop: UserProfile = {
-  uid: 'shop-1',
-  email: 'alnoor@shop.test',
-  fullName: 'Noor Ali',
-  shopName: 'Al Noor Mart',
-  role: 'shop',
-  accountStatus: 'active',
-  businessTitle: 'Retail Grocery',
-  profileComplete: true,
-  creditLimit: 5000,
-  createdAt: '2026-01-01T00:00:00.000Z',
-  updatedAt: '2026-01-01T00:00:00.000Z',
-};
 
 const sampleOrders: Order[] = [
   {
@@ -86,42 +70,6 @@ const samplePayments: PaymentRecord[] = [
   },
 ];
 
-const sampleLedgers: ShopLedgerEntry[] = [
-  {
-    id: 'led-1',
-    shopId: 'shop-1',
-    shopName: 'Al Noor Mart',
-    entryType: 'order_debit',
-    referenceId: 'ORD-1001',
-    description: 'Order ORD-1001',
-    debit: 1200,
-    credit: 0,
-    createdAt: '2026-04-10T10:00:00.000Z',
-  },
-  {
-    id: 'led-2',
-    shopId: 'shop-1',
-    shopName: 'Al Noor Mart',
-    entryType: 'cash_credit',
-    referenceId: 'RCP-1001',
-    description: 'Cash payment RCP-1001',
-    debit: 0,
-    credit: 400,
-    createdAt: '2026-04-10T12:00:00.000Z',
-  },
-  {
-    id: 'led-3',
-    shopId: 'shop-1',
-    shopName: 'Al Noor Mart',
-    entryType: 'order_debit',
-    referenceId: 'ORD-1002',
-    description: 'Order ORD-1002',
-    debit: 500,
-    credit: 0,
-    createdAt: '2026-04-12T10:00:00.000Z',
-  },
-];
-
 const sampleOfflineSales: OfflineSale[] = [
   {
     id: 'off-1',
@@ -155,24 +103,23 @@ const sampleOfflineSales: OfflineSale[] = [
   },
 ];
 
-test('resolveUnifiedPaymentsTab routes deep-linked shopId to ledgers and defaults to collections', () => {
-  assert.equal(resolveUnifiedPaymentsTab(undefined, null), 'collections');
-  assert.equal(resolveUnifiedPaymentsTab(undefined, 'shop-1'), 'ledgers');
-  assert.equal(resolveUnifiedPaymentsTab('offline', 'shop-1'), 'offline');
-  assert.equal(resolveUnifiedPaymentsTab('ledgers', null), 'ledgers');
+test('resolveUnifiedPaymentsTab routes only collections and offline tabs cleanly', () => {
+  assert.equal(resolveUnifiedPaymentsTab(undefined), 'collections');
+  assert.equal(resolveUnifiedPaymentsTab(null), 'collections');
+  assert.equal(resolveUnifiedPaymentsTab('collections'), 'collections');
+  assert.equal(resolveUnifiedPaymentsTab('offline'), 'offline');
+  assert.equal(resolveUnifiedPaymentsTab('ledgers'), 'collections');
 });
 
-test('computeUnifiedFinanceSummary combines online shop dues, offline dues, and period collections cleanly', () => {
+test('computeUnifiedFinanceSummary combines online order dues, offline dues, and period collections cleanly', () => {
   const summary = computeUnifiedFinanceSummary({
     orders: sampleOrders,
     payments: samplePayments,
     offlineSales: sampleOfflineSales,
-    shops: [sampleShop],
-    shopLedgers: sampleLedgers,
     calendarFilter: DEFAULT_FINANCE_CALENDAR,
   });
 
-  // Online ledger balance due = 1200 - 400 + 500 = 1300; Offline due (non-reversed) = 600
+  // Online remaining = 800 + 500 = 1300; Offline due (non-reversed) = 600
   assert.equal(summary.onlineReceivables, 1300);
   assert.equal(summary.offlineReceivables, 600);
   assert.equal(summary.totalReceivables, 1900);
@@ -182,13 +129,11 @@ test('computeUnifiedFinanceSummary combines online shop dues, offline dues, and 
   assert.equal(summary.offlineCashCollectedPeriod, 300);
   assert.equal(summary.totalCashCollectedPeriod, 700);
 
-  // Queues & Ledger health
+  // Queues
   assert.equal(summary.openOnlineOrdersCount, 2);
   assert.equal(summary.pendingPaymentOnlineCount, 1);
   assert.equal(summary.notCompletedOnlineCount, 1);
   assert.equal(summary.openOfflineDueCount, 1);
-  assert.equal(summary.shopsWithDuesCount, 1);
-  assert.equal(summary.varianceShopsCount, 0);
 });
 
 test('computeUnifiedFinanceSummary scopes collected cash to selected calendar day while keeping live dues accurate', () => {
@@ -196,8 +141,6 @@ test('computeUnifiedFinanceSummary scopes collected cash to selected calendar da
     orders: sampleOrders,
     payments: samplePayments,
     offlineSales: sampleOfflineSales,
-    shops: [sampleShop],
-    shopLedgers: sampleLedgers,
     calendarFilter: { preset: 'custom', startDate: '2026-04-10', endDate: '2026-04-10' },
   });
 

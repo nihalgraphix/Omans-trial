@@ -123,8 +123,8 @@ export function resolveNotificationDestination(
       };
     case 'payment':
       return {
-        tab: isSuperAdmin ? 'payments' : 'shop-ledger',
-        sectionLabel: isSuperAdmin ? 'Payments & Collections' : 'My Trade Ledger',
+        tab: isSuperAdmin ? 'payments' : 'shop-dues',
+        sectionLabel: isSuperAdmin ? 'Payments & Collections' : 'Pending Dues',
       };
     case 'shop':
       return {

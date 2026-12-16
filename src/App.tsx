@@ -6,7 +6,6 @@ import {
   Banknote,
   BarChart3,
   Bell,
-  BookOpen,
   Boxes,
   ChevronLeft,
   ChevronRight,
@@ -35,7 +34,6 @@ import {
   Sliders,
   Store,
   Sun,
-  TrendingUp,
   User,
   Wallet,
   X,
@@ -58,7 +56,6 @@ import {
   OfflineBusinessView,
   OnlineBusinessView,
 } from './pages/admin/AdminOverviewAndBusiness';
-import { AdminIntelligenceView } from './pages/admin/AdminIntelligenceView';
 import {
   AdminCategoriesView,
   AdminInventoryView,
@@ -94,8 +91,8 @@ import {
 } from './pages/shop/ShopWorkspace';
 import {
   ShopAnalyticsView,
+  ShopDuesView,
   ShopInvoicesView,
-  ShopLedgerView,
   ShopProfileView,
 } from './pages/shop/ShopAnalyticsLedgerInvoices';
 import { ProductDetailView } from './pages/shop/ProductDetailView';
@@ -129,7 +126,7 @@ const SHOP_ALLOWED_TABS = new Set<string>([
   'shop-orders',
   'shop-history',
   'shop-analytics',
-  'shop-ledger',
+  'shop-dues',
   'shop-invoices',
   'shop-profile',
   'messages',
@@ -250,6 +247,37 @@ function AppShell() {
     }
   }, [isSuperAdmin, isSignedIn, activeTab]);
 
+  // Listen for Service Worker notification clicks to route into the target section
+  useEffect(() => {
+    if (typeof navigator === 'undefined' || !('serviceWorker' in navigator)) return;
+    const onSwMessage = (event: MessageEvent) => {
+      const payload = event.data as {
+        type?: string;
+        tab?: string | null;
+        chatShopId?: string | null;
+      } | null;
+      if (!payload || payload.type !== 'NOTIFICATION_CLICK') return;
+      if (payload.chatShopId) {
+        setChatShopFocus(payload.chatShopId);
+      }
+      if (payload.tab) {
+        const mappedTab =
+          payload.tab === 'shop-ledger'
+            ? 'shop-dues'
+            : payload.tab === 'ledgers'
+            ? 'payments'
+            : payload.tab === 'intelligence'
+            ? 'overview'
+            : payload.tab;
+        if (isSuperAdmin || SHOP_ALLOWED_TABS.has(mappedTab)) {
+          setActiveTab(mappedTab);
+        }
+      }
+    };
+    navigator.serviceWorker.addEventListener('message', onSwMessage);
+    return () => navigator.serviceWorker.removeEventListener('message', onSwMessage);
+  }, [isSuperAdmin]);
+
   // Global Cmd+K shortcut
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -289,7 +317,6 @@ function AppShell() {
         group: 'MAIN',
         items: [
           { id: 'overview', label: 'Overview', icon: LayoutDashboard },
-          { id: 'intelligence', label: 'Business Intelligence', icon: TrendingUp },
           { id: 'online-business', label: 'Online Business', icon: Globe },
           { id: 'offline-business', label: 'Offline Business', icon: Store },
           { id: 'combined-business', label: 'Combined Business', icon: Layers },
@@ -310,7 +337,7 @@ function AppShell() {
       {
         group: 'FINANCE',
         items: [
-          { id: 'payments', label: 'Payments & Ledgers', icon: Banknote },
+          { id: 'payments', label: 'Payments & Collections', icon: Banknote },
           { id: 'expenses', label: 'Expenses', icon: Wallet },
           { id: 'financial-reports', label: 'Financial Reports', icon: BarChart3 },
         ],
@@ -360,7 +387,7 @@ function AppShell() {
           { id: 'shop-orders', label: 'My Orders', icon: ShoppingBag },
           { id: 'shop-history', label: 'Order History', icon: Clock },
           { id: 'shop-analytics', label: 'Analytics', icon: BarChart3 },
-          { id: 'shop-ledger', label: 'My Ledger', icon: BookOpen },
+          { id: 'shop-dues', label: 'Due', icon: Wallet },
           { id: 'shop-invoices', label: 'Invoices', icon: FileText },
         ],
       },
@@ -405,12 +432,6 @@ function AppShell() {
     const base = isSuperAdmin
       ? [
           {
-            id: 'qa-bi',
-            label: 'Open Reorder Forecast & Credit Risk',
-            keywords: 'forecast stockout aging intelligence abc margin',
-            run: () => handleNavigate('intelligence'),
-          },
-          {
             id: 'qa-orders',
             label: 'Manage Incoming Shop Orders & Pipeline',
             keywords: 'orders approve bulk pipeline dispatch',
@@ -421,6 +442,12 @@ function AppShell() {
             label: 'Record Offline Counter Sale',
             keywords: 'offline pos cash counter sale',
             run: () => handleNavigate('offline-business'),
+          },
+          {
+            id: 'qa-payments',
+            label: 'Open Payments & Collections',
+            keywords: 'payments collections due cash receipts',
+            run: () => handleNavigate('payments'),
           },
           {
             id: 'qa-backup',
@@ -445,10 +472,10 @@ function AppShell() {
             run: () => handleNavigate('shop-cart'),
           },
           {
-            id: 'qa-shop-ledger',
-            label: 'View My Trade Ledger & Balance',
-            keywords: 'ledger balance credit due payment',
-            run: () => handleNavigate('shop-ledger'),
+            id: 'qa-shop-dues',
+            label: 'View Pending Payment Dues',
+            keywords: 'due payment pending balance credit',
+            run: () => handleNavigate('shop-dues'),
           },
         ];
 
@@ -603,15 +630,22 @@ function AppShell() {
       setSelectedProductId(null);
       syncProductUrlParam(null);
     }
-    if (tab === 'ledgers') {
-      setPaymentsTabFocus('ledgers');
+    if (tab === 'ledgers' || tab === 'payments') {
+      setPaymentsTabFocus('collections');
+      setLedgerShopFocus(null);
       setActiveTab('payments');
       setMobileNavOpen(false);
       return;
     }
-    if (tab === 'payments') {
-      setPaymentsTabFocus('collections');
-      setLedgerShopFocus(null);
+    if (tab === 'shop-ledger') {
+      setActiveTab('shop-dues');
+      setMobileNavOpen(false);
+      return;
+    }
+    if (tab === 'intelligence') {
+      setActiveTab('overview');
+      setMobileNavOpen(false);
+      return;
     }
     setActiveTab(tab);
     setMobileNavOpen(false);
@@ -675,9 +709,9 @@ function AppShell() {
       }
     }
 
-    const openShopLedgerInHub = (sid: string) => {
+    const openShopPaymentsInHub = (sid: string) => {
       setLedgerShopFocus(sid);
-      setPaymentsTabFocus('ledgers');
+      setPaymentsTabFocus('collections');
       handleNavigate('payments');
     };
 
@@ -686,7 +720,7 @@ function AppShell() {
         <MessagesView
           initialShopId={chatShopFocus}
           onNavigate={handleNavigate}
-          onOpenLedger={openShopLedgerInHub}
+          onOpenLedger={openShopPaymentsInHub}
         />
       );
     }
@@ -706,13 +740,6 @@ function AppShell() {
       switch (activeTab) {
         case 'overview':
           return <AdminOverview onNavigate={handleNavigate} />;
-        case 'intelligence':
-          return (
-            <AdminIntelligenceView
-              onNavigate={handleNavigate}
-              onOpenLedger={openShopLedgerInHub}
-            />
-          );
         case 'online-business':
           return <OnlineBusinessView onNavigate={handleNavigate} />;
         case 'offline-business':
@@ -736,7 +763,7 @@ function AppShell() {
                 setChatShopFocus(sid);
                 handleNavigate('messages');
               }}
-              onOpenLedger={openShopLedgerInHub}
+              onOpenLedger={openShopPaymentsInHub}
             />
           );
         case 'routes':
@@ -745,13 +772,6 @@ function AppShell() {
           return (
             <AdminPaymentsView
               initialTab={paymentsTabFocus}
-              initialShopId={ledgerShopFocus}
-            />
-          );
-        case 'ledgers':
-          return (
-            <AdminPaymentsView
-              initialTab="ledgers"
               initialShopId={ledgerShopFocus}
             />
           );
@@ -806,8 +826,8 @@ function AppShell() {
         return <ShopOrdersView historyOnly onReorderComplete={() => handleNavigate('shop-cart')} />;
       case 'shop-analytics':
         return <ShopAnalyticsView />;
-      case 'shop-ledger':
-        return <ShopLedgerView />;
+      case 'shop-dues':
+        return <ShopDuesView onNavigate={handleNavigate} />;
       case 'shop-invoices':
         return <ShopInvoicesView />;
       case 'shop-profile':
@@ -846,14 +866,26 @@ function AppShell() {
             </div>
           )}
         </div>
-        <button
-          type="button"
-          onClick={() => setSidebarCollapsed((c) => !c)}
-          aria-label={compact ? 'Expand sidebar' : 'Collapse sidebar'}
-          className="hidden lg:flex p-1.5 rounded-xl text-[#858B95] hover:bg-[#F7F8FA] dark:hover:bg-[#22252B] transition-colors active:scale-95"
-        >
-          {compact ? <ChevronRight className="w-4 h-4" /> : <ChevronLeft className="w-4 h-4" />}
-        </button>
+        <div className="flex items-center gap-1.5">
+          {layoutScope === 'mobile' && (
+            <button
+              type="button"
+              onClick={() => setMobileNavOpen(false)}
+              aria-label="Close navigation menu"
+              className="lg:hidden min-h-[40px] min-w-[40px] flex items-center justify-center rounded-xl text-[#858B95] hover:bg-[#F7F8FA] dark:hover:bg-[#22252B]"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={() => setSidebarCollapsed((c) => !c)}
+            aria-label={compact ? 'Expand sidebar' : 'Collapse sidebar'}
+            className="hidden lg:flex p-1.5 rounded-xl text-[#858B95] hover:bg-[#F7F8FA] dark:hover:bg-[#22252B] transition-colors active:scale-95"
+          >
+            {compact ? <ChevronRight className="w-4 h-4" /> : <ChevronLeft className="w-4 h-4" />}
+          </button>
+        </div>
       </div>
 
       {!compact && (
@@ -945,6 +977,7 @@ function AppShell() {
                 <img
                   src={currentUser.avatarUrl}
                   alt={currentUser.fullName || 'Profile avatar'}
+                  referrerPolicy="no-referrer"
                   className="w-8 h-8 rounded-xl object-cover shrink-0 border border-[#E9EBEF] dark:border-[#30333A]"
                 />
               ) : (
@@ -965,27 +998,54 @@ function AppShell() {
                 </span>
               )}
             </button>
+            {layoutScope === 'mobile' && (
+              <button
+                type="button"
+                onClick={toggleTheme}
+                className="w-full flex items-center justify-between gap-2.5 px-2.5 py-2 min-h-[42px] rounded-xl text-xs font-medium text-[#525866] dark:text-[#A1A5AE] hover:bg-[#F7F8FA] dark:hover:bg-[#22252B]"
+              >
+                <span className="inline-flex items-center gap-2.5">
+                  {theme === 'light' ? <Moon className="w-4 h-4" /> : <Sun className="w-4 h-4" />}
+                  <span>{theme === 'light' ? 'Dark Mode' : 'Light Mode'}</span>
+                </span>
+                <span className="text-[11px] text-[#858B95]">{theme === 'light' ? 'Off' : 'On'}</span>
+              </button>
+            )}
             <button
               type="button"
               onClick={() => void logout()}
-              className="w-full flex items-center gap-2.5 px-2.5 py-2 rounded-xl text-xs font-medium text-[#858B95] hover:text-red-600 hover:bg-red-50/70 dark:hover:bg-red-950/25 transition-colors"
+              className="w-full flex items-center gap-2.5 px-2.5 py-2 min-h-[42px] rounded-xl text-xs font-medium text-[#858B95] hover:text-red-600 hover:bg-red-50/70 dark:hover:bg-red-950/25 transition-colors"
             >
               <LogOut className="w-4 h-4 shrink-0" />
               {!compact && <span>Sign Out</span>}
             </button>
           </>
         ) : (
-          <button
-            type="button"
-            onClick={() => {
-              setMobileNavOpen(false);
-              setShowAuthScreen(true);
-            }}
-            className="w-full flex items-center justify-center gap-2 px-2.5 py-2.5 min-h-[42px] rounded-xl text-xs font-semibold text-[var(--accent-foreground)] bg-[var(--accent)] hover:opacity-95 transition-opacity"
-          >
-            <LogIn className="w-4 h-4 shrink-0" />
-            {!compact && <span>Sign In / Register</span>}
-          </button>
+          <div className="space-y-2">
+            {layoutScope === 'mobile' && (
+              <button
+                type="button"
+                onClick={toggleTheme}
+                className="w-full flex items-center justify-between gap-2.5 px-2.5 py-2 min-h-[42px] rounded-xl text-xs font-medium text-[#525866] dark:text-[#A1A5AE] hover:bg-[#F7F8FA] dark:hover:bg-[#22252B]"
+              >
+                <span className="inline-flex items-center gap-2.5">
+                  {theme === 'light' ? <Moon className="w-4 h-4" /> : <Sun className="w-4 h-4" />}
+                  <span>{theme === 'light' ? 'Dark Mode' : 'Light Mode'}</span>
+                </span>
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => {
+                setMobileNavOpen(false);
+                setShowAuthScreen(true);
+              }}
+              className="w-full flex items-center justify-center gap-2 px-2.5 py-2.5 min-h-[42px] rounded-xl text-xs font-semibold text-[var(--accent-foreground)] bg-[var(--accent)] hover:opacity-95 transition-opacity"
+            >
+              <LogIn className="w-4 h-4 shrink-0" />
+              {!compact && <span>Sign In / Register</span>}
+            </button>
+          </div>
         )}
       </div>
     </div>
@@ -1033,7 +1093,7 @@ function AppShell() {
       <div className="flex-1 min-w-0 flex flex-col">
         <header className="sticky top-0 z-30 glass-surface border-b border-[#E9EBEF] dark:border-[#30333A] px-3 sm:px-6 h-14 sm:h-16 flex items-center justify-between gap-2 sm:gap-3">
           <LiquidScrollProgress />
-          <div className="flex items-center gap-2 sm:gap-3 min-w-0">
+          <div className="flex items-center gap-2 sm:gap-3 min-w-0 flex-1">
             <button
               type="button"
               onClick={() => setMobileNavOpen(true)}
@@ -1042,7 +1102,10 @@ function AppShell() {
             >
               <Menu className="w-4 h-4" />
             </button>
-            <BrandLogo src={settings.logoUrl} brandName={settings.brandName} size="sm" className="lg:hidden" />
+            <BrandLogo src={settings.logoUrl} brandName={settings.brandName} size="sm" className="lg:hidden shrink-0" />
+            <div className="min-w-0 flex-1 md:hidden">
+              <div className="text-[13px] font-semibold truncate">{activeNavLabel}</div>
+            </div>
             <div className="min-w-0 hidden md:block">
               <div className="text-sm font-semibold truncate">{activeNavLabel}</div>
               <div className="text-[11px] text-[#858B95] truncate">
@@ -1215,7 +1278,7 @@ function AppShell() {
               type="button"
               onClick={toggleTheme}
               aria-label={`Switch to ${theme === 'light' ? 'dark' : 'light'} mode`}
-              className="min-h-[40px] min-w-[40px] flex items-center justify-center rounded-xl border border-[#E9EBEF] dark:border-[#30333A] bg-white dark:bg-[#191B20]"
+              className="hidden sm:flex min-h-[40px] min-w-[40px] items-center justify-center rounded-xl border border-[#E9EBEF] dark:border-[#30333A] bg-white dark:bg-[#191B20]"
             >
               {theme === 'light' ? <Moon className="w-4 h-4" /> : <Sun className="w-4 h-4" />}
             </button>
@@ -1236,6 +1299,7 @@ function AppShell() {
                   <img
                     src={currentUser.avatarUrl}
                     alt={currentUser.fullName || 'User profile'}
+                    referrerPolicy="no-referrer"
                     className="w-full h-full object-cover"
                   />
                 ) : (
@@ -1263,7 +1327,7 @@ function AppShell() {
             <main
               className={
                 isMessagesView
-                  ? 'flex-1 flex flex-col w-full min-w-0 p-0 h-[calc(100dvh-3.5rem)] sm:h-[calc(100dvh-4rem)] overflow-hidden'
+                  ? 'flex-1 flex flex-col w-full min-w-0 p-0 h-[calc(100dvh-3.5rem-4.25rem)] md:h-[calc(100dvh-4rem)] overflow-hidden'
                   : 'flex-1 p-3.5 sm:p-6 lg:p-8 pb-24 md:pb-8 max-w-[1600px] w-full mx-auto min-w-0'
               }
             >
@@ -1292,29 +1356,29 @@ function AppShell() {
         <OfflineIndicator />
 
         {/* Mobile Floating Translucent Liquid Glass Bottom Dock */}
-        <div className="md:hidden fixed bottom-3 inset-x-0 z-40 px-4 pb-safe pointer-events-none flex justify-center">
+        <div className="md:hidden fixed bottom-2 inset-x-0 z-40 px-3 pb-safe pointer-events-none flex justify-center">
           <nav
             aria-label="Mobile quick navigation"
-            className="pointer-events-auto w-full max-w-[340px] rounded-full liquid-glass-dock px-2 py-1.5 relative overflow-hidden"
+            className="pointer-events-auto w-full max-w-[420px] rounded-2xl liquid-glass-dock px-1.5 py-1 relative overflow-hidden"
           >
             {/* Subtle top glass specular sheen */}
             <span
               aria-hidden="true"
               className="pointer-events-none absolute inset-x-7 top-0 h-[1px] bg-gradient-to-r from-transparent via-white/90 dark:via-white/45 to-transparent"
             />
-            <div className="grid grid-cols-5 h-[46px] items-center gap-1 relative">
+            <div className="grid grid-cols-5 h-[48px] items-center gap-0.5 relative">
               {(isSuperAdmin
                 ? [
                     { id: 'overview', label: 'Overview', icon: LayoutDashboard, badge: 0 },
                     { id: 'orders', label: 'Orders', icon: ShoppingBag, badge: pendingOrdersCount },
                     { id: 'products', label: 'Products', icon: Package, badge: 0 },
-                    { id: 'customization', label: 'Brand', icon: Palette, badge: 0 },
+                    { id: 'payments', label: 'Payments', icon: Banknote, badge: 0 },
                   ]
                 : [
-                    { id: 'shop-products', label: 'Shop', icon: Package, badge: 0 },
+                    { id: 'shop-products', label: 'Catalog', icon: Package, badge: 0 },
                     { id: 'shop-categories', label: 'Categories', icon: FolderKanban, badge: 0 },
                     { id: 'shop-cart', label: 'Cart', icon: ShoppingCart, badge: cartCount },
-                    { id: 'shop-orders', label: 'Orders', icon: ShoppingBag, badge: 0 },
+                    { id: 'shop-dues', label: 'Due', icon: Wallet, badge: 0 },
                   ]
               ).map((item) => {
                 const Icon = item.icon;
@@ -1329,7 +1393,7 @@ function AppShell() {
                     title={item.label}
                     aria-current={isActive ? 'page' : undefined}
                     onClick={() => handleNavigate(item.id)}
-                    className={`relative flex items-center justify-center min-h-[44px] rounded-full transition-colors duration-150 active:scale-95 ${
+                    className={`relative flex flex-col items-center justify-center gap-0.5 min-h-[44px] px-1 rounded-xl transition-colors duration-150 active:scale-95 ${
                       isActive
                         ? 'text-[var(--accent)]'
                         : 'text-[#5A6170] dark:text-[#A8B0BE] hover:text-[var(--accent)]'
@@ -1340,16 +1404,19 @@ function AppShell() {
                         layoutId="mobile-dock-active-lens"
                         transition={{ type: 'spring', stiffness: 420, damping: 32 }}
                         aria-hidden="true"
-                        className="pointer-events-none absolute inset-x-0.5 inset-y-0 rounded-full liquid-glass-lens"
+                        className="pointer-events-none absolute inset-0.5 rounded-xl liquid-glass-lens"
                       />
                     )}
                     <span className="relative z-10 flex items-center justify-center">
-                      <Icon className="w-[21px] h-[21px]" strokeWidth={isActive ? 2.25 : 1.8} />
+                      <Icon className="w-[18px] h-[18px]" strokeWidth={isActive ? 2.25 : 1.85} />
                       {item.badge > 0 && (
-                        <span className="absolute -top-1.5 -right-2.5 min-w-[16px] h-[16px] px-1 rounded-full bg-[var(--accent)] text-[var(--accent-foreground)] text-[9px] font-mono-num font-semibold flex items-center justify-center shadow-xs">
+                        <span className="absolute -top-1.5 -right-2.5 min-w-[15px] h-[15px] px-1 rounded-full bg-[var(--accent)] text-[var(--accent-foreground)] text-[9px] font-mono-num font-semibold flex items-center justify-center shadow-xs">
                           {item.badge}
                         </span>
                       )}
+                    </span>
+                    <span className="relative z-10 text-[10px] font-medium leading-none tracking-tight truncate max-w-full">
+                      {item.label}
                     </span>
                   </button>
                 );
@@ -1359,9 +1426,10 @@ function AppShell() {
                 aria-label="Menu"
                 title="Menu"
                 onClick={() => setMobileNavOpen(true)}
-                className="relative flex items-center justify-center min-h-[44px] rounded-full text-[#5A6170] dark:text-[#A8B0BE] hover:text-[#111318] dark:hover:text-white transition-colors duration-150 active:scale-95"
+                className="relative flex flex-col items-center justify-center gap-0.5 min-h-[44px] px-1 rounded-xl text-[#5A6170] dark:text-[#A8B0BE] hover:text-[#111318] dark:hover:text-white transition-colors duration-150 active:scale-95"
               >
-                <Menu className="w-[21px] h-[21px]" strokeWidth={1.85} />
+                <Menu className="w-[18px] h-[18px]" strokeWidth={1.85} />
+                <span className="text-[10px] font-medium leading-none tracking-tight">Menu</span>
               </button>
             </div>
           </nav>
@@ -1472,7 +1540,7 @@ function AppShell() {
                     type="button"
                     onClick={() => {
                       setLedgerShopFocus(s.uid);
-                      setPaymentsTabFocus('ledgers');
+                      setPaymentsTabFocus('collections');
                       handleNavigate('payments');
                       setSearchOpen(false);
                       setGlobalQuery('');
@@ -1488,7 +1556,7 @@ function AppShell() {
                       />
                       <span className="font-medium truncate">{s.shopName || s.fullName}</span>
                     </span>
-                    <span className="text-[#858B95] shrink-0">{s.businessTitle} · Ledger</span>
+                    <span className="text-[#858B95] shrink-0">{s.businessTitle} · Collections</span>
                   </button>
                 ))}
               </div>

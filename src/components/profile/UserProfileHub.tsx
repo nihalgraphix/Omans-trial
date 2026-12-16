@@ -30,8 +30,10 @@ import {
   X,
 } from 'lucide-react';
 import { useApp } from '../../contexts/AppContext';
+import { auth } from '../../firebase/config';
 import { ROLE_CONFIGS } from '../../types';
-import { buildChronologicalLedger, formatCurrency } from '../../utils/accounting';
+import { formatCurrency } from '../../utils/accounting';
+import { computeShopPendingDuesSummary } from '../../utils/shopDues';
 import { generateOrderInvoicePdf } from '../../utils/pdf';
 import {
   compressAvatarFile,
@@ -59,7 +61,6 @@ export function UserProfileHub({ onNavigate }: UserProfileHubProps) {
     orders,
     users,
     products,
-    shopLedgers,
     completeShopProfile,
     updateSiteSettings,
     addToCart,
@@ -141,14 +142,14 @@ export function UserProfileHub({ onNavigate }: UserProfileHubProps) {
     () => activeShopOrders.reduce((s, o) => s + o.grandTotal, 0),
     [activeShopOrders]
   );
-  const ledgerSummary = useMemo(
-    () => buildChronologicalLedger(shopLedgers, currentUser?.uid || ''),
-    [shopLedgers, currentUser?.uid]
+  const duesSummary = useMemo(
+    () => computeShopPendingDuesSummary(orders, currentUser?.creditLimit || 0),
+    [orders, currentUser?.creditLimit]
   );
-  const outstandingDue = Math.max(0, ledgerSummary.closingBalance);
+  const outstandingDue = duesSummary.totalDue;
   const creditLimit = currentUser?.creditLimit || 0;
-  const availableCredit = Math.max(0, creditLimit - outstandingDue);
-  const creditUtilPct = creditLimit > 0 ? Math.min(100, Math.round((outstandingDue / creditLimit) * 100)) : 0;
+  const availableCredit = duesSummary.availableCredit;
+  const creditUtilPct = duesSummary.creditUtilizationPct;
 
   const shopUsersCount = useMemo(
     () => users.filter((u) => u.role !== 'super_admin').length,
@@ -223,13 +224,37 @@ export function UserProfileHub({ onNavigate }: UserProfileHubProps) {
     }
   };
 
+  const googlePhotoCandidate = (
+    currentUser?.googlePhotoUrl ||
+    auth.currentUser?.photoURL ||
+    ''
+  ).trim();
+
+  const handleUseGooglePhoto = async () => {
+    if (!googlePhotoCandidate) return;
+    setPhotoError(null);
+    setUploadingPhoto(true);
+    try {
+      setForm((prev) => ({ ...prev, avatarUrl: googlePhotoCandidate }));
+      setAvatarUrlInput(googlePhotoCandidate);
+      await completeShopProfile({
+        ...form,
+        avatarUrl: googlePhotoCandidate,
+        googlePhotoUrl: googlePhotoCandidate,
+        avatarCustomized: false,
+      });
+    } finally {
+      setUploadingPhoto(false);
+    }
+  };
+
   const handleRemoveAvatar = async () => {
     setPhotoError(null);
     setUploadingPhoto(true);
     try {
       setForm((prev) => ({ ...prev, avatarUrl: '' }));
       setAvatarUrlInput('');
-      await completeShopProfile({ ...form, avatarUrl: '' });
+      await completeShopProfile({ ...form, avatarUrl: '', avatarCustomized: true });
     } finally {
       setUploadingPhoto(false);
     }
@@ -692,10 +717,10 @@ export function UserProfileHub({ onNavigate }: UserProfileHubProps) {
                     tab: 'shop-products',
                   },
                   {
-                    label: 'My Trade Ledger',
-                    sub: `${formatCurrency(outstandingDue, settings.currencySymbol)} due`,
-                    icon: BookOpen,
-                    tab: 'shop-ledger',
+                    label: 'Pending Dues',
+                    sub: outstandingDue > 0 ? `${formatCurrency(outstandingDue, settings.currencySymbol)} due` : 'All settled',
+                    icon: CreditCard,
+                    tab: 'shop-dues',
                   },
                   {
                     label: 'Tax Invoices',
@@ -1092,6 +1117,17 @@ export function UserProfileHub({ onNavigate }: UserProfileHubProps) {
                   <Upload className="w-3.5 h-3.5" />
                   <span>{uploadingPhoto ? 'Uploading...' : 'Upload Photo'}</span>
                 </button>
+                {googlePhotoCandidate && displayAvatar !== googlePhotoCandidate && (
+                  <button
+                    type="button"
+                    disabled={uploadingPhoto}
+                    onClick={() => void handleUseGooglePhoto()}
+                    className="w-full inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-medium border border-[#E9EBEF] dark:border-[#30333A] hover:border-[var(--accent)] transition-colors"
+                  >
+                    <RefreshCw className="w-3.5 h-3.5" />
+                    <span>Use Google Photo</span>
+                  </button>
+                )}
                 {displayAvatar && (
                   <button
                     type="button"
@@ -1351,11 +1387,11 @@ export function UserProfileHub({ onNavigate }: UserProfileHubProps) {
                 {onNavigate && (
                   <button
                     type="button"
-                    onClick={() => onNavigate('shop-ledger')}
+                    onClick={() => onNavigate('shop-dues')}
                     className="inline-flex items-center gap-1.5 text-xs font-semibold text-[var(--accent)] hover:underline"
                   >
-                    <BookOpen className="w-3.5 h-3.5" />
-                    <span>Open Full Trade Cash Ledger</span>
+                    <CreditCard className="w-3.5 h-3.5" />
+                    <span>Open Pending Payment Dues</span>
                   </button>
                 )}
               </div>

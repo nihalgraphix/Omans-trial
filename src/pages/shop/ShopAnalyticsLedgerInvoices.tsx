@@ -11,11 +11,11 @@ import {
   XAxis,
   YAxis,
 } from 'recharts';
-import { Download, Eye } from 'lucide-react';
+import { CheckCircle2, Clock, Download, Eye, FileText, Wallet } from 'lucide-react';
 import { useApp } from '../../contexts/AppContext';
 import { formatCurrency } from '../../utils/accounting';
 import { generateOrderInvoicePdf } from '../../utils/pdf';
-import { ShopMyLedgerWorkspace } from '../../components/ledger/LedgerStatementWorkspace';
+import { computeShopPendingDuesSummary } from '../../utils/shopDues';
 import { UserProfileHub } from '../../components/profile/UserProfileHub';
 import { EmptyState, Modal, SectionHeader, StatCard, StatusText } from '../../components/ui/Primitives';
 
@@ -62,14 +62,16 @@ export function ShopAnalyticsView() {
         title="Shop Purchase Analytics"
         description="Analyze your wholesale spend trends, category breakdown, and settlement ratio."
       />
-      <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+      <div className="grid grid-cols-2 lg:grid-cols-3 gap-3 sm:gap-4">
         <StatCard label="Total Wholesale Spend" value={formatCurrency(totalSpend, settings.currencySymbol)} />
         <StatCard label="Average Order Value" value={formatCurrency(avgOrder, settings.currencySymbol)} tone="accent" />
-        <StatCard label="Active Orders Analyzed" value={String(activeOrders.length)} />
+        <div className="col-span-2 lg:col-span-1">
+          <StatCard label="Active Orders Analyzed" value={String(activeOrders.length)} />
+        </div>
       </div>
 
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
-        <div className="lg:col-span-7 card-shell p-5 space-y-3">
+        <div className="lg:col-span-7 card-shell p-4 sm:p-5 space-y-3">
           <h3 className="text-sm font-semibold">Order Total vs Cash Settled</h3>
           <div className="h-64">
             <ResponsiveContainer width="100%" height="100%">
@@ -85,7 +87,7 @@ export function ShopAnalyticsView() {
           </div>
         </div>
 
-        <div className="lg:col-span-5 card-shell p-5 space-y-3">
+        <div className="lg:col-span-5 card-shell p-4 sm:p-5 space-y-3">
           <h3 className="text-sm font-semibold">Spend by Department</h3>
           <div className="h-52">
             <ResponsiveContainer width="100%" height="100%">
@@ -116,8 +118,235 @@ export function ShopAnalyticsView() {
   );
 }
 
-export function ShopLedgerView() {
-  return <ShopMyLedgerWorkspace />;
+export function ShopDuesView({ onNavigate }: { onNavigate?: (tab: string) => void }) {
+  const { orders, currentUser, settings } = useApp();
+  const [filter, setFilter] = useState<'all' | 'unpaid' | 'partial'>('all');
+  const [previewUrl, setPreviewUrl] = useState<string | null>(null);
+  const [previewTitle, setPreviewTitle] = useState('');
+
+  const summary = useMemo(
+    () => computeShopPendingDuesSummary(orders, currentUser?.creditLimit ?? 0),
+    [orders, currentUser?.creditLimit]
+  );
+
+  const filteredDues = useMemo(() => {
+    if (filter === 'unpaid') return summary.dueOrders.filter((d) => d.dueStatus === 'Unpaid');
+    if (filter === 'partial') return summary.dueOrders.filter((d) => d.dueStatus === 'Partial');
+    return summary.dueOrders;
+  }, [summary.dueOrders, filter]);
+
+  const sym = settings.currencySymbol;
+  const creditLimit = currentUser?.creditLimit ?? 0;
+
+  return (
+    <div className="space-y-6">
+      <SectionHeader
+        title="Pending Dues"
+        description="Track orders with unpaid or partial balances and download wholesale invoices."
+      />
+
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
+        <StatCard
+          label="Total Pending Due"
+          value={formatCurrency(summary.totalDue, sym)}
+          subtext={summary.dueOrders.length > 0 ? `${summary.dueOrders.length} pending orders` : 'All settled'}
+          tone={summary.totalDue > 0 ? 'warning' : 'positive'}
+          icon={<Wallet className="w-4 h-4" />}
+        />
+        <StatCard
+          label="Unpaid Orders"
+          value={String(summary.unpaidCount)}
+          subtext="Zero cash confirmed yet"
+          tone={summary.unpaidCount > 0 ? 'warning' : 'positive'}
+          icon={<Clock className="w-4 h-4" />}
+        />
+        <StatCard
+          label="Partial Orders"
+          value={String(summary.partialCount)}
+          subtext="Remaining balance due"
+          tone="accent"
+          icon={<FileText className="w-4 h-4" />}
+        />
+        <StatCard
+          label="Total Paid"
+          value={formatCurrency(summary.totalPaid, sym)}
+          subtext="Cash confirmed to date"
+          tone="positive"
+          icon={<CheckCircle2 className="w-4 h-4" />}
+        />
+      </div>
+
+      {creditLimit > 0 && (
+        <div className="card-shell p-4 space-y-2 text-xs">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <span className="font-semibold text-[#5B606A] dark:text-[#A1A5AE]">
+              Wholesale Credit Utilization
+            </span>
+            <span className="font-mono-num font-semibold">
+              {formatCurrency(summary.totalDue, sym)} / {formatCurrency(creditLimit, sym)} (
+              {summary.creditUtilizationPct ?? 0}%)
+            </span>
+          </div>
+          <div className="h-2 rounded-full bg-[#E9EBEF] dark:bg-[#2A2E37] overflow-hidden">
+            <div
+              className={`h-full rounded-full transition-all ${
+                (summary.creditUtilizationPct ?? 0) >= 90
+                  ? 'bg-red-500'
+                  : (summary.creditUtilizationPct ?? 0) >= 70
+                  ? 'bg-amber-500'
+                  : 'bg-emerald-500'
+              }`}
+              style={{ width: `${Math.min(100, summary.creditUtilizationPct ?? 0)}%` }}
+            />
+          </div>
+        </div>
+      )}
+
+      {summary.dueOrders.length > 0 && (
+        <div className="inline-flex flex-wrap p-1 rounded-xl bg-white dark:bg-[#191B20] border border-[#E9EBEF] dark:border-[#30333A] gap-1">
+          {(
+            [
+              { id: 'all', label: `All Dues (${summary.dueOrders.length})` },
+              { id: 'unpaid', label: `Unpaid (${summary.unpaidCount})` },
+              { id: 'partial', label: `Partial (${summary.partialCount})` },
+            ] as const
+          ).map((tab) => (
+            <button
+              key={tab.id}
+              type="button"
+              onClick={() => setFilter(tab.id)}
+              className={`px-3 py-1.5 rounded-lg text-xs font-semibold whitespace-nowrap ${
+                filter === tab.id
+                  ? 'bg-[var(--accent)] text-[var(--accent-foreground)]'
+                  : 'text-[#858B95] hover:text-[#17191C] dark:hover:text-white'
+              }`}
+            >
+              {tab.label}
+            </button>
+          ))}
+        </div>
+      )}
+
+      {filteredDues.length === 0 ? (
+        <EmptyState
+          title="All caught up — no pending dues"
+          description={
+            summary.dueOrders.length === 0
+              ? 'You have no unpaid or partial wholesale orders pending right now.'
+              : 'No pending dues match this filter.'
+          }
+          action={
+            onNavigate ? (
+              <button
+                type="button"
+                onClick={() => onNavigate('shop-products')}
+                className="px-4 py-2.5 rounded-xl text-xs font-semibold bg-[var(--accent)] text-[var(--accent-foreground)]"
+              >
+                Browse Products
+              </button>
+            ) : undefined
+          }
+        />
+      ) : (
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+          {filteredDues.map((entry) => {
+            const ord = entry.order;
+            const totalUnits = ord.items.reduce((s, it) => s + it.quantity, 0);
+            const isPartial = entry.dueStatus === 'Partial';
+            return (
+              <article key={ord.id} className="card-shell p-4 sm:p-5 space-y-4">
+                <div className="flex items-start justify-between gap-3">
+                  <div className="min-w-0">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="font-mono-num text-sm font-bold text-[var(--accent)]">
+                        {ord.orderNumber}
+                      </span>
+                      <span
+                        className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-lg text-[11px] font-semibold border ${
+                          isPartial
+                            ? 'bg-amber-50 text-amber-700 border-amber-200 dark:bg-amber-500/15 dark:text-amber-300 dark:border-amber-500/30'
+                            : 'bg-red-50 text-red-700 border-red-200 dark:bg-red-500/15 dark:text-red-300 dark:border-red-500/30'
+                        }`}
+                      >
+                        {isPartial ? 'Partial Payment' : 'Unpaid'}
+                      </span>
+                    </div>
+                    <div className="text-xs text-[#858B95] mt-1">
+                      {new Date(ord.createdAt).toLocaleDateString('en-IN', {
+                        day: '2-digit',
+                        month: 'short',
+                        year: 'numeric',
+                      })}{' '}
+                      · <StatusText status={ord.status} />
+                    </div>
+                  </div>
+                  <div className="text-right shrink-0">
+                    <div className="text-[11px] text-[#858B95]">Balance Due</div>
+                    <div className="text-lg font-bold font-mono-num text-amber-600 dark:text-amber-400">
+                      {formatCurrency(entry.remaining, sym)}
+                    </div>
+                  </div>
+                </div>
+
+                <div className="space-y-1.5">
+                  <div className="flex justify-between text-xs font-mono-num text-[#858B95]">
+                    <span>Paid {formatCurrency(entry.paid, sym)}</span>
+                    <span>Total {formatCurrency(entry.total, sym)}</span>
+                  </div>
+                  <div className="h-2 rounded-full bg-[#E9EBEF] dark:bg-[#2A2E37] overflow-hidden">
+                    <div
+                      className={`h-full rounded-full ${isPartial ? 'bg-amber-500' : 'bg-red-500'}`}
+                      style={{ width: `${Math.max(entry.percentPaid, isPartial ? 8 : 0)}%` }}
+                    />
+                  </div>
+                </div>
+
+                <div className="p-3 rounded-xl bg-[#F7F8FA] dark:bg-[#101114] text-xs space-y-1">
+                  <div className="font-semibold text-[#5B606A] dark:text-[#C4C8D0]">
+                    {ord.items.length} item{ord.items.length === 1 ? '' : 's'} ({totalUnits} units)
+                  </div>
+                  <div className="text-[#858B95] line-clamp-2">
+                    {ord.items.map((it) => `${it.productName} × ${it.quantity} ${it.unitType}`).join(', ')}
+                  </div>
+                </div>
+
+                <div className="flex items-center justify-end gap-2 pt-1">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const url = generateOrderInvoicePdf(ord, settings, currentUser, 'preview');
+                      if (typeof url === 'string') {
+                        setPreviewTitle(`Invoice ${ord.orderNumber}`);
+                        setPreviewUrl(url);
+                      }
+                    }}
+                    className="inline-flex items-center gap-1.5 px-3 py-2 min-h-[38px] text-xs font-medium rounded-xl border border-[#E9EBEF] dark:border-[#30333A]"
+                  >
+                    <Eye className="w-3.5 h-3.5" />
+                    <span>Preview Invoice</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => generateOrderInvoicePdf(ord, settings, currentUser, 'download')}
+                    className="inline-flex items-center gap-1.5 px-3.5 py-2 min-h-[38px] text-xs font-semibold rounded-xl bg-[var(--accent)] text-[var(--accent-foreground)]"
+                  >
+                    <Download className="w-3.5 h-3.5" />
+                    <span>Invoice PDF</span>
+                  </button>
+                </div>
+              </article>
+            );
+          })}
+        </div>
+      )}
+
+      <Modal open={Boolean(previewUrl)} onClose={() => setPreviewUrl(null)} title={previewTitle} maxWidth="max-w-4xl">
+        {previewUrl && (
+          <iframe src={previewUrl} title={previewTitle} className="w-full h-[68vh] rounded-2xl border border-[#E9EBEF] dark:border-[#30333A]" />
+        )}
+      </Modal>
+    </div>
+  );
 }
 
 export function ShopInvoicesView() {
@@ -128,61 +357,109 @@ export function ShopInvoicesView() {
   return (
     <div className="space-y-6">
       <SectionHeader title="My Wholesale Invoices" description="Preview or download PDF tax invoices for your orders." />
-      <div className="card-shell p-5 overflow-x-auto">
+      <div className="card-shell p-4 sm:p-5">
         {orders.length === 0 ? (
           <EmptyState title="No invoices available" description="Invoices are generated automatically when you place an order." />
         ) : (
-          <table className="w-full text-sm">
-            <thead>
-              <tr className="border-b border-[#E9EBEF] dark:border-[#30333A] text-left text-xs text-[#858B95]">
-                <th className="pb-3 font-medium">Invoice #</th>
-                <th className="pb-3 font-medium">Date</th>
-                <th className="pb-3 font-medium">Status</th>
-                <th className="pb-3 font-medium text-right">Amount</th>
-                <th className="pb-3 font-medium text-right">Actions</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-[#E9EBEF] dark:divide-[#30333A]">
+          <>
+            <div className="md:hidden divide-y divide-[#E9EBEF] dark:divide-[#30333A]">
               {orders.map((ord) => (
-                <tr key={ord.id}>
-                  <td className="py-3.5 pr-4 font-mono-num font-medium">INV-{ord.orderNumber.replace(/^ORD-/, '')}</td>
-                  <td className="py-3.5 pr-4 text-xs text-[#858B95]">{new Date(ord.createdAt).toLocaleDateString('en-IN')}</td>
-                  <td className="py-3.5 pr-4">
-                    <StatusText status={ord.paymentStatus} />
-                  </td>
-                  <td className="py-3.5 pr-4 text-right font-mono-num font-semibold">
-                    {formatCurrency(ord.grandTotal, settings.currencySymbol)}
-                  </td>
-                  <td className="py-3.5 text-right">
-                    <div className="inline-flex items-center gap-1.5">
-                      <button
-                        type="button"
-                        onClick={() => {
-                          const url = generateOrderInvoicePdf(ord, settings, currentUser, 'preview');
-                          if (typeof url === 'string') {
-                            setPreviewTitle(`Invoice ${ord.orderNumber}`);
-                            setPreviewUrl(url);
-                          }
-                        }}
-                        className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs rounded-xl border border-[#E9EBEF] dark:border-[#30333A]"
-                      >
-                        <Eye className="w-3.5 h-3.5" />
-                        Preview
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => generateOrderInvoicePdf(ord, settings, currentUser, 'download')}
-                        className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs rounded-xl bg-[var(--accent)] text-[var(--accent-foreground)]"
-                      >
-                        <Download className="w-3.5 h-3.5" />
-                        Download
-                      </button>
+                <div key={ord.id} className="py-3.5 first:pt-0 last:pb-0 space-y-2.5">
+                  <div className="flex items-start justify-between gap-2">
+                    <div>
+                      <div className="font-mono-num font-semibold text-sm">
+                        INV-{ord.orderNumber.replace(/^ORD-/, '')}
+                      </div>
+                      <div className="text-xs text-[#858B95]">
+                        {new Date(ord.createdAt).toLocaleDateString('en-IN')} · <StatusText status={ord.paymentStatus} />
+                      </div>
                     </div>
-                  </td>
-                </tr>
+                    <div className="font-mono-num font-bold text-sm">
+                      {formatCurrency(ord.grandTotal, settings.currencySymbol)}
+                    </div>
+                  </div>
+                  <div className="flex items-center justify-end gap-2">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const url = generateOrderInvoicePdf(ord, settings, currentUser, 'preview');
+                        if (typeof url === 'string') {
+                          setPreviewTitle(`Invoice ${ord.orderNumber}`);
+                          setPreviewUrl(url);
+                        }
+                      }}
+                      className="inline-flex items-center gap-1.5 px-3 py-2 min-h-[38px] text-xs font-medium rounded-xl border border-[#E9EBEF] dark:border-[#30333A]"
+                    >
+                      <Eye className="w-3.5 h-3.5" />
+                      Preview
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => generateOrderInvoicePdf(ord, settings, currentUser, 'download')}
+                      className="inline-flex items-center gap-1.5 px-3.5 py-2 min-h-[38px] text-xs font-semibold rounded-xl bg-[var(--accent)] text-[var(--accent-foreground)]"
+                    >
+                      <Download className="w-3.5 h-3.5" />
+                      Download
+                    </button>
+                  </div>
+                </div>
               ))}
-            </tbody>
-          </table>
+            </div>
+
+            <div className="hidden md:block overflow-x-auto">
+              <table className="w-full text-sm">
+                <thead>
+                  <tr className="border-b border-[#E9EBEF] dark:border-[#30333A] text-left text-xs text-[#858B95]">
+                    <th className="pb-3 font-medium">Invoice #</th>
+                    <th className="pb-3 font-medium">Date</th>
+                    <th className="pb-3 font-medium">Status</th>
+                    <th className="pb-3 font-medium text-right">Amount</th>
+                    <th className="pb-3 font-medium text-right">Actions</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-[#E9EBEF] dark:divide-[#30333A]">
+                  {orders.map((ord) => (
+                    <tr key={ord.id}>
+                      <td className="py-3.5 pr-4 font-mono-num font-medium">INV-{ord.orderNumber.replace(/^ORD-/, '')}</td>
+                      <td className="py-3.5 pr-4 text-xs text-[#858B95]">{new Date(ord.createdAt).toLocaleDateString('en-IN')}</td>
+                      <td className="py-3.5 pr-4">
+                        <StatusText status={ord.paymentStatus} />
+                      </td>
+                      <td className="py-3.5 pr-4 text-right font-mono-num font-semibold">
+                        {formatCurrency(ord.grandTotal, settings.currencySymbol)}
+                      </td>
+                      <td className="py-3.5 text-right">
+                        <div className="inline-flex items-center gap-1.5">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              const url = generateOrderInvoicePdf(ord, settings, currentUser, 'preview');
+                              if (typeof url === 'string') {
+                                setPreviewTitle(`Invoice ${ord.orderNumber}`);
+                                setPreviewUrl(url);
+                              }
+                            }}
+                            className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs rounded-xl border border-[#E9EBEF] dark:border-[#30333A]"
+                          >
+                            <Eye className="w-3.5 h-3.5" />
+                            Preview
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => generateOrderInvoicePdf(ord, settings, currentUser, 'download')}
+                            className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs rounded-xl bg-[var(--accent)] text-[var(--accent-foreground)]"
+                          >
+                            <Download className="w-3.5 h-3.5" />
+                            Download
+                          </button>
+                        </div>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </>
         )}
       </div>
 

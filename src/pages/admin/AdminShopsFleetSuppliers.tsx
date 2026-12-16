@@ -152,7 +152,7 @@ export function AdminShopsView({
         description="Manage registered shops, account status, trade titles, role privileges, credit limits, and shop-specific wholesale rates."
       />
 
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
         <StatCard
           label="Registered Shops"
           value={String(shops.length)}
@@ -169,7 +169,7 @@ export function AdminShopsView({
         <StatCard
           label="Total Receivables"
           value={formatCurrency(totalReceivables, settings.currencySymbol)}
-          subtext="Across all shop ledgers"
+          subtext="Across all shop accounts"
           tone={totalReceivables > 0 ? 'warning' : 'positive'}
           icon={<Wallet className="w-4 h-4" />}
         />
@@ -218,7 +218,88 @@ export function AdminShopsView({
             description="Registered wholesale shops will appear here as soon as they complete onboarding."
           />
         ) : (
-          <div className="overflow-x-auto">
+          <>
+            <div className="md:hidden divide-y divide-[#E9EBEF] dark:divide-[#30333A]">
+              {filteredShops.map((shop) => {
+                const m = shopMetrics[shop.uid] ?? { orderCount: 0, totalPurchases: 0, cashPaid: 0, outstanding: 0 };
+                return (
+                  <div key={shop.uid} className="py-3.5 first:pt-0 last:pb-0 space-y-2.5">
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="flex items-center gap-2.5 min-w-0">
+                        <UserAvatar
+                          src={shop.avatarUrl}
+                          name={shop.shopName || shop.fullName}
+                          fallbackName={shop.fullName}
+                          size="md"
+                        />
+                        <div className="min-w-0">
+                          <div className="font-semibold text-sm truncate">{shop.shopName || shop.fullName}</div>
+                          <div className="text-xs text-[#858B95] truncate">
+                            {shop.businessTitle} · {shop.phone || shop.email}
+                          </div>
+                        </div>
+                      </div>
+                      <StatusText status={shop.accountStatus} />
+                    </div>
+                    <div className="grid grid-cols-3 gap-2 text-xs">
+                      <div className="p-2 rounded-xl bg-[#F7F8FA] dark:bg-[#101114]">
+                        <div className="text-[10px] text-[#858B95]">Orders</div>
+                        <div className="font-mono-num font-semibold">{m.orderCount}</div>
+                      </div>
+                      <div className="p-2 rounded-xl bg-[#F7F8FA] dark:bg-[#101114]">
+                        <div className="text-[10px] text-[#858B95]">Purchases</div>
+                        <div className="font-mono-num font-semibold truncate">
+                          {formatCurrency(m.totalPurchases, settings.currencySymbol)}
+                        </div>
+                      </div>
+                      <div className="p-2 rounded-xl bg-[#F7F8FA] dark:bg-[#101114]">
+                        <div className="text-[10px] text-[#858B95]">Due</div>
+                        <div className={`font-mono-num font-semibold truncate ${m.outstanding > 0 ? 'text-amber-600 dark:text-amber-400' : 'text-emerald-600 dark:text-emerald-400'}`}>
+                          {formatCurrency(m.outstanding, settings.currencySymbol)}
+                        </div>
+                      </div>
+                    </div>
+                    <div className="flex flex-wrap items-center justify-end gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => openShopModal(shop)}
+                        className="inline-flex items-center gap-1 px-3 py-2 min-h-[38px] text-xs font-medium rounded-xl border border-[#E9EBEF] dark:border-[#30333A]"
+                      >
+                        <Edit3 className="w-3.5 h-3.5" />
+                        Edit
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => onOpenLedger(shop.uid)}
+                        className="inline-flex items-center gap-1 px-3 py-2 min-h-[38px] text-xs font-medium rounded-xl border border-[#E9EBEF] dark:border-[#30333A]"
+                      >
+                        <FileText className="w-3.5 h-3.5" />
+                        Payments
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => onOpenChat(shop.uid)}
+                        aria-label={`Message ${shop.shopName || shop.fullName}`}
+                        className="p-2 min-h-[38px] min-w-[38px] rounded-xl border border-[#E9EBEF] dark:border-[#30333A] text-[var(--accent)] flex items-center justify-center"
+                      >
+                        <MessageSquare className="w-4 h-4" />
+                      </button>
+                      {shop.role !== 'super_admin' && (
+                        <button
+                          type="button"
+                          onClick={() => setDeletingShop(shop)}
+                          aria-label={`Delete shop ${shop.shopName || shop.fullName}`}
+                          className="p-2 min-h-[38px] min-w-[38px] rounded-xl border border-[#E9EBEF] dark:border-[#30333A] text-red-600 flex items-center justify-center"
+                        >
+                          <Trash2 className="w-4 h-4" />
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+            <div className="hidden md:block overflow-x-auto">
             <table className="w-full text-sm">
               <thead>
                 <tr className="border-b border-[#E9EBEF] dark:border-[#30333A] text-left text-xs text-[#858B95]">
@@ -285,8 +366,8 @@ export function AdminShopsView({
                           <button
                             type="button"
                             onClick={() => onOpenLedger(shop.uid)}
-                            title="Open shop ledger"
-                            aria-label={`Open ledger for ${shop.shopName || shop.fullName}`}
+                            title="Open payment collections"
+                            aria-label={`Open payment collections for ${shop.shopName || shop.fullName}`}
                             className="p-2 rounded-xl text-[#858B95] hover:text-[#17191C] dark:hover:text-white hover:bg-[#F7F8FA] dark:hover:bg-[#22252B]"
                           >
                             <FileText className="w-4 h-4" />
@@ -319,6 +400,7 @@ export function AdminShopsView({
               </tbody>
             </table>
           </div>
+          </>
         )}
       </div>
 

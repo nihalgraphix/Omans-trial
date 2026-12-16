@@ -67,6 +67,8 @@ export interface StickerLayoutConfig {
   customCols: number;
   customRows: number;
   marginTopMm: number;
+  marginRightMm: number;
+  marginBottomMm: number;
   marginLeftMm: number;
   gapXMm: number;
   gapYMm: number;
@@ -76,22 +78,24 @@ export interface StickerLayoutConfig {
 }
 
 export const DEFAULT_STICKER_LAYOUT: StickerLayoutConfig = {
-  sizeId: '75x50',
-  customStickerWidthMm: 75,
+  sizeId: '70x50',
+  customStickerWidthMm: 70,
   customStickerHeightMm: 50,
-  paperId: 'thermal',
+  paperId: 'a4',
   customPaperWidthMm: 210,
   customPaperHeightMm: 297,
   orientation: 'portrait',
   layoutMode: 'auto',
   copies: 1,
-  customCols: 2,
+  customCols: 3,
   customRows: 5,
-  marginTopMm: 12,
-  marginLeftMm: 10,
-  gapXMm: 5,
-  gapYMm: 5,
-  centerOnPage: true,
+  marginTopMm: 0,
+  marginRightMm: 0,
+  marginBottomMm: 0,
+  marginLeftMm: 0,
+  gapXMm: 0,
+  gapYMm: 0,
+  centerOnPage: false,
   skipSlots: 0,
   cutGuide: 'border',
 };
@@ -135,6 +139,10 @@ export interface ComputedStickerSheetLayout {
   totalPages: number;
   usedWidthMm: number;
   usedHeightMm: number;
+  marginTopMm: number;
+  marginRightMm: number;
+  marginBottomMm: number;
+  marginLeftMm: number;
   originXMm: number;
   originYMm: number;
   gapXMm: number;
@@ -161,7 +169,7 @@ export function resolveStickerDimensions(config: Pick<
     const h = Math.round(clamp(config.customStickerHeightMm, 20, 190) * 10) / 10;
     return { widthMm: w, heightMm: h, label: `${w} × ${h} mm` };
   }
-  const preset = STICKER_SIZE_PRESETS[config.sizeId] || STICKER_SIZE_PRESETS['75x50'];
+  const preset = STICKER_SIZE_PRESETS[config.sizeId] || STICKER_SIZE_PRESETS['70x50'];
   return { widthMm: preset.widthMm, heightMm: preset.heightMm, label: preset.label };
 }
 
@@ -238,6 +246,10 @@ export function computeStickerSheetLayout(
       totalPages: copies,
       usedWidthMm: sticker.widthMm,
       usedHeightMm: sticker.heightMm,
+      marginTopMm: 0,
+      marginRightMm: 0,
+      marginBottomMm: 0,
+      marginLeftMm: 0,
       originXMm: 0,
       originYMm: 0,
       gapXMm: 0,
@@ -264,15 +276,17 @@ export function computeStickerSheetLayout(
   }
 
   const marginTopMm = clamp(config.marginTopMm, 0, 60);
+  const marginRightMm = clamp(config.marginRightMm ?? 0, 0, 60);
+  const marginBottomMm = clamp(config.marginBottomMm ?? 0, 0, 60);
   const marginLeftMm = clamp(config.marginLeftMm, 0, 60);
   const gapXMm = clamp(config.gapXMm, 0, 30);
   const gapYMm = clamp(config.gapYMm, 0, 30);
 
-  const availW = Math.max(10, paper.widthMm - marginLeftMm * 2);
-  const availH = Math.max(10, paper.heightMm - marginTopMm * 2);
+  const availW = Math.max(10, paper.widthMm - marginLeftMm - marginRightMm);
+  const availH = Math.max(10, paper.heightMm - marginTopMm - marginBottomMm);
 
-  const autoCols = Math.max(1, Math.floor((availW + gapXMm) / (sticker.widthMm + gapXMm)));
-  const autoRows = Math.max(1, Math.floor((availH + gapYMm) / (sticker.heightMm + gapYMm)));
+  const autoCols = Math.max(1, Math.floor((availW + gapXMm + 0.001) / (sticker.widthMm + gapXMm)));
+  const autoRows = Math.max(1, Math.floor((availH + gapYMm + 0.001) / (sticker.heightMm + gapYMm)));
 
   const cols =
     config.layoutMode === 'custom'
@@ -287,13 +301,15 @@ export function computeStickerSheetLayout(
   const usedWidthMm = cols * sticker.widthMm + Math.max(0, cols - 1) * gapXMm;
   const usedHeightMm = rows * sticker.heightMm + Math.max(0, rows - 1) * gapYMm;
 
-  const exceedsPaperWidth = usedWidthMm + (config.centerOnPage ? 0 : marginLeftMm) > paper.widthMm + 0.05;
-  const exceedsPaperHeight = usedHeightMm + marginTopMm > paper.heightMm + 0.05;
+  const exceedsPaperWidth = marginLeftMm + usedWidthMm + marginRightMm > paper.widthMm + 0.05;
+  const exceedsPaperHeight = marginTopMm + usedHeightMm + marginBottomMm > paper.heightMm + 0.05;
 
   const originXMm = config.centerOnPage
-    ? Math.max(0, (paper.widthMm - usedWidthMm) / 2)
+    ? Math.max(0, marginLeftMm + (availW - usedWidthMm) / 2)
     : marginLeftMm;
-  const originYMm = marginTopMm;
+  const originYMm = config.centerOnPage
+    ? Math.max(0, marginTopMm + Math.max(0, (availH - usedHeightMm) / 2))
+    : marginTopMm;
 
   const skipSlots = Math.round(clamp(config.skipSlots, 0, Math.max(0, perPage - 1)));
   const totalSlotsNeeded = skipSlots + copies;
@@ -362,6 +378,10 @@ export function computeStickerSheetLayout(
     totalPages,
     usedWidthMm,
     usedHeightMm,
+    marginTopMm,
+    marginRightMm,
+    marginBottomMm,
+    marginLeftMm,
     originXMm,
     originYMm,
     gapXMm,

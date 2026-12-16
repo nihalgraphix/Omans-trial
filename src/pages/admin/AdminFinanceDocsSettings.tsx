@@ -15,7 +15,6 @@ import {
   Activity,
   AlertCircle,
   Banknote,
-  BookOpen,
   CheckCircle2,
   ChevronDown,
   ChevronUp,
@@ -47,7 +46,6 @@ import type {
   PaymentMethod,
   PaymentRecord,
   PaymentRecordItem,
-  ShopLedgerEntry,
 } from '../../types';
 import {
   buildChronologicalLedger,
@@ -65,7 +63,6 @@ import {
   resolveUnifiedPaymentsTab,
   type UnifiedFinanceTab,
 } from '../../utils/unifiedPaymentsLedger';
-import { AdminLedgerWorkspace } from '../../components/ledger/LedgerStatementWorkspace';
 import {
   getLocalDateKey,
   parseAndValidateBackupJson,
@@ -171,26 +168,14 @@ export function AdminPaymentsView({
   const sym = settings.currencySymbol;
 
   const [activeFinanceTab, setActiveFinanceTab] = useState<UnifiedFinanceTab>(() =>
-    resolveUnifiedPaymentsTab(initialTab, initialShopId)
-  );
-  const [focusedLedgerShopId, setFocusedLedgerShopId] = useState<string | null>(
-    initialShopId || null
+    resolveUnifiedPaymentsTab(initialTab)
   );
 
   useEffect(() => {
-    if (initialShopId) {
-      setFocusedLedgerShopId(initialShopId);
-      setActiveFinanceTab(initialTab || 'ledgers');
-    } else if (initialTab) {
-      setActiveFinanceTab(initialTab);
+    if (initialTab) {
+      setActiveFinanceTab(resolveUnifiedPaymentsTab(initialTab));
     }
   }, [initialTab, initialShopId]);
-
-  const openLedgerForShop = (targetShopId: string) => {
-    setFocusedLedgerShopId(targetShopId);
-    setActiveFinanceTab('ledgers');
-    window.scrollTo({ top: 0, behavior: 'smooth' });
-  };
 
   // Inline Order Dropdown Confirmation Desk state
   const [queueFilter, setQueueFilter] = useState<'all' | 'Not Completed' | 'Pending Payment'>('all');
@@ -296,11 +281,6 @@ export function AdminPaymentsView({
     () =>
       activeOfflineSales.filter((s) => isIsoInCalendarFilter(s.createdAt, calendarFilter)).length,
     [activeOfflineSales, calendarFilter]
-  );
-
-  const dateFilteredLedgerEntriesCount = useMemo(
-    () => shopLedgers.filter((l) => isIsoInCalendarFilter(l.createdAt, calendarFilter)).length,
-    [shopLedgers, calendarFilter]
   );
 
   const dateFilteredPayments = useMemo(
@@ -524,8 +504,8 @@ export function AdminPaymentsView({
   return (
     <div className="space-y-5">
       <SectionHeader
-        title="Payments & Shop Ledgers"
-        description="One unified finance hub for order cash confirmations, shop running ledgers, statements, and offline wholesale due collections."
+        title="Payments & Collections"
+        description="Unified finance hub for online order cash confirmations, collection receipts, PDF statements, and offline wholesale due collections."
         actions={
           <div className="flex flex-wrap items-center gap-2">
             <button
@@ -606,7 +586,7 @@ export function AdminPaymentsView({
             <button
               type="button"
               onClick={() => {
-                const defaultShop = focusedLedgerShopId || shops[0]?.uid || '';
+                const defaultShop = initialShopId || shops[0]?.uid || '';
                 setShopId(defaultShop);
                 setOrderId('');
                 setAmount('');
@@ -621,8 +601,8 @@ export function AdminPaymentsView({
         }
       />
 
-      {/* Unified All-Channel Financial Summary Strip */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+      {/* Unified Financial Summary Strip */}
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
         <StatCard
           label="Total Receivables"
           value={formatCurrency(unifiedSummary.totalReceivables, sym)}
@@ -645,23 +625,19 @@ export function AdminPaymentsView({
           icon={<Clock className="w-4 h-4" />}
         />
         <StatCard
-          label="Shop Ledger Health"
-          value={`${unifiedSummary.settledShopsCount} / ${unifiedSummary.totalShopsCount} Settled`}
-          subtext={
-            unifiedSummary.varianceShopsCount > 0
-              ? `${unifiedSummary.varianceShopsCount} account needs sync`
-              : `${unifiedSummary.shopsWithDuesCount} shop${unifiedSummary.shopsWithDuesCount === 1 ? '' : 's'} with due · Reconciled`
-          }
-          tone={unifiedSummary.varianceShopsCount > 0 ? 'warning' : 'positive'}
-          icon={<CheckCircle2 className="w-4 h-4" />}
+          label="Offline Due Bills"
+          value={`${unifiedSummary.openOfflineDueCount} Due`}
+          subtext={`${formatCurrency(unifiedSummary.offlineReceivables, sym)} pending offline`}
+          tone={unifiedSummary.openOfflineDueCount > 0 ? 'warning' : 'positive'}
+          icon={<Store className="w-4 h-4" />}
         />
       </div>
 
-      {/* Unified 3-Tab Switcher + Shared Floating Calendar */}
+      {/* Unified 2-Tab Switcher + Shared Floating Calendar */}
       <div className="flex flex-col xl:flex-row xl:items-center justify-between gap-3">
         <div
           role="tablist"
-          aria-label="Payments and shop ledgers sections"
+          aria-label="Payments and collections sections"
           className="inline-flex flex-wrap p-1 rounded-2xl bg-white dark:bg-[#191B20] border border-[#E9EBEF] dark:border-[#30333A] gap-1 self-start"
         >
           <button
@@ -686,32 +662,6 @@ export function AdminPaymentsView({
                 }`}
               >
                 {unconfirmedOrders.length}
-              </span>
-            )}
-          </button>
-
-          <button
-            type="button"
-            role="tab"
-            aria-selected={activeFinanceTab === 'ledgers'}
-            onClick={() => setActiveFinanceTab('ledgers')}
-            className={`inline-flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-semibold transition-colors ${
-              activeFinanceTab === 'ledgers'
-                ? 'bg-[var(--accent)] text-[var(--accent-foreground)]'
-                : 'text-[#858B95] hover:text-[#17191C] dark:hover:text-white'
-            }`}
-          >
-            <BookOpen className="w-3.5 h-3.5" />
-            <span>Shop Ledgers</span>
-            {unifiedSummary.shopsWithDuesCount > 0 && (
-              <span
-                className={`px-1.5 py-0.5 rounded-full text-[10px] font-mono-num font-semibold ${
-                  activeFinanceTab === 'ledgers'
-                    ? 'bg-white/20 text-current'
-                    : 'bg-amber-100 text-amber-800 dark:bg-amber-500/20 dark:text-amber-300'
-                }`}
-              >
-                {unifiedSummary.shopsWithDuesCount} due
               </span>
             )}
           </button>
@@ -750,8 +700,6 @@ export function AdminPaymentsView({
           matchCount={
             activeFinanceTab === 'offline'
               ? dateFilteredOfflineSalesCount
-              : activeFinanceTab === 'ledgers'
-              ? dateFilteredLedgerEntriesCount
               : historyTab === 'records'
               ? filteredPayments.length
               : filteredAllOrders.length
@@ -759,25 +707,16 @@ export function AdminPaymentsView({
           itemLabel={
             activeFinanceTab === 'offline'
               ? 'offline bills'
-              : activeFinanceTab === 'ledgers'
-              ? 'ledger entries'
               : historyTab === 'records'
               ? 'receipts'
               : 'orders'
           }
           compact
-          ariaLabel="Payments and shop ledgers calendar filter"
+          ariaLabel="Payments and collections calendar filter"
         />
       </div>
 
-      {activeFinanceTab === 'ledgers' ? (
-        <AdminLedgerWorkspace
-          initialShopId={focusedLedgerShopId}
-          embedded
-          externalCalendarFilter={calendarFilter}
-          onExternalCalendarChange={setCalendarFilter}
-        />
-      ) : activeFinanceTab === 'offline' ? (
+      {activeFinanceTab === 'offline' ? (
         <OfflineCollectionsPanel calendarFilter={calendarFilter} embedded />
       ) : (
         <>
@@ -883,28 +822,15 @@ export function AdminPaymentsView({
                           <span className="font-mono-num text-sm font-bold text-[var(--accent)]">
                             {selectedQueueOrder.orderNumber}
                           </span>
-                          <button
-                            type="button"
-                            onClick={() => openLedgerForShop(selectedQueueOrder.shopId)}
-                            title="Open this shop's full ledger statement"
-                            className="text-sm font-semibold truncate hover:text-[var(--accent)] hover:underline text-left"
-                          >
+                          <span className="text-sm font-semibold truncate">
                             {selectedQueueOrder.shopName}
-                          </button>
+                          </span>
                         </div>
                         <div className="text-xs text-[#858B95] mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5">
                           <span>
                             Placed {new Date(selectedQueueOrder.createdAt).toLocaleString('en-IN')} · Order Status:{' '}
                             <StatusText status={selectedQueueOrder.status} />
                           </span>
-                          <button
-                            type="button"
-                            onClick={() => openLedgerForShop(selectedQueueOrder.shopId)}
-                            className="inline-flex items-center gap-1 text-[11px] font-medium text-[var(--accent)] hover:underline"
-                          >
-                            <BookOpen className="w-3 h-3" />
-                            View Ledger
-                          </button>
                           <button
                             type="button"
                             onClick={() => {
@@ -1237,7 +1163,93 @@ export function AdminPaymentsView({
               description="Confirmed cash collections will appear here with their order code, ordered products, quantities, and payment status."
             />
           ) : (
-            <div className="overflow-x-auto">
+            <>
+              <div className="md:hidden divide-y divide-[#E9EBEF] dark:divide-[#30333A]">
+                {filteredPayments.map((row) => {
+                  const p = row.payment;
+                  const payShop = users.find((u) => u.uid === p.shopId);
+                  return (
+                    <div key={p.id} className="py-3.5 first:pt-0 last:pb-0 space-y-2.5">
+                      <div className="flex items-start justify-between gap-2">
+                        <div className="flex items-center gap-2.5 min-w-0">
+                          <UserAvatar
+                            src={payShop?.avatarUrl}
+                            name={p.shopName}
+                            fallbackName={payShop?.fullName}
+                            size="sm"
+                          />
+                          <div className="min-w-0">
+                            <div className="font-semibold text-sm truncate">{p.shopName}</div>
+                            <div className="text-[11px] font-mono-num text-[#858B95] truncate">
+                              {p.receiptNumber} · {p.orderNumber || 'Account Credit'}
+                            </div>
+                          </div>
+                        </div>
+                        <span className="font-mono-num font-bold text-sm text-emerald-600 dark:text-emerald-400 shrink-0">
+                          +{formatCurrency(p.amount, sym)}
+                        </span>
+                      </div>
+                      <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                        <PaymentCollectionBadge status={row.status} />
+                        <span className="text-[#858B95] font-mono-num">
+                          Order {formatCurrency(row.orderTotal, sym)}
+                          {row.remainingBalance > 0.01 ? ` · Due ${formatCurrency(row.remainingBalance, sym)}` : ''}
+                        </span>
+                      </div>
+                      <div className="flex items-center justify-between gap-2 text-[11px] text-[#858B95]">
+                        <span className="truncate">{p.method} · {new Date(p.createdAt).toLocaleDateString('en-IN')}</span>
+                        <div className="flex items-center gap-1 shrink-0">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              const { periodPreset, customStart, customEnd } =
+                                toLedgerPeriodArgs(calendarFilter);
+                              const stmt = buildCustomerStatementFromLedger({
+                                shopId: p.shopId,
+                                fallbackShopName: p.shopName,
+                                shop: payShop,
+                                shopLedgers,
+                                orders,
+                                periodPreset,
+                                customStart,
+                                customEnd,
+                              });
+                              generateCustomerTradeStatementPdf(stmt, settings);
+                            }}
+                            aria-label={`Download trade statement PDF for ${p.shopName}`}
+                            className="p-2 rounded-lg border border-[#E9EBEF] dark:border-[#30333A] text-[var(--accent)]"
+                          >
+                            <FileText className="w-3.5 h-3.5" />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setEditingPayment(p);
+                              setEditPayAmount(String(p.amount));
+                              setEditPayMethod(p.method);
+                              setEditPayCollectedBy(p.collectedBy || '');
+                              setEditPayNotes(p.notes || '');
+                            }}
+                            aria-label={`Edit payment ${p.receiptNumber}`}
+                            className="p-2 rounded-lg border border-[#E9EBEF] dark:border-[#30333A]"
+                          >
+                            <Edit3 className="w-3.5 h-3.5" />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setDeletePayTarget(p)}
+                            aria-label={`Delete payment ${p.receiptNumber}`}
+                            className="p-2 rounded-lg border border-[#E9EBEF] dark:border-[#30333A] text-red-600"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        </div>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+              <div className="hidden md:block overflow-x-auto">
               <table className="w-full text-sm">
                 <thead>
                   <tr className="border-b border-[#E9EBEF] dark:border-[#30333A] text-left text-xs text-[#858B95]">
@@ -1282,14 +1294,9 @@ export function AdminPaymentsView({
                                 size="xs"
                               />
                               <div className="min-w-0">
-                                <button
-                                  type="button"
-                                  onClick={() => openLedgerForShop(p.shopId)}
-                                  className="font-medium text-xs truncate text-left hover:text-[var(--accent)] hover:underline block max-w-full"
-                                  title={`Open ${p.shopName} ledger`}
-                                >
+                                <span className="font-medium text-xs truncate block max-w-full">
                                   {p.shopName}
-                                </button>
+                                </span>
                                 <div className="text-[11px] text-[#858B95] truncate">
                                   {p.method} · {p.collectedBy || 'Admin Desk'}
                                 </div>
@@ -1450,6 +1457,7 @@ export function AdminPaymentsView({
                 </tbody>
               </table>
             </div>
+            </>
           )
         ) : filteredAllOrders.length === 0 ? (
           <EmptyState
@@ -1457,7 +1465,91 @@ export function AdminPaymentsView({
             description="Orders placed by shops appear here with their order code, products, quantities, and real-time payment confirmation state."
           />
         ) : (
-          <div className="overflow-x-auto">
+          <>
+            <div className="md:hidden divide-y divide-[#E9EBEF] dark:divide-[#30333A]">
+              {filteredAllOrders.map((ord) => {
+                const st = getOrderPaymentCollectionState(ord);
+                const ordShop = users.find((u) => u.uid === ord.shopId);
+                return (
+                  <div key={ord.id} className="py-3.5 first:pt-0 last:pb-0 space-y-2.5">
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="flex items-center gap-2.5 min-w-0">
+                        <UserAvatar
+                          src={ordShop?.avatarUrl}
+                          name={ord.shopName}
+                          fallbackName={ordShop?.fullName}
+                          size="sm"
+                        />
+                        <div className="min-w-0">
+                          <div className="font-semibold text-sm truncate">{ord.shopName}</div>
+                          <div className="text-[11px] font-mono-num text-[var(--accent)]">
+                            {ord.orderNumber} · {new Date(ord.createdAt).toLocaleDateString('en-IN')}
+                          </div>
+                        </div>
+                      </div>
+                      <PaymentCollectionBadge status={st.status} />
+                    </div>
+                    <div className="grid grid-cols-3 gap-2 text-xs">
+                      <div className="p-2 rounded-xl bg-[#F7F8FA] dark:bg-[#101114]">
+                        <div className="text-[10px] text-[#858B95]">Total</div>
+                        <div className="font-mono-num font-semibold truncate">{formatCurrency(st.total, sym)}</div>
+                      </div>
+                      <div className="p-2 rounded-xl bg-[#F7F8FA] dark:bg-[#101114]">
+                        <div className="text-[10px] text-[#858B95]">Received</div>
+                        <div className="font-mono-num font-semibold text-emerald-600 dark:text-emerald-400 truncate">
+                          {formatCurrency(st.received, sym)}
+                        </div>
+                      </div>
+                      <div className="p-2 rounded-xl bg-[#F7F8FA] dark:bg-[#101114]">
+                        <div className="text-[10px] text-[#858B95]">Remaining</div>
+                        <div className={`font-mono-num font-semibold truncate ${st.remaining > 0.01 ? 'text-amber-600 dark:text-amber-400' : 'text-emerald-600 dark:text-emerald-400'}`}>
+                          {formatCurrency(st.remaining, sym)}
+                        </div>
+                      </div>
+                    </div>
+                    <div className="flex items-center justify-end gap-2">
+                      {st.remaining > 0.01 && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setQueueFilter('all');
+                            setSelectedQueueOrderId(ord.id);
+                            setConfirmAmount(String(st.remaining));
+                            window.scrollTo({ top: 0, behavior: 'smooth' });
+                          }}
+                          className="px-3 py-1.5 rounded-lg text-xs font-semibold bg-[var(--accent)] text-[var(--accent-foreground)]"
+                        >
+                          Confirm Cash
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const { periodPreset, customStart, customEnd } =
+                            toLedgerPeriodArgs(calendarFilter);
+                          const stmt = buildCustomerStatementFromLedger({
+                            shopId: ord.shopId,
+                            fallbackShopName: ord.shopName,
+                            shop: ordShop,
+                            shopLedgers,
+                            orders,
+                            periodPreset,
+                            customStart,
+                            customEnd,
+                          });
+                          generateCustomerTradeStatementPdf(stmt, settings);
+                        }}
+                        className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-semibold border border-[#E9EBEF] dark:border-[#30333A] text-[var(--accent)]"
+                      >
+                        <Download className="w-3.5 h-3.5" />
+                        <span>PDF</span>
+                      </button>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+            <div className="hidden md:block overflow-x-auto">
             <table className="w-full text-sm">
               <thead>
                 <tr className="border-b border-[#E9EBEF] dark:border-[#30333A] text-left text-xs text-[#858B95]">
@@ -1497,14 +1589,9 @@ export function AdminPaymentsView({
                               fallbackName={ordShop?.fullName}
                               size="xs"
                             />
-                            <button
-                              type="button"
-                              onClick={() => openLedgerForShop(ord.shopId)}
-                              className="font-medium text-xs text-left hover:text-[var(--accent)] hover:underline"
-                              title={`Open ${ord.shopName} ledger`}
-                            >
+                            <span className="font-medium text-xs text-left">
                               {ord.shopName}
-                            </button>
+                            </span>
                           </div>
                         </td>
                         <td className="py-3.5 pr-3 align-top">
@@ -1621,6 +1708,7 @@ export function AdminPaymentsView({
               </tbody>
             </table>
           </div>
+          </>
         )}
       </div>
         </>
@@ -1845,7 +1933,7 @@ export function AdminPaymentsView({
 }
 
 export function AdminShopLedgersView({ initialShopId }: { initialShopId?: string | null }) {
-  return <AdminPaymentsView initialTab="ledgers" initialShopId={initialShopId} />;
+  return <AdminPaymentsView initialTab="collections" initialShopId={initialShopId} />;
 }
 
 export function AdminExpensesView() {

@@ -3,7 +3,6 @@ import {
   ArrowLeft,
   BarChart3,
   Bell,
-  BookOpen,
   Clock,
   FileText,
   LayoutDashboard,
@@ -11,6 +10,7 @@ import {
   MessageSquare,
   ShoppingBag,
   User,
+  Wallet,
 } from 'lucide-react';
 
 interface GateConfig {
@@ -65,15 +65,15 @@ const GATE_COPY: Record<string, GateConfig> = {
       'Partner tier discount savings summary',
     ],
   },
-  'shop-ledger': {
-    title: 'My Trade Cash Ledger',
+  'shop-dues': {
+    title: 'Pending Payment Dues',
     description:
-      'Sign in to view your chronological running debit/credit statement, cash receipts, and available wholesale credit limit.',
-    icon: BookOpen,
+      'Sign in to review unpaid or partially paid wholesale orders, remaining cash due balances, and invoice PDFs.',
+    icon: Wallet,
     highlights: [
-      'Transparent running balance for every order and cash receipt',
-      'Available credit limit and receivable status at a glance',
-      'Exportable PDF ledger statements for accounting',
+      'Instant breakdown of unpaid and partial wholesale orders',
+      'Live cash confirmed vs remaining balance due per order',
+      'Download formatted PDF invoices straight from pending dues',
     ],
   },
   'shop-invoices': {
@@ -135,12 +135,12 @@ export function ShopAccountGate({
 }) {
   const cfg = GATE_COPY[tabId] ?? {
     title: 'Registered Shop Feature',
-    description: `Sign in with your ${brandName} shop account to access your private orders, ledger, and account workspace.`,
+    description: `Sign in with your ${brandName} shop account to access your private orders, pending dues, and account workspace.`,
     icon: Lock,
     highlights: [
       'Browse the wholesale catalog freely as a guest',
       'Sign in to place orders and unlock custom partner rates',
-      'Access live delivery tracking, invoices, and trade ledger',
+      'Access live delivery tracking, invoices, and pending dues',
     ],
   };
 

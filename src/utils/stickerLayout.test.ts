@@ -8,7 +8,15 @@ import {
   type StickerLayoutConfig,
 } from './stickerLayout';
 
-test('resolveStickerDimensions supports preset and clamped custom sizes', () => {
+test('resolveStickerDimensions supports 70x50 default, 50x30 preset, and clamped custom sizes', () => {
+  const defaultPreset = resolveStickerDimensions({
+    sizeId: '70x50',
+    customStickerWidthMm: 70,
+    customStickerHeightMm: 50,
+  });
+  assert.equal(defaultPreset.widthMm, 70);
+  assert.equal(defaultPreset.heightMm, 50);
+
   const preset = resolveStickerDimensions({
     sizeId: '50x30',
     customStickerWidthMm: 75,
@@ -24,6 +32,26 @@ test('resolveStickerDimensions supports preset and clamped custom sizes', () => 
   });
   assert.equal(custom.widthMm, 88);
   assert.equal(custom.heightMm, 20);
+});
+
+test('DEFAULT_STICKER_LAYOUT fits 7x5 cm stickers on A4 Portrait with zero margins (3x5 = 15/page)', () => {
+  const layout = computeStickerSheetLayout(DEFAULT_STICKER_LAYOUT);
+  assert.equal(layout.paperId, 'a4');
+  assert.equal(layout.paperWidthMm, 210);
+  assert.equal(layout.paperHeightMm, 297);
+  assert.equal(layout.stickerWidthMm, 70);
+  assert.equal(layout.stickerHeightMm, 50);
+  assert.equal(layout.marginTopMm, 0);
+  assert.equal(layout.marginRightMm, 0);
+  assert.equal(layout.marginBottomMm, 0);
+  assert.equal(layout.marginLeftMm, 0);
+  assert.equal(layout.cols, 3);
+  assert.equal(layout.rows, 5);
+  assert.equal(layout.perPage, 15);
+  assert.equal(layout.originXMm, 0);
+  assert.equal(layout.originYMm, 0);
+  assert.equal(layout.exceedsPaperWidth, false);
+  assert.equal(layout.exceedsPaperHeight, false);
 });
 
 test('computeStickerSheetLayout produces exact thermal 1:1 pages when paperId is thermal', () => {
@@ -43,24 +71,37 @@ test('computeStickerSheetLayout produces exact thermal 1:1 pages when paperId is
   assert.equal(layout.placements[2].pageIndex, 2);
 });
 
-test('computeStickerSheetLayout auto-fits A4 Portrait 75x50 stickers into 2x5 = 10 per page', () => {
-  const layout = computeStickerSheetLayout({
+test('computeStickerSheetLayout honors independent top, right, bottom, and left margins', () => {
+  // With 15mm right margin on A4 Portrait (210mm), 3x70=210 doesn't fit (avail=195), so auto-fit reduces to 2 cols
+  const constrained = computeStickerSheetLayout({
     ...DEFAULT_STICKER_LAYOUT,
-    paperId: 'a4',
-    orientation: 'portrait',
-    layoutMode: 'auto',
-    sizeId: '75x50',
-    copies: 12,
+    marginTopMm: 12,
+    marginRightMm: 15,
+    marginBottomMm: 50, // availH = 297 - 12 - 50 = 235 -> 4 rows of 50mm
+    marginLeftMm: 8,
+    copies: 10,
   });
 
-  assert.equal(layout.cols, 2);
-  assert.equal(layout.rows, 5);
-  assert.equal(layout.perPage, 10);
-  assert.equal(layout.totalPages, 2);
-  assert.equal(layout.exceedsPaperWidth, false);
-  assert.equal(layout.exceedsPaperHeight, false);
-  assert.equal(layout.placements[10].pageIndex, 1);
-  assert.equal(layout.placements[10].slotIndex, 0);
+  assert.equal(constrained.cols, 2);
+  assert.equal(constrained.rows, 4);
+  assert.equal(constrained.originXMm, 8);
+  assert.equal(constrained.originYMm, 12);
+  assert.equal(constrained.exceedsPaperWidth, false);
+  assert.equal(constrained.exceedsPaperHeight, false);
+
+  // Explicit custom grid that violates right or bottom margin flags overflow cleanly
+  const overflowBottomRight = computeStickerSheetLayout({
+    ...DEFAULT_STICKER_LAYOUT,
+    layoutMode: 'custom',
+    customCols: 3,
+    customRows: 5,
+    marginTopMm: 10,
+    marginRightMm: 10,
+    marginBottomMm: 45, // 10 + 250 + 45 = 305 > 297
+    marginLeftMm: 5, // 5 + 210 + 10 = 225 > 210
+  });
+  assert.equal(overflowBottomRight.exceedsPaperWidth, true);
+  assert.equal(overflowBottomRight.exceedsPaperHeight, true);
 });
 
 test('computeStickerSheetLayout handles skipSlots and custom grid overflow detection cleanly', () => {
@@ -68,6 +109,7 @@ test('computeStickerSheetLayout handles skipSlots and custom grid overflow detec
     ...DEFAULT_STICKER_LAYOUT,
     paperId: 'a4',
     orientation: 'portrait',
+    sizeId: '75x50',
     layoutMode: 'custom',
     customCols: 2,
     customRows: 5,
@@ -101,7 +143,7 @@ test('resolvePaperDimensions flips landscape width and height properly', () => {
     paperId: 'a4',
     orientation: 'landscape',
   };
-  const paper = resolvePaperDimensions(config, 75, 50);
+  const paper = resolvePaperDimensions(config, 70, 50);
   assert.equal(paper.widthMm, 297);
   assert.equal(paper.heightMm, 210);
 });

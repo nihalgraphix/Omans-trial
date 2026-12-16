@@ -66,6 +66,7 @@ test('createStickerDraft pre-fills Oman’s default Cochin address, phone, barco
   assert.equal(draft.expiryDate, '2027-06-15');
   assert.equal(draft.address, DEFAULT_STICKER_ADDRESS);
   assert.equal(draft.phone, DEFAULT_STICKER_PHONE);
+  assert.equal(DEFAULT_STICKER_PHONE, '9895673344');
 });
 
 test('createStickerDraft falls back to SKU when product barcode is missing', () => {
