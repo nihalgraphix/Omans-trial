@@ -448,31 +448,10 @@ function ShopMessagesViewInner({ initialShopId }: { initialShopId?: string | nul
   );
 
   return (
-    <div>
-      <SectionHeader
-        title="Messages"
-        description={
-          isSuperAdmin
-            ? 'Direct real-time conversations with registered shops — reply, pin key terms, react, share photos, or broadcast updates.'
-            : 'Private direct channel with the wholesale administrator. Reply, react, pin important notes, and attach order references or photos.'
-        }
-        actions={
-          isSuperAdmin && shops.length > 0 ? (
-            <button
-              type="button"
-              onClick={openBroadcastModal}
-              className="inline-flex items-center gap-2 px-3.5 py-2 text-xs font-semibold rounded-xl bg-[var(--accent)] text-[var(--accent-foreground)] hover:opacity-95 whitespace-nowrap"
-            >
-              <Megaphone className="w-3.5 h-3.5" />
-              <span>Broadcast to Shops</span>
-            </button>
-          ) : undefined
-        }
-      />
-
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 min-h-[600px]">
+    <div data-lenis-prevent className="w-full h-full flex-1 flex flex-col min-h-0">
+      <div className="w-full h-full flex-1 min-h-0 grid grid-cols-1 lg:grid-cols-12 bg-white dark:bg-[#191B20] overflow-hidden pb-[74px] md:pb-0">
         {isSuperAdmin && (
-          <div className="lg:col-span-4 card-shell p-4 flex flex-col gap-3">
+          <div className="lg:col-span-4 lg:border-r border-[#E9EBEF] dark:border-[#30333A] p-4 flex flex-col gap-3 min-h-0 h-full">
             <div className="flex items-center justify-between gap-2 px-0.5">
               <div className="text-xs font-semibold text-[#858B95]">
                 Shop Conversations ({shops.length})
@@ -515,7 +494,7 @@ function ShopMessagesViewInner({ initialShopId }: { initialShopId?: string | nul
               />
             </div>
 
-            <div className="space-y-1.5 overflow-y-auto max-h-[500px] pr-0.5">
+            <div className="space-y-1.5 flex-1 min-h-0 overflow-y-auto pr-0.5">
               {sortedFilteredShops.length === 0 ? (
                 <p className="text-xs text-[#858B95] text-center py-8">
                   {sidebarFilter === 'unread' ? 'No unread shop threads.' : 'No matching shops found.'}
@@ -578,7 +557,7 @@ function ShopMessagesViewInner({ initialShopId }: { initialShopId?: string | nul
         <div
           className={`${
             isSuperAdmin ? 'lg:col-span-8' : 'lg:col-span-12'
-          } card-shell flex flex-col overflow-hidden`}
+          } flex flex-col flex-1 min-h-0 h-full overflow-hidden bg-white dark:bg-[#191B20]`}
         >
           {/* Chat Header */}
           <div className="px-4 sm:px-5 py-3.5 border-b border-[#E9EBEF] dark:border-[#30333A] space-y-3">
@@ -732,7 +711,7 @@ function ShopMessagesViewInner({ initialShopId }: { initialShopId?: string | nul
           )}
 
           {/* Message Stream */}
-          <div className="flex-1 p-4 sm:p-5 space-y-5 overflow-y-auto max-h-[450px]">
+          <div className="flex-1 min-h-0 p-4 sm:p-6 space-y-5 overflow-y-auto">
             {filteredMessages.length === 0 ? (
               <div className="h-full flex flex-col items-center justify-center text-center py-12 text-[#858B95] gap-2.5">
                 {!isSuperAdmin ? (

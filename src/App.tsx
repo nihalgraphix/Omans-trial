@@ -1257,21 +1257,36 @@ function AppShell() {
           </div>
         </header>
 
-        <main className="flex-1 p-3.5 sm:p-6 lg:p-8 pb-24 md:pb-8 max-w-[1600px] w-full mx-auto min-w-0">
-          <AnimatePresence mode="wait">
-            <motion.div
-              key={`${isSuperAdmin ? 'admin' : 'shop'}-${activeTab}-${
-                activeTab === 'shop-product-detail' ? selectedProductId || '' : ''
-              }`}
-              initial={PAGE_TRANSITION.initial}
-              animate={PAGE_TRANSITION.animate}
-              exit={PAGE_TRANSITION.exit}
-              className="liquid-page-stage"
+        {(() => {
+          const isMessagesView = activeTab === 'messages' && isSignedIn;
+          return (
+            <main
+              className={
+                isMessagesView
+                  ? 'flex-1 flex flex-col w-full min-w-0 p-0 h-[calc(100dvh-3.5rem)] sm:h-[calc(100dvh-4rem)] overflow-hidden'
+                  : 'flex-1 p-3.5 sm:p-6 lg:p-8 pb-24 md:pb-8 max-w-[1600px] w-full mx-auto min-w-0'
+              }
             >
-              {renderContent()}
-            </motion.div>
-          </AnimatePresence>
-        </main>
+              <AnimatePresence mode="wait">
+                <motion.div
+                  key={`${isSuperAdmin ? 'admin' : 'shop'}-${activeTab}-${
+                    activeTab === 'shop-product-detail' ? selectedProductId || '' : ''
+                  }`}
+                  initial={PAGE_TRANSITION.initial}
+                  animate={PAGE_TRANSITION.animate}
+                  exit={PAGE_TRANSITION.exit}
+                  className={
+                    isMessagesView
+                      ? 'liquid-page-stage flex-1 flex flex-col min-h-0 w-full h-full'
+                      : 'liquid-page-stage'
+                  }
+                >
+                  {renderContent()}
+                </motion.div>
+              </AnimatePresence>
+            </main>
+          );
+        })()}
 
         <LiquidBackToTop />
         <OfflineIndicator />

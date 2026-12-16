@@ -717,7 +717,7 @@ export function AdminMessagesDesk({
     const contactDetail = activeShop.email || activeShop.phone || activeShop.businessTitle;
 
     return (
-      <div className="flex flex-col h-full overflow-y-auto">
+      <div className="flex flex-col flex-1 min-h-0 h-full overflow-y-auto">
         {/* Top Shop Contact Header */}
         <div className="px-4 pt-4 pb-3">
           <div className="flex items-center gap-3 min-w-0">
@@ -1127,15 +1127,15 @@ export function AdminMessagesDesk({
   };
 
   return (
-    <div className="w-full">
-      {/* Unified 3-Column Single-Elevation Messaging Desk */}
-      <div className="rounded-2xl border border-[#E6E8EC] dark:border-[#2A2D35] bg-white dark:bg-[#16181D] overflow-hidden shadow-xs flex flex-col lg:flex-row h-[calc(100vh-148px)] min-h-[600px] max-h-[880px]">
+    <div data-lenis-prevent className="w-full h-full flex-1 flex flex-col min-h-0">
+      {/* Unified 3-Column Full-Bleed Messaging Desk covering <main> */}
+      <div className="w-full h-full flex-1 min-h-0 bg-white dark:bg-[#16181D] overflow-hidden flex flex-col lg:flex-row pb-[74px] md:pb-0">
         {/* COLUMN 1: Left Thread Sidebar */}
         <aside
           aria-label="Shop conversations"
           className={`${
             mobilePane === 'chat' ? 'hidden lg:flex' : 'flex'
-          } w-full lg:w-[276px] xl:w-[292px] shrink-0 border-r border-[#E9EBEF] dark:border-[#262932] flex-col bg-white dark:bg-[#16181D] h-full`}
+          } w-full lg:w-[276px] xl:w-[292px] shrink-0 lg:border-r border-[#E9EBEF] dark:border-[#262932] flex-col bg-white dark:bg-[#16181D] h-full min-h-0`}
         >
           {/* Left Header: Filter Dropdown + Broadcast Trigger */}
           <div className="h-14 px-4 border-b border-[#E9EBEF] dark:border-[#262932] flex items-center justify-between gap-2 shrink-0 relative">
@@ -1229,7 +1229,7 @@ export function AdminMessagesDesk({
           </div>
 
           {/* Scrollable Thread Rows */}
-          <div className="flex-1 overflow-y-auto divide-y divide-[#F2F3F6] dark:divide-[#20232B]">
+          <div className="flex-1 min-h-0 overflow-y-auto divide-y divide-[#F2F3F6] dark:divide-[#20232B]">
             {visibleShops.length === 0 ? (
               <div className="px-4 py-12 text-center space-y-1">
                 <p className="text-xs font-medium text-[#525866] dark:text-[#A1A5AE]">
@@ -1332,7 +1332,7 @@ export function AdminMessagesDesk({
           aria-label="Conversation thread"
           className={`${
             mobilePane === 'list' ? 'hidden lg:flex' : 'flex'
-          } flex-1 min-w-0 flex-col bg-white dark:bg-[#16181D] h-full`}
+          } flex-1 min-w-0 min-h-0 flex-col bg-white dark:bg-[#16181D] h-full`}
         >
           {/* Row 1: Thread Status Header */}
           <div className="h-14 px-4 sm:px-5 border-b border-[#E9EBEF] dark:border-[#262932] flex items-center justify-between gap-3 shrink-0">
@@ -1587,7 +1587,7 @@ export function AdminMessagesDesk({
           )}
 
           {/* Message Timeline Canvas */}
-          <div className="flex-1 overflow-y-auto px-4 sm:px-6 py-5 space-y-6">
+          <div className="flex-1 min-h-0 overflow-y-auto px-4 sm:px-6 py-5 space-y-6">
             {!activeShop ? (
               <div className="h-full flex flex-col items-center justify-center text-center py-12 gap-2 text-[#858B95]">
                 <MessageSquareText className="w-9 h-9 opacity-40" />
@@ -2251,7 +2251,7 @@ export function AdminMessagesDesk({
         {/* COLUMN 3: Right Shop & Contact Inspector (Desktop xl+) */}
         <aside
           aria-label="Shop details and settings"
-          className="hidden xl:flex xl:w-[300px] 2xl:w-[316px] shrink-0 border-l border-[#E9EBEF] dark:border-[#262932] flex-col bg-white dark:bg-[#16181D] h-full"
+          className="hidden xl:flex xl:w-[300px] 2xl:w-[316px] shrink-0 border-l border-[#E9EBEF] dark:border-[#262932] flex-col bg-white dark:bg-[#16181D] h-full min-h-0"
         >
           <InspectorBody />
         </aside>
