@@ -50,13 +50,19 @@ import { ClearCacheControl } from '../ui/ClearCacheControl';
 import { StatusText, UserAvatar } from '../ui/Primitives';
 import { LIQUID_SPRING, TAB_PANEL_TRANSITION } from '../../utils/liquidMotion';
 
-type ProfileTab = 'overview' | 'map' | 'edit' | 'account';
+export type ProfileTab = 'overview' | 'map' | 'edit' | 'account';
 
 interface UserProfileHubProps {
   onNavigate?: (tab: string) => void;
+  initialTab?: ProfileTab;
+  initialTabKey?: number;
 }
 
-export function UserProfileHub({ onNavigate }: UserProfileHubProps) {
+export function UserProfileHub({
+  onNavigate,
+  initialTab,
+  initialTabKey,
+}: UserProfileHubProps) {
   const {
     currentUser,
     isSuperAdmin,
@@ -70,7 +76,13 @@ export function UserProfileHub({ onNavigate }: UserProfileHubProps) {
     notifyToast,
   } = useApp();
 
-  const [activeTab, setActiveTab] = useState<ProfileTab>('overview');
+  const [activeTab, setActiveTab] = useState<ProfileTab>(initialTab || 'overview');
+
+  useEffect(() => {
+    if (initialTab) {
+      setActiveTab(initialTab);
+    }
+  }, [initialTab, initialTabKey]);
   const [inlineEditingName, setInlineEditingName] = useState(false);
   const [inlineNameDraft, setInlineNameDraft] = useState(currentUser?.fullName || '');
   const [uploadingPhoto, setUploadingPhoto] = useState(false);

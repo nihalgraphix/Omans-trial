@@ -1,0 +1,231 @@
+import React, { useEffect, useRef, useState } from 'react';
+import { AnimatePresence, motion } from 'motion/react';
+import {
+  LogOut,
+  MessageSquare,
+  Settings,
+  ShoppingBag,
+  User,
+} from 'lucide-react';
+import { useApp } from '../../contexts/AppContext';
+import {
+  buildProfileMenuActions,
+  buildStoreSharePayload,
+  type ProfileMenuActionId,
+} from '../../utils/profileMenu';
+import { LIQUID_SPRING } from '../../utils/liquidMotion';
+import { UserAvatar } from '../ui/Primitives';
+import type { ProfileTab } from './UserProfileHub';
+
+interface ProfilePopoverProps {
+  avatarUrl: string;
+  activeTab: string;
+  unreadMessages: number;
+  pendingOrdersCount: number;
+  onOpenProfile: (tab: ProfileTab) => void;
+  onNavigate: (tab: string) => void;
+}
+
+const ACTION_ICONS: Record<ProfileMenuActionId, React.ComponentType<{ className?: string }>> = {
+  'my-profile': User,
+  orders: ShoppingBag,
+  messages: MessageSquare,
+  'account-settings': Settings,
+};
+
+export function ProfilePopover({
+  avatarUrl,
+  activeTab,
+  unreadMessages,
+  pendingOrdersCount,
+  onOpenProfile,
+  onNavigate,
+}: ProfilePopoverProps) {
+  const { currentUser, isSuperAdmin, settings, logout, notifyToast } = useApp();
+  const [open, setOpen] = useState(false);
+  const [sharing, setSharing] = useState(false);
+  const containerRef = useRef<HTMLDivElement>(null);
+  const triggerRef = useRef<HTMLButtonElement>(null);
+
+  useEffect(() => {
+    if (!open) return;
+    const handlePointerDown = (e: MouseEvent) => {
+      if (containerRef.current && !containerRef.current.contains(e.target as Node)) {
+        setOpen(false);
+      }
+    };
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setOpen(false);
+        triggerRef.current?.focus();
+      }
+    };
+    document.addEventListener('mousedown', handlePointerDown);
+    document.addEventListener('keydown', handleKeyDown);
+    return () => {
+      document.removeEventListener('mousedown', handlePointerDown);
+      document.removeEventListener('keydown', handleKeyDown);
+    };
+  }, [open]);
+
+  const handleShareStore = async () => {
+    if (sharing) return;
+    setSharing(true);
+    const payload = buildStoreSharePayload({
+      brandName: settings.brandName,
+      tagline: settings.tagline,
+      origin: typeof window !== 'undefined' ? window.location.origin : '',
+    });
+
+    try {
+      if (typeof navigator !== 'undefined' && typeof navigator.share === 'function') {
+        await navigator.share(payload);
+        setOpen(false);
+        return;
+      }
+      if (typeof navigator !== 'undefined' && navigator.clipboard?.writeText) {
+        await navigator.clipboard.writeText(payload.url);
+        notifyToast('success', 'Storefront link copied to clipboard.');
+        setOpen(false);
+        return;
+      }
+      notifyToast('info', `Share link: ${payload.url}`);
+      setOpen(false);
+    } catch (err) {
+      if (err instanceof Error && err.name === 'AbortError') {
+        return;
+      }
+      if (typeof navigator !== 'undefined' && navigator.clipboard?.writeText) {
+        try {
+          await navigator.clipboard.writeText(payload.url);
+          notifyToast('success', 'Storefront link copied to clipboard.');
+          setOpen(false);
+          return;
+        } catch {
+          // Ignore clipboard fallback error
+        }
+      }
+      notifyToast('error', 'Could not share store link automatically.');
+    } finally {
+      setSharing(false);
+    }
+  };
+
+  const isProfileActive =
+    activeTab === 'shop-profile' || activeTab === 'admin-profile';
+
+  const menuItems = buildProfileMenuActions({
+    isSuperAdmin,
+    unreadMessages,
+    pendingOrdersCount,
+  }).map((item) => ({
+    ...item,
+    icon: ACTION_ICONS[item.id],
+    onClick: () => {
+      setOpen(false);
+      if (item.targetProfileTab) {
+        onOpenProfile(item.targetProfileTab);
+      } else {
+        onNavigate(item.targetNavTab);
+      }
+    },
+  }));
+
+  return (
+    <div ref={containerRef} className="relative shrink-0">
+      <button
+        ref={triggerRef}
+        type="button"
+        onClick={() => setOpen((v) => !v)}
+        aria-label="Open account menu"
+        aria-expanded={open}
+        aria-haspopup="menu"
+        title={currentUser?.fullName || 'Account menu'}
+        className={`relative w-10 h-10 rounded-full overflow-hidden border-2 transition-all shrink-0 flex items-center justify-center ${
+          open || isProfileActive
+            ? 'border-[var(--accent)] ring-2 ring-[var(--accent-soft)]'
+            : 'border-[#E9EBEF] dark:border-[#30333A] hover:border-[var(--accent)]'
+        }`}
+      >
+        <UserAvatar
+          src={avatarUrl}
+          name={currentUser?.fullName}
+          fallbackName={currentUser?.shopName || currentUser?.email}
+          size="md"
+          tone="accent"
+          className="w-full h-full border-0"
+        />
+      </button>
+
+      <AnimatePresence>
+        {open && (
+          <motion.div
+            data-lenis-prevent
+            role="menu"
+            aria-label="Profile actions"
+            initial={{ opacity: 0, scale: 0.94, y: -8 }}
+            animate={{ opacity: 1, scale: 1, y: 0 }}
+            exit={{ opacity: 0, scale: 0.95, y: -6 }}
+            transition={LIQUID_SPRING}
+            style={{ transformOrigin: 'top right' }}
+            className="fixed right-3 top-[60px] sm:absolute sm:left-auto sm:right-0 sm:top-full sm:mt-3 w-[min(258px,calc(100vw-1.5rem))] sm:w-[254px] z-50"
+          >
+            <div className="rounded-[22px] bg-white dark:bg-[#191B20] border border-[#ECEEF2] dark:border-[#30333A] shadow-[0_20px_54px_-12px_rgba(16,17,20,0.16)] dark:shadow-[0_24px_60px_-12px_rgba(0,0,0,0.65)] overflow-hidden">
+              <div className="p-2.5 space-y-0.5">
+                {menuItems.map((item) => {
+                  const Icon = item.icon;
+                  return (
+                    <button
+                      key={item.id}
+                      type="button"
+                      role="menuitem"
+                      onClick={item.onClick}
+                      className="w-full flex items-center justify-between gap-3 px-3.5 py-2.5 min-h-[44px] rounded-xl text-[14px] font-normal text-[#1F2328] dark:text-[#EDEEF0] hover:bg-[#F3F4F6] dark:hover:bg-[#252830] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)] transition-colors text-left"
+                    >
+                      <span className="flex items-center gap-3 min-w-0">
+                        <Icon className="w-[18px] h-[18px] text-[#374151] dark:text-[#B4BAC5] shrink-0" />
+                        <span className="truncate whitespace-nowrap">{item.label}</span>
+                      </span>
+                      {typeof item.badge === 'number' && item.badge > 0 && (
+                        <span className="text-xs font-mono-num font-semibold text-[var(--accent)] shrink-0">
+                          {item.badge}
+                        </span>
+                      )}
+                    </button>
+                  );
+                })}
+
+                <div className="pt-2 pb-1 px-1">
+                  <button
+                    type="button"
+                    role="menuitem"
+                    disabled={sharing}
+                    onClick={() => void handleShareStore()}
+                    className="w-full h-11 px-4 rounded-full bg-[#1E2022] hover:bg-[#2B2E31] text-white dark:bg-[#F5F5F5] dark:hover:bg-[#E4E6EA] dark:text-[#111315] text-[13.5px] font-medium flex items-center justify-center transition-colors active:scale-[0.98] disabled:opacity-60 whitespace-nowrap"
+                  >
+                    {sharing ? 'Sharing...' : isSuperAdmin ? 'Share Store' : 'Share Catalog'}
+                  </button>
+                </div>
+              </div>
+
+              <div className="border-t border-[#ECEEF2] dark:border-[#2C2F37] p-2.5">
+                <button
+                  type="button"
+                  role="menuitem"
+                  onClick={() => {
+                    setOpen(false);
+                    void logout();
+                  }}
+                  className="w-full flex items-center gap-3 px-3.5 py-2.5 min-h-[44px] rounded-xl text-[14px] font-normal text-[#1F2328] dark:text-[#EDEEF0] hover:bg-[#F3F4F6] dark:hover:bg-[#252830] hover:text-red-600 dark:hover:text-red-400 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)] transition-colors text-left"
+                >
+                  <LogOut className="w-[18px] h-[18px] shrink-0" />
+                  <span className="whitespace-nowrap">Log out</span>
+                </button>
+              </div>
+            </div>
+          </motion.div>
+        )}
+      </AnimatePresence>
+    </div>
+  );
+}

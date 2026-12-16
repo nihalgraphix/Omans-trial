@@ -98,6 +98,8 @@ import {
 import { ProductDetailView } from './pages/shop/ProductDetailView';
 import { MessagesView, NotificationsView } from './pages/shared/ChatAndNotifications';
 import { ShopAccountGate } from './components/shop/ShopAccountGate';
+import { ProfilePopover } from './components/profile/ProfilePopover';
+import type { ProfileTab } from './components/profile/UserProfileHub';
 import { BrandLogo, Modal, UserAvatar } from './components/ui/Primitives';
 import { AdminLowStockAlertModal } from './components/admin/AdminLowStockAlertModal';
 import { ACCENT_THEME_PRESETS, normalizeHexColor } from './utils/themeColor';
@@ -220,6 +222,10 @@ function AppShell() {
   const [paymentsTabFocus, setPaymentsTabFocus] = useState<UnifiedFinanceTab | null>(null);
   const [chatShopFocus, setChatShopFocus] = useState<string | null>(null);
   const [catalogCategoryFocus, setCatalogCategoryFocus] = useState<string | null>(null);
+  const [profileTabFocus, setProfileTabFocus] = useState<{ tab: ProfileTab; key: number }>({
+    tab: 'overview',
+    key: 0,
+  });
   const lastNonMessagesTabRef = useRef<string>(isSuperAdmin ? 'overview' : 'shop-products');
 
   useEffect(() => {
@@ -629,7 +635,11 @@ function AppShell() {
     syncProductUrlParam(productId);
   };
 
-  const handleNavigate = (tab: string) => {
+  const handleNavigate = (tab: string, opts?: { profileTab?: ProfileTab }) => {
+    if (tab === 'shop-profile' || tab === 'admin-profile') {
+      const targetTab = opts?.profileTab ?? 'overview';
+      setProfileTabFocus((prev) => ({ tab: targetTab, key: prev.key + 1 }));
+    }
     if (!isSuperAdmin && !SHOP_ALLOWED_TABS.has(tab)) {
       lastNonMessagesTabRef.current = 'shop-products';
       setActiveTab('shop-products');
@@ -805,7 +815,13 @@ function AppShell() {
         case 'customization':
           return <WebsiteCustomizationView />;
         case 'admin-profile':
-          return <AdminProfileView onNavigate={handleNavigate} />;
+          return (
+            <AdminProfileView
+              onNavigate={handleNavigate}
+              initialTab={profileTabFocus.tab}
+              initialTabKey={profileTabFocus.key}
+            />
+          );
         case 'system-settings':
           return <SystemSettingsView onNavigate={handleNavigate} />;
         case 'activity-logs':
@@ -850,7 +866,13 @@ function AppShell() {
       case 'shop-invoices':
         return <ShopInvoicesView />;
       case 'shop-profile':
-        return <ShopProfileView onNavigate={handleNavigate} />;
+        return (
+          <ShopProfileView
+            onNavigate={handleNavigate}
+            initialTab={profileTabFocus.tab}
+            initialTabKey={profileTabFocus.key}
+          />
+        );
       default:
         return <ShopDashboardView onNavigate={handleNavigate} />;
     }
@@ -1311,26 +1333,18 @@ function AppShell() {
             </button>
 
             {isSignedIn ? (
-              <button
-                type="button"
-                onClick={() => handleNavigate(isSuperAdmin ? 'admin-profile' : 'shop-profile')}
-                aria-label="Open my profile"
-                title={currentUser?.fullName || 'My Profile'}
-                className={`relative w-10 h-10 rounded-full overflow-hidden border-2 transition-all shrink-0 flex items-center justify-center ${
-                  activeTab === 'shop-profile' || activeTab === 'admin-profile'
-                    ? 'border-[var(--accent)] ring-2 ring-[var(--accent-soft)]'
-                    : 'border-[#E9EBEF] dark:border-[#30333A] hover:border-[var(--accent)]'
-                }`}
-              >
-                <UserAvatar
-                  src={effectiveCurrentUserAvatar}
-                  name={currentUser?.fullName}
-                  fallbackName={currentUser?.shopName || currentUser?.email}
-                  size="md"
-                  tone="accent"
-                  className="w-full h-full border-0"
-                />
-              </button>
+              <ProfilePopover
+                avatarUrl={effectiveCurrentUserAvatar}
+                activeTab={activeTab}
+                unreadMessages={unreadMessages}
+                pendingOrdersCount={pendingOrdersCount}
+                onOpenProfile={(tab) => {
+                  handleNavigate(isSuperAdmin ? 'admin-profile' : 'shop-profile', {
+                    profileTab: tab,
+                  });
+                }}
+                onNavigate={handleNavigate}
+              />
             ) : (
               <button
                 type="button"

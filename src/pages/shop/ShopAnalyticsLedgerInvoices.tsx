@@ -16,7 +16,7 @@ import { useApp } from '../../contexts/AppContext';
 import { formatCurrency } from '../../utils/accounting';
 import { generateOrderInvoicePdf } from '../../utils/pdf';
 import { computeShopPendingDuesSummary } from '../../utils/shopDues';
-import { UserProfileHub } from '../../components/profile/UserProfileHub';
+import { UserProfileHub, type ProfileTab } from '../../components/profile/UserProfileHub';
 import { EmptyState, Modal, SectionHeader, StatCard, StatusText } from '../../components/ui/Primitives';
 
 export function ShopAnalyticsView() {
@@ -472,6 +472,20 @@ export function ShopInvoicesView() {
   );
 }
 
-export function ShopProfileView({ onNavigate }: { onNavigate?: (tab: string) => void }) {
-  return <UserProfileHub onNavigate={onNavigate} />;
+export function ShopProfileView({
+  onNavigate,
+  initialTab,
+  initialTabKey,
+}: {
+  onNavigate?: (tab: string) => void;
+  initialTab?: ProfileTab;
+  initialTabKey?: number;
+}) {
+  return (
+    <UserProfileHub
+      onNavigate={onNavigate}
+      initialTab={initialTab}
+      initialTabKey={initialTabKey}
+    />
+  );
 }

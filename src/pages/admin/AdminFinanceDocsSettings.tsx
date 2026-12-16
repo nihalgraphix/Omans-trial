@@ -99,7 +99,7 @@ import {
   toLedgerPeriodArgs,
   type FinanceCalendarValue,
 } from '../../utils/financeCalendar';
-import { UserProfileHub } from '../../components/profile/UserProfileHub';
+import { UserProfileHub, type ProfileTab } from '../../components/profile/UserProfileHub';
 import { AdminLowStockAlertModal } from '../../components/admin/AdminLowStockAlertModal';
 import { filterCustomHeroSlides, sanitizeHeroSlides } from '../../utils/heroSlides';
 import {
@@ -3131,8 +3131,22 @@ export function WebsiteCustomizationView() {
   );
 }
 
-export function AdminProfileView({ onNavigate }: { onNavigate?: (tab: string) => void }) {
-  return <UserProfileHub onNavigate={onNavigate} />;
+export function AdminProfileView({
+  onNavigate,
+  initialTab,
+  initialTabKey,
+}: {
+  onNavigate?: (tab: string) => void;
+  initialTab?: ProfileTab;
+  initialTabKey?: number;
+}) {
+  return (
+    <UserProfileHub
+      onNavigate={onNavigate}
+      initialTab={initialTab}
+      initialTabKey={initialTabKey}
+    />
+  );
 }
 
 export function SystemSettingsView({ onNavigate }: { onNavigate?: (tab: string) => void } = {}) {
