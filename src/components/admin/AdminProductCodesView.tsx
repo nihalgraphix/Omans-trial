@@ -10,8 +10,10 @@ import {
   Printer,
   QrCode,
   Search,
+  Tag,
 } from 'lucide-react';
 import { useApp } from '../../contexts/AppContext';
+import type { Product } from '../../types';
 import { exportRowsToCsv, formatCurrency } from '../../utils/accounting';
 import {
   buildProductCodesCsvData,
@@ -20,6 +22,7 @@ import {
   type ProductCodeSortBy,
   type ProductCodeStatusFilter,
 } from '../../utils/productCodes';
+import { ProductStickerModal } from './ProductStickerModal';
 import { EmptyState, SectionHeader, StatCard } from '../ui/Primitives';
 
 export function AdminProductCodesView({
@@ -35,6 +38,8 @@ export function AdminProductCodesView({
   const [statusFilter, setStatusFilter] = useState<ProductCodeStatusFilter>('all');
   const [sortBy, setSortBy] = useState<ProductCodeSortBy>('sku');
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
+  const [stickerOpen, setStickerOpen] = useState(false);
+  const [stickerProduct, setStickerProduct] = useState<Product | null>(null);
 
   const stats = useMemo(() => computeProductCodeStats(products), [products]);
 
@@ -84,6 +89,17 @@ export function AdminProductCodesView({
         description="Dedicated reference sheet of every SKU product code and barcode added by admin, with one-click copy and export."
         actions={
           <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={() => {
+                setStickerProduct(filteredProducts[0] || products[0] || null);
+                setStickerOpen(true);
+              }}
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold rounded-xl border border-[var(--accent)]/40 bg-[var(--accent-soft)] text-[var(--accent)] hover:opacity-90"
+            >
+              <Tag className="w-3.5 h-3.5" />
+              <span>Print Product Sticker</span>
+            </button>
             <button
               type="button"
               onClick={handlePrintSheet}
@@ -260,7 +276,8 @@ export function AdminProductCodesView({
                   <th className="pb-3 pr-3 font-medium">Category &amp; Unit</th>
                   <th className="pb-3 pr-3 font-medium text-right">Wholesale Price</th>
                   <th className="pb-3 pr-3 font-medium text-right">Stock</th>
-                  <th className="pb-3 font-medium text-right">Status</th>
+                  <th className="pb-3 pr-3 font-medium text-right">Status</th>
+                  <th className="pb-3 font-medium text-right">Sticker</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-[#E9EBEF] dark:divide-[#30333A]">
@@ -367,7 +384,7 @@ export function AdminProductCodesView({
                           {p.availableStock} {p.unitType}
                         </span>
                       </td>
-                      <td className="py-3 text-right whitespace-nowrap">
+                      <td className="py-3 pr-3 text-right whitespace-nowrap">
                         <span
                           className={`inline-flex px-2.5 py-0.5 rounded-full text-[11px] font-semibold ${
                             p.archived
@@ -380,6 +397,20 @@ export function AdminProductCodesView({
                           {p.archived ? 'Archived' : p.enabled ? 'Active' : 'Disabled'}
                         </span>
                       </td>
+                      <td className="py-3 text-right whitespace-nowrap">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setStickerProduct(p);
+                            setStickerOpen(true);
+                          }}
+                          aria-label={`Open sticker studio for ${p.name}`}
+                          className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl text-xs font-semibold border border-[#E9EBEF] dark:border-[#30333A] bg-white dark:bg-[#191B20] hover:border-[var(--accent)] text-[var(--accent)]"
+                        >
+                          <Tag className="w-3.5 h-3.5" />
+                          <span>Sticker</span>
+                        </button>
+                      </td>
                     </tr>
                   );
                 })}
@@ -388,6 +419,13 @@ export function AdminProductCodesView({
           </div>
         )}
       </div>
+
+      <ProductStickerModal
+        open={stickerOpen}
+        product={stickerProduct}
+        products={products}
+        onClose={() => setStickerOpen(false)}
+      />
     </div>
   );
 }
