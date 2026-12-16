@@ -78,6 +78,7 @@ import {
   applyAccentTokensToDocument,
   normalizeHexColor,
 } from '../utils/themeColor';
+import { playCartAddSound, playCheckoutSuccessSound } from '../utils/soundFeedback';
 import {
   normalizeBrandTagline,
   readCachedBrandIdentity,
@@ -1442,6 +1443,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
           ? cartRef.current.map((i) => (i.productId === productId ? { ...i, quantity: nextQty } : i))
           : [...cartRef.current, { productId, quantity: nextQty }];
         setTemporaryGuestCart(nextCart);
+        playCartAddSound();
         notifyToast('info', `Added ${prod.name} temporarily — sign in to save your data and place orders.`);
         return;
       }
@@ -1453,6 +1455,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       }).catch((err) =>
         handleFirestoreError(err, OperationType.WRITE, `users/${firebaseUid}/cart/${productId}`)
       );
+      playCartAddSound();
       notifyToast('success', `Added ${prod.name} to cart.`);
     },
     [firebaseUid, notifyToast]
@@ -1696,6 +1699,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         if (!params.itemsOverride) {
           clearCart();
         }
+        playCheckoutSuccessSound();
         notifyToast(
           'success',
           reservedAnyStock
