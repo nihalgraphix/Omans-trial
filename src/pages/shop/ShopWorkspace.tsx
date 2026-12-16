@@ -49,6 +49,8 @@ import { generateOrderInvoicePdf } from '../../utils/pdf';
 import { CategoryIcon, EmptyState, Modal, ProductImage, SectionHeader, StatCard, StatusText } from '../../components/ui/Primitives';
 import { ConfirmDeleteModal } from '../../components/ui/ConfirmDeleteModal';
 import { HeroSlider } from '../../components/shop/HeroSlider';
+import { StockWarningBadge } from '../../components/admin/LowStockAlertControls';
+import { evaluateProductStockStatus, normalizeLowStockConfig } from '../../utils/lowStockAlerts';
 
 const ORDER_PROGRESS_STEPS: { status: OrderStatus; label: string }[] = [
   { status: 'Pending', label: 'Submitted' },
@@ -355,6 +357,7 @@ export function ShopDashboardView({
         <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
           {frequentProducts.map((p) => {
             const { unitPrice, discountPercent } = getEffectiveWholesalePrice(p, currentUser);
+            const stockEval = evaluateProductStockStatus(p, settings.lowStockConfig);
             return (
               <div key={p.id} className="card-shell p-4 flex flex-col justify-between gap-3">
                 <ProductImage src={p.imageUrl} alt={p.name} className="w-full h-36" />
@@ -363,6 +366,11 @@ export function ShopDashboardView({
                     {p.categoryName} · {p.unitType}
                   </div>
                   <h3 className="text-sm font-semibold mt-0.5 line-clamp-1">{p.name}</h3>
+                  {stockEval.isAlert && (
+                    <div className="mt-1.5">
+                      <StockWarningBadge evaluation={stockEval} compact />
+                    </div>
+                  )}
                   <div className="flex items-baseline gap-2 mt-1.5 font-mono-num">
                     <span className="text-base font-semibold">
                       {formatCurrency(unitPrice, settings.currencySymbol)}
@@ -409,6 +417,10 @@ export function ShopCatalogView({
   const [qtyDraft, setQtyDraft] = useState<Record<string, number>>({});
 
   const enforceStock = isStorefrontStockEnforced(settings);
+  const lowStockConfig = useMemo(
+    () => normalizeLowStockConfig(settings.lowStockConfig),
+    [settings.lowStockConfig]
+  );
 
   const visibleProducts = useMemo(() => {
     const list = products.filter((p) => {
@@ -567,6 +579,7 @@ export function ShopCatalogView({
             const isOrderBlocked = enforceStock && outOfStock;
             const maxCardQty = enforceStock ? prod.availableStock : MAX_UNRESTRICTED_ORDER_QTY;
             const inCartQty = cart.find((item) => item.productId === prod.id)?.quantity || 0;
+            const stockEval = evaluateProductStockStatus(prod, lowStockConfig);
             return (
               <motion.article
                 key={prod.id}
@@ -601,6 +614,11 @@ export function ShopCatalogView({
                     {prod.description && (
                       <p className="hidden sm:block text-xs text-[#858B95] line-clamp-2">{prod.description}</p>
                     )}
+                    {stockEval.isAlert && (
+                      <div className="pt-1">
+                        <StockWarningBadge evaluation={stockEval} compact />
+                      </div>
+                    )}
                   </div>
                 </button>
 
@@ -623,9 +641,9 @@ export function ShopCatalogView({
                     {enforceStock && (
                       <div
                         className={`hidden sm:block text-xs font-mono-num font-medium shrink-0 ${
-                          outOfStock
+                          stockEval.severity === 'out' || stockEval.severity === 'critical'
                             ? 'text-red-500'
-                            : prod.availableStock <= prod.minStockLevel
+                            : stockEval.severity === 'low'
                             ? 'text-amber-600 dark:text-amber-400'
                             : 'text-emerald-600 dark:text-emerald-400'
                         }`}

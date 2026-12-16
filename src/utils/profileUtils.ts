@@ -73,6 +73,162 @@ export function validateAvatarUrl(url: string): { valid: boolean; error?: string
   return { valid: true, normalized: trimmed };
 }
 
+function normalizeAvatarUrlProtocol(url?: string | null): string {
+  const trimmed = (url || '').trim();
+  if (!trimmed) return '';
+  if (trimmed.startsWith('//')) {
+    return `https:${trimmed}`;
+  }
+  if (/^http:\/\/[^/]*(?:googleusercontent\.com|ggpht\.com|google\.com)/i.test(trimmed)) {
+    return trimmed.replace(/^http:\/\//i, 'https://');
+  }
+  return trimmed;
+}
+
+const GOOGLE_PHOTO_CACHE_PREFIX = 'omans_google_photo_v1_';
+
+export function readCachedGooglePhotoUrl(uid?: string | null): string {
+  if (!uid || typeof window === 'undefined') return '';
+  try {
+    return normalizeAvatarUrlProtocol(window.localStorage.getItem(`${GOOGLE_PHOTO_CACHE_PREFIX}${uid}`));
+  } catch {
+    return '';
+  }
+}
+
+export function writeCachedGooglePhotoUrl(uid?: string | null, url?: string | null): void {
+  if (!uid || typeof window === 'undefined') return;
+  const normalized = normalizeAvatarUrlProtocol(url);
+  if (!normalized) return;
+  try {
+    window.localStorage.setItem(`${GOOGLE_PHOTO_CACHE_PREFIX}${uid}`, normalized);
+  } catch {
+    // ignore storage quota / privacy errors
+  }
+}
+
+/**
+ * Extracts a Google account photo URL from a Firebase Auth user object or its Google provider entry.
+ */
+export function extractGooglePhotoUrl(
+  fbUser:
+    | {
+        uid?: string | null;
+        photoURL?: string | null;
+        providerData?: Array<{ providerId?: string | null; photoURL?: string | null }>;
+      }
+    | null
+    | undefined,
+  extraFallbackPhoto?: string | null
+): string {
+  const cachedForUser = readCachedGooglePhotoUrl(fbUser?.uid);
+  if (!fbUser) {
+    return normalizeAvatarUrlProtocol(extraFallbackPhoto) || cachedForUser;
+  }
+  const direct = normalizeAvatarUrlProtocol(fbUser.photoURL);
+  if (direct) return direct;
+  const googleProvider = Array.isArray(fbUser.providerData)
+    ? fbUser.providerData.find(
+        (p) => p?.providerId === 'google.com' && typeof p.photoURL === 'string' && p.photoURL.trim()
+      ) ||
+      fbUser.providerData.find(
+        (p) => typeof p?.photoURL === 'string' && p.photoURL.trim()
+      )
+    : undefined;
+  return (
+    normalizeAvatarUrlProtocol(googleProvider?.photoURL) ||
+    normalizeAvatarUrlProtocol(extraFallbackPhoto) ||
+    cachedForUser
+  );
+}
+
+/**
+ * Resolves the active profile image: keeps the Google account profile photo as default
+ * until the user explicitly saves a custom profile image in the web app.
+ */
+export function resolveEffectiveAvatarUrl(
+  user: Pick<UserProfile, 'avatarUrl' | 'googlePhotoUrl' | 'avatarCustomized'> | null | undefined,
+  fallbackGooglePhoto?: string | null
+): string {
+  const googlePhoto =
+    normalizeAvatarUrlProtocol(user?.googlePhotoUrl) ||
+    normalizeAvatarUrlProtocol(fallbackGooglePhoto);
+  const storedAvatar = normalizeAvatarUrlProtocol(user?.avatarUrl);
+  if (user?.avatarCustomized && storedAvatar) {
+    return storedAvatar;
+  }
+  return googlePhoto || storedAvatar;
+}
+
+/**
+ * Resolves next avatar fields when saving profile changes so unrelated profile edits
+ * never accidentally lock out Google default photo syncing.
+ */
+export function resolveProfileAvatarSaveState(params: {
+  currentAvatarUrl?: string;
+  currentGooglePhotoUrl?: string;
+  currentAvatarCustomized?: boolean;
+  incomingAvatarUrl?: string;
+  incomingGooglePhotoUrl?: string;
+  incomingAvatarCustomized?: boolean;
+  authGooglePhotoUrl?: string;
+}): {
+  avatarUrl: string;
+  googlePhotoUrl: string;
+  avatarCustomized: boolean;
+} {
+  const googlePhotoUrl = (
+    normalizeAvatarUrlProtocol(params.incomingGooglePhotoUrl) ||
+    normalizeAvatarUrlProtocol(params.currentGooglePhotoUrl) ||
+    normalizeAvatarUrlProtocol(params.authGooglePhotoUrl)
+  );
+  const prevAvatar = normalizeAvatarUrlProtocol(params.currentAvatarUrl);
+  const hasIncomingAvatar = params.incomingAvatarUrl !== undefined;
+  const nextRawAvatar = normalizeAvatarUrlProtocol(
+    hasIncomingAvatar ? params.incomingAvatarUrl : prevAvatar
+  );
+
+  if (params.incomingAvatarCustomized !== undefined) {
+    const hasCustomUrl = Boolean(nextRawAvatar) && nextRawAvatar !== googlePhotoUrl;
+    const customized = Boolean(params.incomingAvatarCustomized && hasCustomUrl);
+    return {
+      avatarUrl: customized ? nextRawAvatar : googlePhotoUrl || nextRawAvatar,
+      googlePhotoUrl,
+      avatarCustomized: customized,
+    };
+  }
+
+  if (params.currentAvatarCustomized && prevAvatar) {
+    if (!nextRawAvatar || (googlePhotoUrl && nextRawAvatar === googlePhotoUrl)) {
+      return {
+        avatarUrl: googlePhotoUrl,
+        googlePhotoUrl,
+        avatarCustomized: false,
+      };
+    }
+    return {
+      avatarUrl: nextRawAvatar,
+      googlePhotoUrl,
+      avatarCustomized: true,
+    };
+  }
+
+  // Not yet customized (or previously stuck empty): keep Google photo unless the user actually provided a new custom image
+  if (hasIncomingAvatar && nextRawAvatar && nextRawAvatar !== googlePhotoUrl && nextRawAvatar !== prevAvatar) {
+    return {
+      avatarUrl: nextRawAvatar,
+      googlePhotoUrl,
+      avatarCustomized: true,
+    };
+  }
+
+  return {
+    avatarUrl: googlePhotoUrl || nextRawAvatar,
+    googlePhotoUrl,
+    avatarCustomized: false,
+  };
+}
+
 /**
  * Calculates profile completeness percentage and lists missing profile milestones.
  */
@@ -85,8 +241,9 @@ export function computeProfileCompletion(user: Partial<UserProfile> | null | und
   if (!user) {
     return { percent: 0, completedCount: 0, totalCount: 6, missing: ['Sign in to complete profile'] };
   }
+  const effectiveAvatar = resolveEffectiveAvatarUrl(user);
   const checks: { label: string; ok: boolean }[] = [
-    { label: 'Profile Photo', ok: Boolean(user.avatarUrl && user.avatarUrl.trim()) },
+    { label: 'Profile Photo', ok: Boolean(effectiveAvatar) },
     { label: 'Full Name', ok: Boolean(user.fullName && user.fullName.trim().length >= 2) },
     { label: 'Shop / Business Name', ok: Boolean(user.shopName && user.shopName.trim().length >= 2) },
     { label: 'Phone Number', ok: Boolean(user.phone && user.phone.trim().length >= 7) },

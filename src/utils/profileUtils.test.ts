@@ -3,8 +3,11 @@ import assert from 'node:assert/strict';
 import {
   computeDistanceKm,
   computeProfileCompletion,
+  extractGooglePhotoUrl,
   getUserInitials,
   MAX_AVATAR_URL_LENGTH,
+  resolveEffectiveAvatarUrl,
+  resolveProfileAvatarSaveState,
   validateAvatarUrl,
 } from './profileUtils';
 
@@ -56,5 +59,107 @@ describe('Profile Utilities', () => {
     });
     assert.equal(complete.percent, 100);
     assert.equal(complete.missing.length, 0);
+  });
+
+  it('uses Google account profile image by default until changed in web', () => {
+    const googleUrl = 'https://lh3.googleusercontent.com/a/default-avatar';
+    const customUrl = 'https://cdn.example.com/custom-shop.jpg';
+
+    assert.equal(
+      extractGooglePhotoUrl({
+        photoURL: null,
+        providerData: [{ providerId: 'google.com', photoURL: googleUrl }],
+      }),
+      googleUrl
+    );
+    assert.equal(
+      extractGooglePhotoUrl(
+        { photoURL: null, providerData: [] },
+        'http://lh3.googleusercontent.com/a/legacy-http'
+      ),
+      'https://lh3.googleusercontent.com/a/legacy-http'
+    );
+
+    assert.equal(
+      extractGooglePhotoUrl(
+        { photoURL: null, providerData: [] },
+        '//lh3.googleusercontent.com/a/protocol-rel'
+      ),
+      'https://lh3.googleusercontent.com/a/protocol-rel'
+    );
+
+    // Default uses Google photo when not customized
+    assert.equal(
+      resolveEffectiveAvatarUrl({ avatarUrl: '', googlePhotoUrl: googleUrl, avatarCustomized: false }),
+      googleUrl
+    );
+    assert.equal(
+      resolveEffectiveAvatarUrl({ avatarUrl: '', avatarCustomized: false }, googleUrl),
+      googleUrl
+    );
+
+    // Legacy or stuck avatarCustomized=true with empty avatarUrl self-heals to Google photo
+    assert.equal(
+      resolveEffectiveAvatarUrl({ avatarUrl: '', googlePhotoUrl: googleUrl, avatarCustomized: true }),
+      googleUrl
+    );
+    assert.equal(
+      resolveEffectiveAvatarUrl({ avatarUrl: '', avatarCustomized: true }, googleUrl),
+      googleUrl
+    );
+
+    // Saving unrelated profile fields without changing photo preserves Google default
+    const savedProfile = resolveProfileAvatarSaveState({
+      currentAvatarUrl: '',
+      currentGooglePhotoUrl: googleUrl,
+      currentAvatarCustomized: false,
+      incomingAvatarUrl: '',
+    });
+    assert.equal(savedProfile.avatarCustomized, false);
+    assert.equal(savedProfile.avatarUrl, googleUrl);
+
+    // Explicit web photo upload marks avatarCustomized=true and overrides Google photo
+    const uploadedState = resolveProfileAvatarSaveState({
+      currentAvatarUrl: googleUrl,
+      currentGooglePhotoUrl: googleUrl,
+      currentAvatarCustomized: false,
+      incomingAvatarUrl: customUrl,
+      incomingAvatarCustomized: true,
+    });
+    assert.equal(uploadedState.avatarCustomized, true);
+    assert.equal(uploadedState.avatarUrl, customUrl);
+    assert.equal(resolveEffectiveAvatarUrl(uploadedState), customUrl);
+
+    // Removing a custom web photo restores Google account default photo (or empty when none exists)
+    const removedState = resolveProfileAvatarSaveState({
+      currentAvatarUrl: customUrl,
+      currentGooglePhotoUrl: googleUrl,
+      currentAvatarCustomized: true,
+      incomingAvatarUrl: '',
+      incomingAvatarCustomized: false,
+    });
+    assert.equal(removedState.avatarCustomized, false);
+    assert.equal(resolveEffectiveAvatarUrl(removedState), googleUrl);
+
+    const removedNoGoogle = resolveProfileAvatarSaveState({
+      currentAvatarUrl: customUrl,
+      currentGooglePhotoUrl: '',
+      currentAvatarCustomized: true,
+      incomingAvatarUrl: '',
+      incomingAvatarCustomized: true,
+    });
+    assert.equal(removedNoGoogle.avatarCustomized, false);
+    assert.equal(resolveEffectiveAvatarUrl(removedNoGoogle), '');
+
+    // Reverting to Google photo clears avatarCustomized
+    const revertedState = resolveProfileAvatarSaveState({
+      currentAvatarUrl: customUrl,
+      currentGooglePhotoUrl: googleUrl,
+      currentAvatarCustomized: true,
+      incomingAvatarUrl: googleUrl,
+      incomingAvatarCustomized: false,
+    });
+    assert.equal(revertedState.avatarCustomized, false);
+    assert.equal(resolveEffectiveAvatarUrl(revertedState), googleUrl);
   });
 });

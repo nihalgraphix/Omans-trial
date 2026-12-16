@@ -13,6 +13,8 @@ import {
   FileText,
   Image as ImageIcon,
   MessageSquare,
+  Mic,
+  MicOff,
   Package,
   Paperclip,
   Pin,
@@ -47,6 +49,7 @@ import {
 import { EmptyState, Modal, SectionHeader, UserAvatar } from '../../components/ui/Primitives';
 import { ConfirmDeleteModal } from '../../components/ui/ConfirmDeleteModal';
 import { AdminMessagesDesk } from '../../components/admin/AdminMessagesDesk';
+import { resolveEffectiveAvatarUrl } from '../../utils/profileUtils';
 
 export function MessagesView({
   initialShopId,
@@ -156,6 +159,7 @@ function ShopMessagesViewInner({ onBack }: { onBack?: () => void }) {
   const [attachmentError, setAttachmentError] = useState<string | null>(null);
   const [replyingTo, setReplyingTo] = useState<ChatMessage | null>(null);
   const [showComposerTools, setShowComposerTools] = useState(false);
+  const [isListeningVoice, setIsListeningVoice] = useState(false);
   const [sending, setSending] = useState(false);
 
   // Message interactions
@@ -170,6 +174,8 @@ function ShopMessagesViewInner({ onBack }: { onBack?: () => void }) {
 
   const streamEndRef = useRef<HTMLDivElement | null>(null);
   const composerRef = useRef<HTMLTextAreaElement | null>(null);
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const recognitionRef = useRef<{ stop: () => void } | null>(null);
 
   useEffect(() => {
     setReplyingTo(null);
@@ -177,7 +183,8 @@ function ShopMessagesViewInner({ onBack }: { onBack?: () => void }) {
     setShowPinnedList(false);
   }, [activeShopId]);
 
-  const adminAvatarUrl = adminUser?.avatarUrl || settings.adminAvatarUrl;
+  const adminAvatarUrl =
+    resolveEffectiveAvatarUrl(adminUser, settings.adminAvatarUrl) || settings.adminAvatarUrl;
   const adminDisplayName =
     settings.adminDisplayName || `${settings.brandName || 'Wholesale'} Support`;
   const adminRoleTitle = settings.adminTitle || 'Support & Dispatch';
@@ -335,6 +342,51 @@ function ShopMessagesViewInner({ onBack }: { onBack?: () => void }) {
     }
   };
 
+  const handleVoiceToggle = () => {
+    if (isListeningVoice && recognitionRef.current) {
+      recognitionRef.current.stop();
+      setIsListeningVoice(false);
+      return;
+    }
+    const SpeechRec =
+      (window as unknown as { SpeechRecognition?: new () => unknown; webkitSpeechRecognition?: new () => unknown })
+        .SpeechRecognition ||
+      (window as unknown as { webkitSpeechRecognition?: new () => unknown }).webkitSpeechRecognition;
+
+    if (!SpeechRec) {
+      notifyToast('info', 'Voice dictation is not supported in this browser.');
+      return;
+    }
+
+    try {
+      const recognition = new SpeechRec() as {
+        lang: string;
+        interimResults: boolean;
+        onresult: ((ev: { results: ArrayLike<ArrayLike<{ transcript: string }>> }) => void) | null;
+        onerror: (() => void) | null;
+        onend: (() => void) | null;
+        start: () => void;
+        stop: () => void;
+      };
+      recognition.lang = 'en-IN';
+      recognition.interimResults = false;
+      recognition.onresult = (event) => {
+        const transcript = event.results?.[0]?.[0]?.transcript;
+        if (transcript) {
+          setDraft((prev) => `${prev ? `${prev.trim()} ` : ''}${transcript}`.slice(0, 2000));
+        }
+      };
+      recognition.onerror = () => setIsListeningVoice(false);
+      recognition.onend = () => setIsListeningVoice(false);
+      recognitionRef.current = recognition;
+      setIsListeningVoice(true);
+      recognition.start();
+    } catch {
+      setIsListeningVoice(false);
+      notifyToast('info', 'Unable to start voice dictation.');
+    }
+  };
+
   const handleCopyText = async (text: string) => {
     try {
       await navigator.clipboard.writeText(text);
@@ -366,12 +418,12 @@ function ShopMessagesViewInner({ onBack }: { onBack?: () => void }) {
   return (
     <div
       data-lenis-prevent
-      className="w-full h-full flex-1 flex flex-col min-h-0 bg-[#F7F8FA] dark:bg-[#101114] overflow-hidden"
+      className="w-full max-w-4xl mx-auto h-[calc(100dvh-11.25rem)] max-h-[550px] md:h-[calc(100dvh-9rem)] md:max-h-[660px] min-h-[360px] flex flex-col bg-[#F7F8FA] dark:bg-[#101114] rounded-[22px] sm:rounded-[24px] border border-[#E6E8EC] dark:border-[#2C2F37] shadow-[0_8px_28px_rgba(16,17,20,0.06)] overflow-hidden"
     >
       {/* Top Chat Bar matching clean centered mobile chat aesthetic */}
-      <header className="shrink-0 bg-white dark:bg-[#191B20] border-b border-[#E9EBEF] dark:border-[#2C2F37]">
-        <div className="h-16 px-3.5 sm:px-6 flex items-center justify-between gap-2.5 max-w-4xl mx-auto w-full">
-          {/* Left slot: circular back button on mobile (< md), admin avatar on desktop */}
+      <div className="shrink-0 bg-white dark:bg-[#191B20] border-b border-[#E9EBEF] dark:border-[#2C2F37]">
+        <div className="h-[52px] sm:h-14 px-3 sm:px-5 flex items-center justify-between gap-2.5 w-full">
+          {/* Left slot: back button on mobile (< md) + single contact avatar */}
           <div className="flex items-center gap-2.5 shrink-0">
             {onBack && (
               <button
@@ -389,13 +441,12 @@ function ShopMessagesViewInner({ onBack }: { onBack?: () => void }) {
               fallbackName={settings.brandName}
               size="md"
               tone="accent"
-              className="hidden md:inline-flex"
             />
           </div>
 
           {/* Center slot: Contact identity + quiet online status */}
-          <div className="flex-1 min-w-0 text-center md:text-left px-1">
-            <div className="inline-flex items-center justify-center md:justify-start gap-1 max-w-full">
+          <div className="flex-1 min-w-0 text-left px-1">
+            <div className="inline-flex items-center justify-start gap-1 max-w-full">
               <h2 className="text-[15px] sm:text-base font-semibold tracking-tight text-[#17191C] dark:text-[#F5F5F5] truncate">
                 {adminDisplayName}
               </h2>
@@ -409,7 +460,7 @@ function ShopMessagesViewInner({ onBack }: { onBack?: () => void }) {
             </p>
           </div>
 
-          {/* Right slot: Search/filter toggle button + right-side circular avatar on mobile */}
+          {/* Right slot: Search/filter toggle button */}
           <div className="flex items-center gap-2 shrink-0">
             <button
               type="button"
@@ -425,14 +476,6 @@ function ShopMessagesViewInner({ onBack }: { onBack?: () => void }) {
             >
               {toolsExpanded ? <X className="w-4 h-4" /> : <Search className="w-4 h-4" />}
             </button>
-            <UserAvatar
-              src={adminAvatarUrl}
-              name={adminDisplayName}
-              fallbackName={settings.brandName}
-              size="md"
-              tone="accent"
-              className="md:hidden"
-            />
           </div>
         </div>
 
@@ -502,10 +545,13 @@ function ShopMessagesViewInner({ onBack }: { onBack?: () => void }) {
             </div>
           </div>
         )}
-      </header>
+      </div>
 
       {/* Scrollable Chat Stream */}
-      <div className="flex-1 min-h-0 overflow-y-auto px-3 sm:px-6 py-3 sm:py-5">
+      <div
+        data-lenis-prevent
+        className="flex-1 min-h-0 overflow-y-auto overscroll-contain px-3 sm:px-5 py-3 sm:py-4"
+      >
         <div className="max-w-3xl mx-auto w-full space-y-4">
           {/* Pinned Message Card OR Active Order Reference Card (matches clean white product card below header in reference) */}
           {pinnedMessages.length > 0 ? (
@@ -622,13 +668,7 @@ function ShopMessagesViewInner({ onBack }: { onBack?: () => void }) {
           {/* Conversation Stream */}
           {filteredMessages.length === 0 ? (
             <div className="flex flex-col items-center justify-center text-center py-14 text-[#858B95] gap-2.5">
-              <UserAvatar
-                src={adminAvatarUrl}
-                name={adminDisplayName}
-                fallbackName={settings.brandName}
-                size="lg"
-                tone="accent"
-              />
+              <MessageSquare className="w-9 h-9 text-[var(--accent)] opacity-80" />
               <p className="text-sm font-medium text-[#17191C] dark:text-[#F5F5F5]">
                 {rawMessages.length > 0
                   ? 'No messages match this filter'
@@ -902,10 +942,10 @@ function ShopMessagesViewInner({ onBack }: { onBack?: () => void }) {
         </div>
       </div>
 
-      {/* Bottom Floating Composer matching reference image (accessible, clear of any nav) */}
+      {/* Bottom Floating Composer matching reference image (accessible, clear of bottom nav) */}
       <form
         onSubmit={handleSend}
-        className="shrink-0 px-3 sm:px-6 pt-1.5 pb-[max(0.75rem,env(safe-area-inset-bottom,0px))] bg-gradient-to-t from-[#F7F8FA] via-[#F7F8FA] to-[#F7F8FA]/80 dark:from-[#101114] dark:via-[#101114] dark:to-[#101114]/80"
+        className="shrink-0 px-2.5 sm:px-5 pt-1.5 pb-2.5 sm:pb-3.5 bg-gradient-to-t from-[#F7F8FA] via-[#F7F8FA] to-[#F7F8FA]/80 dark:from-[#101114] dark:via-[#101114] dark:to-[#101114]/80"
       >
         <div className="max-w-3xl mx-auto w-full space-y-2">
           {/* Active Reply Preview Bar */}
@@ -949,53 +989,76 @@ function ShopMessagesViewInner({ onBack }: { onBack?: () => void }) {
           )}
 
           {showComposerTools && (
-            <div className="rounded-2xl bg-white dark:bg-[#191B20] border border-[#E9EBEF] dark:border-[#30333A] p-3 shadow-lg space-y-2.5">
-              <div className="flex items-center justify-between gap-2">
-                <span className="text-xs font-semibold text-[#17191C] dark:text-[#F5F5F5] flex items-center gap-1.5">
-                  <Sparkles className="w-3.5 h-3.5 text-[var(--accent)]" />
-                  <span>Quick Replies & Order Link</span>
-                </span>
-                <button
-                  type="button"
-                  onClick={() => setShowComposerTools(false)}
-                  aria-label="Close quick tools"
-                  className="p-1 text-[#858B95] hover:text-[#17191C] dark:hover:text-white"
-                >
-                  <X className="w-3.5 h-3.5" />
-                </button>
-              </div>
-
-              <select
-                value={linkedOrder}
-                onChange={(e) => setLinkedOrder(e.target.value)}
-                aria-label="Link order to message"
-                className="w-full px-3 py-2 text-xs rounded-xl border border-[#E9EBEF] dark:border-[#30333A] bg-[#F7F8FA] dark:bg-[#101114]"
-              >
-                <option value="">Link order reference (optional)</option>
-                {relevantOrders.map((o) => (
-                  <option key={o.id} value={o.orderNumber}>
-                    {o.orderNumber} ({o.status})
-                  </option>
-                ))}
-              </select>
-
-              <div className="flex flex-wrap gap-1.5">
-                {SHOP_QUICK_REPLIES.map((tpl) => (
+            <>
+              <div
+                className="fixed inset-0 z-20"
+                onClick={() => setShowComposerTools(false)}
+              />
+              <div className="relative z-30 rounded-2xl bg-white dark:bg-[#191B20] border border-[#E9EBEF] dark:border-[#30333A] p-3 shadow-lg space-y-2.5">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-xs font-semibold text-[#17191C] dark:text-[#F5F5F5] flex items-center gap-1.5">
+                    <Sparkles className="w-3.5 h-3.5 text-[var(--accent)]" />
+                    <span>Attachments, Orders &amp; Quick Replies</span>
+                  </span>
                   <button
-                    key={tpl}
+                    type="button"
+                    onClick={() => setShowComposerTools(false)}
+                    aria-label="Close quick tools"
+                    className="p-1 text-[#858B95] hover:text-[#17191C] dark:hover:text-white"
+                  >
+                    <X className="w-3.5 h-3.5" />
+                  </button>
+                </div>
+
+                <div className="flex flex-wrap items-center gap-2">
+                  <button
                     type="button"
                     onClick={() => {
-                      setDraft((prev) => (prev.trim() ? `${prev.trim()} ${tpl}` : tpl));
                       setShowComposerTools(false);
-                      composerRef.current?.focus();
+                      fileInputRef.current?.click();
                     }}
-                    className="px-2.5 py-1.5 text-xs text-left rounded-xl border border-[#E9EBEF] dark:border-[#30333A] bg-[#F7F8FA] dark:bg-[#101114] hover:border-[var(--accent)] transition-colors"
+                    className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium rounded-xl border border-[#E9EBEF] dark:border-[#30333A] bg-[#F7F8FA] dark:bg-[#101114] hover:border-[var(--accent)] transition-colors"
                   >
-                    {tpl}
+                    <Paperclip className="w-3.5 h-3.5 text-[var(--accent)]" />
+                    <span>Attach Photo / PDF</span>
                   </button>
-                ))}
+
+                  <select
+                    value={linkedOrder}
+                    onChange={(e) => {
+                      setLinkedOrder(e.target.value);
+                      setShowComposerTools(false);
+                    }}
+                    aria-label="Link order to message"
+                    className="flex-1 min-w-[160px] px-3 py-2 text-xs rounded-xl border border-[#E9EBEF] dark:border-[#30333A] bg-[#F7F8FA] dark:bg-[#101114]"
+                  >
+                    <option value="">Link order reference (optional)</option>
+                    {relevantOrders.map((o) => (
+                      <option key={o.id} value={o.orderNumber}>
+                        {o.orderNumber} ({o.status})
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                <div className="flex flex-wrap gap-1.5">
+                  {SHOP_QUICK_REPLIES.map((tpl) => (
+                    <button
+                      key={tpl}
+                      type="button"
+                      onClick={() => {
+                        setDraft((prev) => (prev.trim() ? `${prev.trim()} ${tpl}` : tpl));
+                        setShowComposerTools(false);
+                        composerRef.current?.focus();
+                      }}
+                      className="px-2.5 py-1.5 text-xs text-left rounded-xl border border-[#E9EBEF] dark:border-[#30333A] bg-[#F7F8FA] dark:bg-[#101114] hover:border-[var(--accent)] transition-colors"
+                    >
+                      {tpl}
+                    </button>
+                  ))}
+                </div>
               </div>
-            </div>
+            </>
           )}
 
           {/* Pending Attachment Preview */}
@@ -1040,58 +1103,67 @@ function ShopMessagesViewInner({ onBack }: { onBack?: () => void }) {
             </div>
           )}
 
-          {/* Primary Rounded Composer Pill matching mockup */}
-          <div className="flex items-end gap-1.5 bg-white dark:bg-[#191B20] border border-[#E6E8EC] dark:border-[#30333A] rounded-[26px] px-2 py-1.5 shadow-[0_4px_20px_rgba(16,17,20,0.06)]">
-            <label
-              title="Attach photo or PDF"
-              aria-label="Attach photo or PDF"
-              className="w-10 h-10 rounded-full flex items-center justify-center text-[#858B95] hover:text-[#17191C] dark:hover:text-white hover:bg-[#F7F8FA] dark:hover:bg-[#22252B] cursor-pointer shrink-0 transition-colors"
-            >
-              <Paperclip className="w-[18px] h-[18px]" />
-              <input
-                type="file"
-                accept="image/*,.pdf"
-                onChange={(e) => void handleFilePick(e)}
-                className="hidden"
-              />
-            </label>
-
+          {/* Reference Chat Input Bar: [ (+) ]  [ Message...  (Mic) ]  [  (Send)  ] */}
+          <div className="flex items-end gap-2">
+            <input
+              ref={fileInputRef}
+              type="file"
+              accept="image/*,.pdf"
+              onChange={(e) => void handleFilePick(e)}
+              className="hidden"
+            />
             <button
               type="button"
               onClick={() => setShowComposerTools((v) => !v)}
-              aria-label="Quick replies and link order"
+              aria-label="Attachments, quick replies and link order"
               aria-expanded={showComposerTools}
-              title="Quick replies & link order"
-              className={`w-9 h-10 rounded-full flex items-center justify-center shrink-0 transition-colors ${
-                showComposerTools || linkedOrder
-                  ? 'text-[var(--accent)] bg-[var(--accent-soft)]'
-                  : 'text-[#858B95] hover:text-[#17191C] dark:hover:text-white hover:bg-[#F7F8FA] dark:hover:bg-[#22252B]'
+              title="Attach file, quick replies & link order"
+              className={`w-11 h-11 rounded-full flex items-center justify-center shrink-0 transition-colors ${
+                showComposerTools || linkedOrder || attachment
+                  ? 'bg-[var(--accent-soft)] text-[var(--accent)]'
+                  : 'bg-[#F0F1F4] dark:bg-[#22252B] text-[#17191C] dark:text-[#F5F5F5] hover:bg-[#E6E8EE] dark:hover:bg-[#2C303A]'
               }`}
             >
-              <Plus className="w-[18px] h-[18px]" />
+              <Plus className="w-5 h-5" strokeWidth={2} />
             </button>
 
-            <div className="flex-1 min-w-0 relative flex items-center">
-              <textarea
-                ref={composerRef}
-                rows={1}
-                value={draft}
-                onChange={(e) => setDraft(e.target.value.slice(0, 2000))}
-                onKeyDown={(e) => {
-                  if (e.key === 'Enter' && !e.shiftKey) {
-                    e.preventDefault();
-                    void submitMessage();
-                  }
-                }}
-                placeholder="Write a message..."
-                aria-label="Message text"
-                className="w-full bg-transparent border-0 px-1.5 py-2 text-base sm:text-sm text-[#17191C] dark:text-[#F5F5F5] placeholder:text-[#9AA0AA] resize-none min-h-[40px] max-h-28 focus:outline-none"
-              />
-              {draft.length > 1600 && (
-                <span className="absolute right-1.5 bottom-0.5 text-[10px] font-mono-num text-[#858B95]">
-                  {draft.length}/2000
-                </span>
-              )}
+            <div className="flex-1 min-w-0 flex items-center gap-1 rounded-full bg-[#F0F1F4] dark:bg-[#22252B] pl-4 pr-1.5 py-0.5 min-h-[44px] border border-transparent focus-within:border-[#D4D8E0] dark:focus-within:border-[#3A3F4B] transition-colors">
+              <div className="flex-1 min-w-0 relative flex items-center">
+                <textarea
+                  ref={composerRef}
+                  rows={1}
+                  value={draft}
+                  onChange={(e) => setDraft(e.target.value.slice(0, 2000))}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter' && !e.shiftKey) {
+                      e.preventDefault();
+                      void submitMessage();
+                    }
+                  }}
+                  placeholder="Message..."
+                  aria-label="Message text"
+                  className="w-full bg-transparent border-0 py-2 text-base sm:text-sm text-[#17191C] dark:text-[#F5F5F5] placeholder:text-[#8E939E] resize-none min-h-[40px] max-h-24 focus:outline-none leading-snug"
+                />
+                {draft.length > 1600 && (
+                  <span className="absolute right-1 bottom-0.5 text-[10px] font-mono-num text-[#858B95]">
+                    {draft.length}/2000
+                  </span>
+                )}
+              </div>
+
+              <button
+                type="button"
+                onClick={handleVoiceToggle}
+                aria-label={isListeningVoice ? 'Stop voice dictation' : 'Voice dictation'}
+                title={isListeningVoice ? 'Listening... click to stop' : 'Voice dictation'}
+                className={`w-9 h-9 rounded-full flex items-center justify-center shrink-0 transition-colors ${
+                  isListeningVoice
+                    ? 'text-red-500 bg-red-100 dark:bg-red-950/50'
+                    : 'text-[#374151] dark:text-[#C5CAD3] hover:text-[#17191C] dark:hover:text-white'
+                }`}
+              >
+                {isListeningVoice ? <MicOff className="w-[18px] h-[18px]" /> : <Mic className="w-[18px] h-[18px]" />}
+              </button>
             </div>
 
             <button
@@ -1099,9 +1171,9 @@ function ShopMessagesViewInner({ onBack }: { onBack?: () => void }) {
               aria-label="Send message"
               title="Send message"
               disabled={sending || (!draft.trim() && !attachment)}
-              className="w-10 h-10 rounded-full bg-[#211E1C] dark:bg-[var(--accent)] text-white dark:text-[var(--accent-foreground)] hover:opacity-90 disabled:opacity-35 flex items-center justify-center shrink-0 transition-opacity"
+              className="h-11 min-w-[54px] px-4 rounded-full bg-[#17191C] dark:bg-[var(--accent)] text-white dark:text-[var(--accent-foreground)] hover:opacity-90 disabled:opacity-45 flex items-center justify-center shrink-0 transition-opacity shadow-xs"
             >
-              <ArrowUp className="w-[18px] h-[18px]" strokeWidth={2.25} />
+              <ArrowUp className="w-[18px] h-[18px]" strokeWidth={2.4} />
             </button>
           </div>
         </div>
@@ -1339,7 +1411,7 @@ export function NotificationsView({
                 >
                   {isSuperAdmin && matchedShop ? (
                     <UserAvatar
-                      src={matchedShop.avatarUrl}
+                      src={resolveEffectiveAvatarUrl(matchedShop)}
                       name={matchedShop.shopName || matchedShop.fullName}
                       fallbackName={matchedShop.fullName}
                       size="md"

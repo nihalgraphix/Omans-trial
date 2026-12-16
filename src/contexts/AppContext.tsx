@@ -9,6 +9,8 @@ import React, {
 } from 'react';
 import {
   createUserWithEmailAndPassword,
+  getAdditionalUserInfo,
+  GoogleAuthProvider,
   onAuthStateChanged,
   sendEmailVerification,
   sendPasswordResetEmail,
@@ -50,6 +52,13 @@ import {
   applyOfflineDueCollection,
   validateAndBuildOfflineSaleItems,
 } from '../utils/offlineSales';
+import {
+  extractGooglePhotoUrl,
+  readCachedGooglePhotoUrl,
+  resolveEffectiveAvatarUrl,
+  resolveProfileAvatarSaveState,
+  writeCachedGooglePhotoUrl,
+} from '../utils/profileUtils';
 import type {
   AppNotification,
   AuditLog,
@@ -719,8 +728,10 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     return unsubSettings;
   }, []);
 
+  const latestOAuthPhotoRef = useRef<string>('');
+
   const bootstrapVerifiedUser = useCallback(
-    async (fbUser: FirebaseUser) => {
+    async (fbUser: FirebaseUser, extraGooglePhoto?: string) => {
       const isPrimaryAdminEmail =
         fbUser.email?.toLowerCase() === SUPER_ADMIN_EMAIL.toLowerCase();
 
@@ -741,7 +752,25 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         const userRef = doc(db, 'users', fbUser.uid);
         const snap = await getDoc(userRef);
         const now = new Date().toISOString();
-        const googlePhoto = (fbUser.photoURL || '').trim();
+        const cachedPhoto = readCachedGooglePhotoUrl(fbUser.uid);
+        let googlePhoto = extractGooglePhotoUrl(
+          fbUser,
+          extraGooglePhoto || latestOAuthPhotoRef.current || cachedPhoto
+        );
+        if (
+          !googlePhoto &&
+          fbUser.providerData?.some((p) => p?.providerId === 'google.com')
+        ) {
+          await fbUser.reload().catch(() => {});
+          googlePhoto = extractGooglePhotoUrl(
+            auth.currentUser || fbUser,
+            extraGooglePhoto || latestOAuthPhotoRef.current || cachedPhoto
+          );
+        }
+        if (googlePhoto) {
+          latestOAuthPhotoRef.current = googlePhoto;
+          writeCachedGooglePhotoUrl(fbUser.uid, googlePhoto);
+        }
         const isDesignatedAdmin =
           fbUser.email?.toLowerCase() === SUPER_ADMIN_EMAIL.toLowerCase() &&
           fbUser.emailVerified;
@@ -803,21 +832,45 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         } else {
           const loadedProfile = snap.data() as UserProfile;
           let finalProfile = loadedProfile;
+          const hasCustomWebAvatar = Boolean(
+            loadedProfile.avatarCustomized && loadedProfile.avatarUrl?.trim()
+          );
+          if (!googlePhoto && loadedProfile.googlePhotoUrl) {
+            writeCachedGooglePhotoUrl(fbUser.uid, loadedProfile.googlePhotoUrl);
+          }
           if (
             googlePhoto &&
-            ((!loadedProfile.avatarCustomized && loadedProfile.avatarUrl !== googlePhoto) ||
-              (!loadedProfile.avatarUrl && !loadedProfile.avatarCustomized) ||
+            ((!hasCustomWebAvatar &&
+              (loadedProfile.avatarUrl !== googlePhoto || Boolean(loadedProfile.avatarCustomized))) ||
               loadedProfile.googlePhotoUrl !== googlePhoto)
           ) {
             const patch: Partial<UserProfile> = {
               googlePhotoUrl: googlePhoto,
-              ...(!loadedProfile.avatarCustomized ? { avatarUrl: googlePhoto } : {}),
+              ...(!hasCustomWebAvatar ? { avatarUrl: googlePhoto, avatarCustomized: false } : {}),
               updatedAt: now,
             };
             finalProfile = { ...loadedProfile, ...patch };
-            void updateDoc(userRef, patch).catch(() => {
+            try {
+              await updateDoc(userRef, patch);
+            } catch {
               // Non-blocking Google profile photo sync
-            });
+            }
+          } else if (
+            loadedProfile.googlePhotoUrl &&
+            !hasCustomWebAvatar &&
+            (loadedProfile.avatarUrl !== loadedProfile.googlePhotoUrl || Boolean(loadedProfile.avatarCustomized))
+          ) {
+            const patch: Partial<UserProfile> = {
+              avatarUrl: loadedProfile.googlePhotoUrl,
+              avatarCustomized: false,
+              updatedAt: now,
+            };
+            finalProfile = { ...loadedProfile, ...patch };
+            try {
+              await updateDoc(userRef, patch);
+            } catch {
+              // Non-blocking Google profile photo sync
+            }
           }
           setCurrentUser(finalProfile);
           writeLastSessionRole(finalProfile.role === 'super_admin' ? 'super_admin' : 'shop');
@@ -922,7 +975,28 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       onSnapshot(
         doc(db, 'users', firebaseUid),
         (snap) => {
-          if (snap.exists()) setCurrentUser(snap.data() as UserProfile);
+          if (snap.exists()) {
+            const data = snap.data() as UserProfile;
+            const liveGooglePhoto = extractGooglePhotoUrl(
+              auth.currentUser,
+              latestOAuthPhotoRef.current || readCachedGooglePhotoUrl(firebaseUid)
+            );
+            const hasCustomWebAvatar = Boolean(data.avatarCustomized && data.avatarUrl?.trim());
+            if (liveGooglePhoto) {
+              writeCachedGooglePhotoUrl(firebaseUid, liveGooglePhoto);
+              if (!data.googlePhotoUrl || (!hasCustomWebAvatar && (!data.avatarUrl || data.avatarCustomized))) {
+                setCurrentUser({
+                  ...data,
+                  googlePhotoUrl: data.googlePhotoUrl || liveGooglePhoto,
+                  ...(!hasCustomWebAvatar
+                    ? { avatarUrl: liveGooglePhoto, avatarCustomized: false }
+                    : {}),
+                });
+                return;
+              }
+            }
+            setCurrentUser(data);
+          }
         },
         (err) => handleFirestoreError(err, OperationType.GET, `users/${firebaseUid}`)
       )
@@ -1311,14 +1385,46 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   // --- Auth Actions (Google + Email/Password) ---
   const signInWithGoogle = useCallback(async () => {
     try {
-      await signInWithPopup(auth, googleProvider);
+      const cred = await signInWithPopup(auth, googleProvider);
+      const extraInfo = getAdditionalUserInfo(cred);
+      const rawOAuthPic =
+        extraInfo?.profile && typeof (extraInfo.profile as { picture?: unknown }).picture === 'string'
+          ? String((extraInfo.profile as { picture?: string }).picture)
+          : '';
+      let detectedPhoto = extractGooglePhotoUrl(cred.user, rawOAuthPic);
+      if (!detectedPhoto) {
+        const oauthCred = GoogleAuthProvider.credentialFromResult(cred);
+        if (oauthCred?.accessToken) {
+          try {
+            const res = await fetch('https://www.googleapis.com/oauth2/v3/userinfo', {
+              headers: { Authorization: `Bearer ${oauthCred.accessToken}` },
+            });
+            if (res.ok) {
+              const info = (await res.json()) as { picture?: string };
+              if (info?.picture) {
+                detectedPhoto = extractGooglePhotoUrl(cred.user, info.picture);
+              }
+            }
+          } catch {
+            // ignore OAuth userinfo fallback fetch error
+          }
+        }
+      }
+      if (detectedPhoto) {
+        latestOAuthPhotoRef.current = detectedPhoto;
+        writeCachedGooglePhotoUrl(cred.user.uid, detectedPhoto);
+        if (!cred.user.photoURL) {
+          await updateProfile(cred.user, { photoURL: detectedPhoto }).catch(() => {});
+        }
+      }
+      await bootstrapVerifiedUser(cred.user, detectedPhoto);
       notifyToast('success', 'Signed in with Google.');
     } catch (err) {
       const msg = formatAuthError(err);
       notifyToast('error', msg);
       throw new Error(msg);
     }
-  }, [notifyToast]);
+  }, [bootstrapVerifiedUser, notifyToast]);
 
   const signInWithEmail = useCallback(
     async (email: string, password: string) => {
@@ -1422,18 +1528,21 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       if (!currentUser) return;
       const now = new Date().toISOString();
       const safeFullName = (profileData.fullName ?? currentUser.fullName ?? '').trim() || currentUser.fullName || 'Account User';
-      const googlePhoto =
-        profileData.googlePhotoUrl ||
-        currentUser.googlePhotoUrl ||
-        auth.currentUser?.photoURL ||
-        '';
-      const nextAvatarUrl = ((profileData.avatarUrl !== undefined ? profileData.avatarUrl : currentUser.avatarUrl) || '').trim();
-      const avatarCustomized =
-        profileData.avatarCustomized !== undefined
-          ? Boolean(profileData.avatarCustomized)
-          : profileData.avatarUrl !== undefined
-          ? nextAvatarUrl !== googlePhoto
-          : Boolean(currentUser.avatarCustomized);
+      const avatarState = resolveProfileAvatarSaveState({
+        currentAvatarUrl: currentUser.avatarUrl,
+        currentGooglePhotoUrl: currentUser.googlePhotoUrl,
+        currentAvatarCustomized: currentUser.avatarCustomized,
+        incomingAvatarUrl: profileData.avatarUrl,
+        incomingGooglePhotoUrl: profileData.googlePhotoUrl,
+        incomingAvatarCustomized: profileData.avatarCustomized,
+        authGooglePhotoUrl: extractGooglePhotoUrl(
+          auth.currentUser,
+          latestOAuthPhotoRef.current || readCachedGooglePhotoUrl(currentUser.uid)
+        ),
+      });
+      const nextAvatarUrl = avatarState.avatarUrl;
+      const googlePhoto = avatarState.googlePhotoUrl;
+      const avatarCustomized = avatarState.avatarCustomized;
 
       const updated: UserProfile = {
         ...currentUser,
@@ -1503,7 +1612,10 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   useEffect(() => {
     if (!authReady || !isSuperAdmin || !currentUser || pendingVerificationEmail) return;
     const desiredName = (currentUser.fullName || '').trim();
-    const desiredAvatar = (currentUser.avatarUrl || '').trim();
+    const desiredAvatar = resolveEffectiveAvatarUrl(
+      currentUser,
+      extractGooglePhotoUrl(auth.currentUser)
+    );
     const desiredTitle = (currentUser.businessTitle || 'Super Administrator').trim().slice(0, 64);
     const sig = `${desiredName}|${desiredAvatar.slice(0, 48)}|${desiredAvatar.length}|${desiredTitle}`;
     if (adminMirrorSyncedRef.current === sig) return;

@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowLeft,
+  ArrowUp,
   Ban,
   Bell,
   Bookmark,
@@ -15,15 +16,16 @@ import {
   FolderCheck,
   FolderOpen,
   Image as ImageIcon,
+  Info,
   ListFilter,
   Mail,
+  MapPin,
   Megaphone,
   MessageSquare,
   MessageSquareText,
   Mic,
   MicOff,
   Package,
-  PanelRight,
   Paperclip,
   Pencil,
   Phone,
@@ -33,7 +35,6 @@ import {
   Receipt,
   Reply,
   Search,
-  Send,
   Settings,
   Smile,
   Sparkles,
@@ -75,6 +76,7 @@ import {
 import { buildChronologicalLedger, formatCurrency } from '../../utils/accounting';
 import { Modal, UserAvatar } from '../ui/Primitives';
 import { ConfirmDeleteModal } from '../ui/ConfirmDeleteModal';
+import { resolveEffectiveAvatarUrl } from '../../utils/profileUtils';
 
 export interface AdminMessagesDeskProps {
   currentUser: UserProfile | null;
@@ -194,7 +196,6 @@ export function AdminMessagesDesk({
   const [attachmentError, setAttachmentError] = useState<string | null>(null);
   const [replyingTo, setReplyingTo] = useState<ChatMessage | null>(null);
   const [plusMenuOpen, setPlusMenuOpen] = useState(false);
-  const [emojiMenuOpen, setEmojiMenuOpen] = useState(false);
   const [isListeningVoice, setIsListeningVoice] = useState(false);
   const [sending, setSending] = useState(false);
 
@@ -258,7 +259,6 @@ export function AdminMessagesDesk({
     setShowPinnedList(false);
     setAssigneeMenuOpen(false);
     setPlusMenuOpen(false);
-    setEmojiMenuOpen(false);
     setEditingNote(false);
     setShowOpenOrdersPreview(false);
     setNoteDraft(activeConversation?.adminNote || '');
@@ -453,7 +453,6 @@ export function AdminMessagesDesk({
       setAttachmentError(null);
       setReplyingTo(null);
       setPlusMenuOpen(false);
-      setEmojiMenuOpen(false);
     } finally {
       setSending(false);
     }
@@ -719,12 +718,15 @@ export function AdminMessagesDesk({
     const contactDetail = activeShop.email || activeShop.phone || activeShop.businessTitle;
 
     return (
-      <div className="flex flex-col flex-1 min-h-0 h-full overflow-y-auto">
-        {/* Top Shop Contact Header */}
+      <div
+        data-lenis-prevent
+        className="flex flex-col flex-1 min-h-0 h-full overflow-y-auto overscroll-contain"
+      >
+        {/* Top Shop Contact Header & Profile Details */}
         <div className="px-4 pt-4 pb-3">
           <div className="flex items-center gap-3 min-w-0">
             <UserAvatar
-              src={activeShop.avatarUrl}
+              src={resolveEffectiveAvatarUrl(activeShop)}
               name={activeShopName}
               fallbackName={activeShop.fullName}
               size="md"
@@ -734,18 +736,50 @@ export function AdminMessagesDesk({
               <h3 className="text-[14px] font-semibold text-[#17191C] dark:text-[#F5F6F8] truncate">
                 {activeShopName}
               </h3>
+              {(activeShop.ownerName || activeShop.fullName) && (
+                <p className="text-[11px] text-[#6B7280] dark:text-[#9CA3AF] truncate">
+                  {activeShop.ownerName || activeShop.fullName}
+                  {activeShop.businessTitle ? ` · ${activeShop.businessTitle}` : ''}
+                </p>
+              )}
+            </div>
+          </div>
+
+          <div className="mt-2.5 space-y-1 text-xs">
+            {contactDetail && (
               <button
                 type="button"
                 onClick={() => void handleCopy(contactDetail, 'Contact copied to clipboard.')}
                 title="Click to copy contact"
-                className="mt-0.5 inline-flex items-center gap-1.5 text-xs text-[#6B7280] dark:text-[#9CA3AF] hover:text-[var(--accent)] max-w-full"
+                className="w-full inline-flex items-center gap-2 text-left text-[#525866] dark:text-[#9CA3AF] hover:text-[var(--accent)]"
               >
-                <span className="w-4 h-4 rounded bg-amber-100 dark:bg-amber-900/40 text-amber-700 dark:text-amber-300 flex items-center justify-center shrink-0">
-                  <Mail className="w-2.5 h-2.5" />
+                <span className="w-5 h-5 rounded-md bg-amber-100 dark:bg-amber-900/40 text-amber-700 dark:text-amber-300 flex items-center justify-center shrink-0">
+                  <Mail className="w-3 h-3" />
                 </span>
                 <span className="truncate">{contactDetail}</span>
               </button>
-            </div>
+            )}
+            {activeShop.phone && activeShop.phone !== contactDetail && (
+              <button
+                type="button"
+                onClick={() => activeShop.phone && void handleCopy(activeShop.phone, `Copied phone: ${activeShop.phone}`)}
+                title="Click to copy phone"
+                className="w-full inline-flex items-center gap-2 text-left text-[#525866] dark:text-[#9CA3AF] hover:text-[var(--accent)]"
+              >
+                <span className="w-5 h-5 rounded-md bg-emerald-100 dark:bg-emerald-900/40 text-emerald-700 dark:text-emerald-300 flex items-center justify-center shrink-0">
+                  <Phone className="w-3 h-3" />
+                </span>
+                <span className="font-mono-num truncate">{activeShop.phone}</span>
+              </button>
+            )}
+            {activeShop.shopAddress && (
+              <div className="flex items-start gap-2 text-[#525866] dark:text-[#9CA3AF]">
+                <span className="w-5 h-5 rounded-md bg-sky-100 dark:bg-sky-900/40 text-sky-700 dark:text-sky-300 flex items-center justify-center shrink-0 mt-0.5">
+                  <MapPin className="w-3 h-3" />
+                </span>
+                <span className="text-[11px] leading-snug line-clamp-2">{activeShop.shopAddress}</span>
+              </div>
+            )}
           </div>
 
           {/* 3-Control Quick Action Row (matching reference) */}
@@ -1129,9 +1163,12 @@ export function AdminMessagesDesk({
   };
 
   return (
-    <div data-lenis-prevent className="w-full h-full flex-1 flex flex-col min-h-0">
-      {/* Unified 3-Column Full-Bleed Messaging Desk covering <main> */}
-      <div className="w-full h-full flex-1 min-h-0 bg-white dark:bg-[#16181D] overflow-hidden flex flex-col lg:flex-row">
+    <div
+      data-lenis-prevent
+      className="w-full max-w-none flex-1 h-full min-h-0 flex flex-col"
+    >
+      {/* Full-Bleed 3-Column Messaging Desk filling main/header-to-dock bounds */}
+      <div className="w-full h-full flex-1 min-h-0 bg-white dark:bg-[#16181D] rounded-none border-0 border-b md:border-b-0 border-[#E9EBEF] dark:border-[#262932] overflow-hidden flex flex-col lg:flex-row">
         {/* COLUMN 1: Left Thread Sidebar */}
         <aside
           aria-label="Shop conversations"
@@ -1241,7 +1278,10 @@ export function AdminMessagesDesk({
           </div>
 
           {/* Scrollable Thread Rows */}
-          <div className="flex-1 min-h-0 overflow-y-auto divide-y divide-[#F2F3F6] dark:divide-[#20232B]">
+          <div
+            data-lenis-prevent
+            className="flex-1 min-h-0 overflow-y-auto overscroll-contain divide-y divide-[#F2F3F6] dark:divide-[#20232B]"
+          >
             {visibleShops.length === 0 ? (
               <div className="px-4 py-12 text-center space-y-1">
                 <p className="text-xs font-medium text-[#525866] dark:text-[#A1A5AE]">
@@ -1268,14 +1308,9 @@ export function AdminMessagesDesk({
                   : 'bg-[#9CA3AF]';
 
                 return (
-                  <button
+                  <div
                     key={shop.uid}
-                    type="button"
-                    onClick={() => {
-                      setSelectedShopId(shop.uid);
-                      setMobilePane('chat');
-                    }}
-                    className={`relative w-full text-left px-3.5 py-3 flex items-center gap-3 transition-colors ${
+                    className={`relative flex items-center transition-colors ${
                       isSelected
                         ? 'bg-[var(--accent-soft)]'
                         : 'hover:bg-[#F8F9FB] dark:hover:bg-[#1D2028]'
@@ -1287,52 +1322,73 @@ export function AdminMessagesDesk({
                         className="absolute left-0 inset-y-0 w-[3px] bg-[var(--accent)]"
                       />
                     )}
-
-                    <div className="relative shrink-0">
-                      <UserAvatar
-                        src={shop.avatarUrl}
-                        name={shop.shopName || shop.fullName}
-                        fallbackName={shop.fullName}
-                        size="md"
-                        tone={isSelected ? 'accent' : 'neutral'}
-                      />
-                      <span
-                        aria-hidden="true"
-                        className={`absolute bottom-0 right-0 w-2.5 h-2.5 rounded-full ring-2 ring-white dark:ring-[#16181D] ${dotColor}`}
-                      />
-                    </div>
-
-                    <div className="flex-1 min-w-0">
-                      <div className="flex items-center justify-between gap-2">
-                        <span className="text-[13px] font-semibold text-[#17191C] dark:text-[#F5F6F8] truncate">
-                          {shop.shopName || shop.fullName}
-                        </span>
-                        {timeStr && (
-                          <span className="text-[11px] font-mono-num text-[#8B919C] shrink-0">
-                            {timeStr}
-                          </span>
-                        )}
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setSelectedShopId(shop.uid);
+                        setMobilePane('chat');
+                      }}
+                      className="flex-1 min-w-0 text-left px-3.5 py-3 flex items-center gap-3"
+                    >
+                      <div className="relative shrink-0">
+                        <UserAvatar
+                          src={resolveEffectiveAvatarUrl(shop)}
+                          name={shop.shopName || shop.fullName}
+                          fallbackName={shop.fullName}
+                          size="md"
+                          tone={isSelected ? 'accent' : 'neutral'}
+                        />
+                        <span
+                          aria-hidden="true"
+                          className={`absolute bottom-0 right-0 w-2.5 h-2.5 rounded-full ring-2 ring-white dark:ring-[#16181D] ${dotColor}`}
+                        />
                       </div>
-                      <div className="flex items-center justify-between gap-2 mt-0.5">
-                        <p className="text-xs text-[#7B818C] dark:text-[#9CA3AF] truncate">
-                          {conv?.lastMessage || shop.ownerName || shop.fullName || 'Start a message'}
-                        </p>
-                        <div className="flex items-center gap-1 shrink-0">
-                          {conv?.bookmarked && (
-                            <Bookmark className="w-3 h-3 text-[var(--accent)] fill-current" />
-                          )}
-                          {conv?.status === 'closed' && unread === 0 && (
-                            <span className="text-[10px] font-medium text-[#8B919C]">Closed</span>
-                          )}
-                          {unread > 0 && (
-                            <span className="min-w-[20px] h-5 px-1.5 rounded-full bg-[#17191C] dark:bg-[var(--accent)] text-white dark:text-[var(--accent-foreground)] text-[10.5px] font-mono-num font-semibold flex items-center justify-center">
-                              {unread}
+
+                      <div className="flex-1 min-w-0">
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="text-[13px] font-semibold text-[#17191C] dark:text-[#F5F6F8] truncate">
+                            {shop.shopName || shop.fullName}
+                          </span>
+                          {timeStr && (
+                            <span className="text-[11px] font-mono-num text-[#8B919C] shrink-0">
+                              {timeStr}
                             </span>
                           )}
                         </div>
+                        <div className="flex items-center justify-between gap-2 mt-0.5">
+                          <p className="text-xs text-[#7B818C] dark:text-[#9CA3AF] truncate">
+                            {conv?.lastMessage || shop.ownerName || shop.fullName || 'Start a message'}
+                          </p>
+                          <div className="flex items-center gap-1 shrink-0">
+                            {conv?.bookmarked && (
+                              <Bookmark className="w-3 h-3 text-[var(--accent)] fill-current" />
+                            )}
+                            {conv?.status === 'closed' && unread === 0 && (
+                              <span className="text-[10px] font-medium text-[#8B919C]">Closed</span>
+                            )}
+                            {unread > 0 && (
+                              <span className="min-w-[20px] h-5 px-1.5 rounded-full bg-[#17191C] dark:bg-[var(--accent)] text-white dark:text-[var(--accent-foreground)] text-[10.5px] font-mono-num font-semibold flex items-center justify-center">
+                                {unread}
+                              </span>
+                            )}
+                          </div>
+                        </div>
                       </div>
-                    </div>
-                  </button>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setSelectedShopId(shop.uid);
+                        setInspectorOpenMobile(true);
+                      }}
+                      aria-label={`View details for ${shop.shopName || shop.fullName}`}
+                      title="Shop details"
+                      className="xl:hidden mr-2.5 w-9 h-9 rounded-full border border-[#E6E8EC] dark:border-[#2E323C] bg-white dark:bg-[#1E2128] text-[#525866] dark:text-[#A1A5AE] hover:text-[var(--accent)] hover:border-[var(--accent)] flex items-center justify-center shrink-0 transition-colors"
+                    >
+                      <Info className="w-4 h-4" />
+                    </button>
+                  </div>
                 );
               })
             )}
@@ -1344,27 +1400,50 @@ export function AdminMessagesDesk({
           aria-label="Conversation thread"
           className={`${
             mobilePane === 'list' ? 'hidden lg:flex' : 'flex'
-          } flex-1 min-w-0 min-h-0 flex-col bg-white dark:bg-[#16181D] h-full`}
+          } flex-1 min-w-0 min-h-0 flex-col bg-white dark:bg-[#16181D] h-full overflow-hidden`}
         >
-          {/* Row 1: Thread Status Header */}
-          <div className="h-14 px-4 sm:px-5 border-b border-[#E9EBEF] dark:border-[#262932] flex items-center justify-between gap-3 shrink-0">
-            <div className="flex items-center gap-2.5 min-w-0">
+          {/* Row 1: Thread Status & Shop Details Header */}
+          <div className="h-14 px-3.5 sm:px-5 border-b border-[#E9EBEF] dark:border-[#262932] flex items-center justify-between gap-2.5 shrink-0">
+            <div className="flex items-center gap-2 min-w-0 flex-1">
               <button
                 type="button"
                 onClick={() => setMobilePane('list')}
                 aria-label="Back to conversations"
-                className="lg:hidden w-9 h-9 -ml-1 rounded-full border border-[#E9EBEF] dark:border-[#30333A] bg-[#F7F8FA] dark:bg-[#1E2128] flex items-center justify-center text-[#17191C] dark:text-[#F5F6F8] shrink-0"
+                className="lg:hidden w-9 h-9 rounded-full border border-[#E9EBEF] dark:border-[#30333A] bg-[#F7F8FA] dark:bg-[#1E2128] flex items-center justify-center text-[#17191C] dark:text-[#F5F6F8] shrink-0"
               >
                 <ArrowLeft className="w-4 h-4" />
               </button>
-              <MessageSquareText className="w-4 h-4 text-[#17191C] dark:text-[#F5F6F8] shrink-0" />
-              <h2 className="text-sm font-semibold text-[#17191C] dark:text-[#F5F6F8] shrink-0">
-                {threadStatus}
-              </h2>
-              {activeShop && (
-                <span className="text-xs text-[#8B919C] truncate hidden sm:inline">
-                  · {activeShopName}
-                </span>
+              {activeShop ? (
+                <button
+                  type="button"
+                  onClick={() => setInspectorOpenMobile(true)}
+                  aria-label={`Open details for ${activeShopName}`}
+                  className="xl:pointer-events-none flex items-center gap-2 min-w-0 text-left hover:opacity-85 transition-opacity"
+                >
+                  <UserAvatar
+                    src={resolveEffectiveAvatarUrl(activeShop)}
+                    name={activeShopName}
+                    fallbackName={activeShop.fullName}
+                    size="sm"
+                    tone="accent"
+                    className="xl:hidden"
+                  />
+                  <div className="min-w-0">
+                    <h2 className="text-[13px] sm:text-sm font-semibold text-[#17191C] dark:text-[#F5F6F8] truncate">
+                      {activeShopName}
+                    </h2>
+                    <p className="text-[10.5px] text-[#8B919C] truncate leading-tight">
+                      {threadStatus} · {shopStatusLabel}
+                    </p>
+                  </div>
+                </button>
+              ) : (
+                <div className="flex items-center gap-2 min-w-0">
+                  <MessageSquareText className="w-4 h-4 text-[#17191C] dark:text-[#F5F6F8] shrink-0" />
+                  <h2 className="text-sm font-semibold text-[#17191C] dark:text-[#F5F6F8] shrink-0">
+                    {threadStatus}
+                  </h2>
+                </div>
               )}
             </div>
 
@@ -1380,7 +1459,7 @@ export function AdminMessagesDesk({
                       placeholder="Search thread..."
                       aria-label="Search in conversation"
                       autoFocus
-                      className="w-36 sm:w-48 pl-7 pr-2.5 py-1 text-xs rounded-lg border border-[#E6E8EC] dark:border-[#2E323C] bg-[#F7F8FA] dark:bg-[#1E2128] outline-none focus:border-[var(--accent)]"
+                      className="w-32 sm:w-44 pl-7 pr-2.5 py-1 text-xs rounded-lg border border-[#E6E8EC] dark:border-[#2E323C] bg-[#F7F8FA] dark:bg-[#1E2128] outline-none focus:border-[var(--accent)]"
                     />
                   </div>
                   <select
@@ -1419,15 +1498,18 @@ export function AdminMessagesDesk({
                 </button>
               )}
 
-              <button
-                type="button"
-                onClick={() => setInspectorOpenMobile(true)}
-                aria-label="Open shop inspector panel"
-                title="Shop details & settings"
-                className="xl:hidden p-2 rounded-lg text-[#6B7280] hover:text-[var(--accent)] hover:bg-[#F4F5F7] dark:hover:bg-[#22252E] transition-colors"
-              >
-                <PanelRight className="w-4 h-4" />
-              </button>
+              {activeShop && (
+                <button
+                  type="button"
+                  onClick={() => setInspectorOpenMobile(true)}
+                  aria-label="Open shop details panel"
+                  title="Shop details & settings"
+                  className="xl:hidden inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-full border border-[#E6E8EC] dark:border-[#2E323C] bg-[#F7F8FA] dark:bg-[#1E2128] text-xs font-semibold text-[#17191C] dark:text-[#F5F6F8] hover:border-[var(--accent)] hover:text-[var(--accent)] transition-colors whitespace-nowrap"
+                >
+                  <Info className="w-3.5 h-3.5" />
+                  <span>Details</span>
+                </button>
+              )}
             </div>
           </div>
 
@@ -1599,7 +1681,10 @@ export function AdminMessagesDesk({
           )}
 
           {/* Message Timeline Canvas */}
-          <div className="flex-1 min-h-0 overflow-y-auto px-4 sm:px-6 py-5 space-y-6">
+          <div
+            data-lenis-prevent
+            className="flex-1 min-h-0 overflow-y-auto overscroll-contain px-3.5 sm:px-5 py-3.5 sm:py-4 space-y-4"
+          >
             {!activeShop ? (
               <div className="h-full flex flex-col items-center justify-center text-center py-12 gap-2 text-[#858B95]">
                 <MessageSquareText className="w-9 h-9 opacity-40" />
@@ -1613,12 +1698,7 @@ export function AdminMessagesDesk({
               </div>
             ) : filteredMessages.length === 0 ? (
               <div className="h-full flex flex-col items-center justify-center text-center py-12 gap-2.5 text-[#858B95]">
-                <UserAvatar
-                  src={activeShop.avatarUrl}
-                  name={activeShopName}
-                  fallbackName={activeShop.fullName}
-                  size="lg"
-                />
+                <MessageSquareText className="w-9 h-9 text-[var(--accent)] opacity-80" />
                 <p className="text-sm font-semibold text-[#17191C] dark:text-[#F5F6F8]">
                   {rawMessages.length > 0
                     ? 'No messages match your search'
@@ -1671,23 +1751,11 @@ export function AdminMessagesDesk({
                             isCompanyMsg ? 'justify-end' : 'justify-start'
                           }`}
                         >
-                          {/* Incoming Shop Avatar */}
-                          {!isCompanyMsg && (
-                            <UserAvatar
-                              src={activeShop.avatarUrl}
-                              name={activeShopName}
-                              fallbackName={msg.senderName}
-                              size="sm"
-                              tone="neutral"
-                              className="mb-5 shrink-0"
-                            />
-                          )}
-
                           <div
                             className={`flex flex-col ${
                               isCompanyMsg
                                 ? 'items-end max-w-[86%] sm:max-w-[78%]'
-                                : 'items-start max-w-[82%] sm:max-w-[72%]'
+                                : 'items-start max-w-[86%] sm:max-w-[76%]'
                             }`}
                           >
                             {/* Message Bubble Card (Modeled directly on reference) */}
@@ -1953,7 +2021,7 @@ export function AdminMessagesDesk({
           {/* Bottom Composer Dock */}
           <form
             onSubmit={handleSend}
-            className="px-3 sm:px-5 pt-2.5 pb-[max(0.75rem,env(safe-area-inset-bottom,0px))] sm:py-3.5 border-t border-[#E9EBEF] dark:border-[#262932] bg-white dark:bg-[#16181D] space-y-2 shrink-0"
+            className="px-3 sm:px-5 py-2.5 sm:py-3 border-t border-[#E9EBEF] dark:border-[#262932] bg-white dark:bg-[#16181D] space-y-2 shrink-0"
           >
             {/* Blocked Banner */}
             {activeConversation?.blocked && (
@@ -2036,48 +2104,43 @@ export function AdminMessagesDesk({
               </div>
             )}
 
-            {/* Main Composer Input + Inline Icons + Send Button */}
-            <div className="flex items-end gap-2.5 relative">
-              {/* Upward + Quick Insert Popover */}
+            {/* Reference Chat Input Bar: [ (+) ]  [ Message...  (Mic) ]  [  (Send)  ] */}
+            <div className="flex items-end gap-2 relative">
+              {/* Upward + Quick Insert Popover (Attachments, Emojis, Orders, Balance, Quick Replies) */}
               {plusMenuOpen && (
                 <>
                   <div
                     className="fixed inset-0 z-20"
                     onClick={() => setPlusMenuOpen(false)}
                   />
-                  <div className="absolute bottom-full left-0 right-14 mb-2 rounded-2xl border border-[#E6E8EC] dark:border-[#2E323C] bg-white dark:bg-[#1A1D24] shadow-xl p-3.5 z-30 space-y-3 max-w-md">
+                  <div className="absolute bottom-full left-0 right-0 sm:right-auto sm:w-[440px] mb-2 rounded-2xl border border-[#E6E8EC] dark:border-[#2E323C] bg-white dark:bg-[#1A1D24] shadow-xl p-3.5 z-30 space-y-3">
                     <div className="flex items-center justify-between gap-2">
                       <span className="text-xs font-semibold text-[#17191C] dark:text-[#F5F6F8] flex items-center gap-1.5">
                         <Sparkles className="w-3.5 h-3.5 text-[var(--accent)]" />
-                        Quick Insert
+                        Quick Insert &amp; Attachments
                       </span>
                       <button
                         type="button"
                         onClick={() => setPlusMenuOpen(false)}
+                        aria-label="Close quick tools"
                         className="text-[#858B95] hover:text-[#17191C] dark:hover:text-white"
                       >
                         <X className="w-3.5 h-3.5" />
                       </button>
                     </div>
 
-                    {/* Link Order + Insert Balance Summary */}
                     <div className="flex flex-wrap items-center gap-2">
-                      <select
-                        value={linkedOrder}
-                        onChange={(e) => {
-                          setLinkedOrder(e.target.value);
+                      <button
+                        type="button"
+                        onClick={() => {
                           setPlusMenuOpen(false);
+                          fileInputRef.current?.click();
                         }}
-                        aria-label="Link shop order"
-                        className="flex-1 min-w-[160px] px-2.5 py-1.5 text-xs rounded-lg border border-[#E6E8EC] dark:border-[#2E323C] bg-[#F8F9FB] dark:bg-[#14161B]"
+                        className="inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium rounded-lg border border-[#E6E8EC] dark:border-[#2E323C] bg-[#F8F9FB] dark:bg-[#14161B] hover:border-[var(--accent)] text-[#17191C] dark:text-[#F5F6F8]"
                       >
-                        <option value="">Attach Order Reference...</option>
-                        {shopOrders.slice(0, 12).map((o) => (
-                          <option key={o.id} value={o.orderNumber}>
-                            {o.orderNumber} · {o.status} ({formatCurrency(o.grandTotal, settings.currencySymbol)})
-                          </option>
-                        ))}
-                      </select>
+                        <Paperclip className="w-3.5 h-3.5 text-[var(--accent)]" />
+                        <span>Attach Photo / PDF</span>
+                      </button>
 
                       <button
                         type="button"
@@ -2088,12 +2151,47 @@ export function AdminMessagesDesk({
                       </button>
                     </div>
 
+                    <select
+                      value={linkedOrder}
+                      onChange={(e) => {
+                        setLinkedOrder(e.target.value);
+                        setPlusMenuOpen(false);
+                      }}
+                      aria-label="Link shop order"
+                      className="w-full px-2.5 py-1.5 text-xs rounded-lg border border-[#E6E8EC] dark:border-[#2E323C] bg-[#F8F9FB] dark:bg-[#14161B]"
+                    >
+                      <option value="">Attach Order Reference...</option>
+                      {shopOrders.slice(0, 12).map((o) => (
+                        <option key={o.id} value={o.orderNumber}>
+                          {o.orderNumber} · {o.status} ({formatCurrency(o.grandTotal, settings.currencySymbol)})
+                        </option>
+                      ))}
+                    </select>
+
+                    {/* Quick Emojis Strip */}
+                    <div className="flex flex-wrap items-center gap-1">
+                      {COMPOSER_QUICK_EMOJIS.map((emoji) => (
+                        <button
+                          key={emoji}
+                          type="button"
+                          onClick={() => {
+                            setDraft((prev) => `${prev}${emoji}`.slice(0, 2000));
+                            setPlusMenuOpen(false);
+                            composerRef.current?.focus();
+                          }}
+                          className="w-8 h-8 rounded-lg hover:bg-[#F4F5F7] dark:hover:bg-[#252933] flex items-center justify-center text-base"
+                        >
+                          {emoji}
+                        </button>
+                      ))}
+                    </div>
+
                     {/* Quick Reply Templates */}
                     <div className="space-y-1">
                       <div className="text-[10.5px] font-semibold uppercase tracking-wider text-[#8B919C]">
                         Quick Replies
                       </div>
-                      <div className="space-y-1 max-h-40 overflow-y-auto">
+                      <div className="space-y-1 max-h-36 overflow-y-auto">
                         {ADMIN_QUICK_REPLIES.map((tpl) => (
                           <button
                             key={tpl}
@@ -2116,34 +2214,33 @@ export function AdminMessagesDesk({
                 </>
               )}
 
-              {/* Upward Emoji Picker Popover */}
-              {emojiMenuOpen && (
-                <>
-                  <div
-                    className="fixed inset-0 z-20"
-                    onClick={() => setEmojiMenuOpen(false)}
-                  />
-                  <div className="absolute bottom-full right-14 mb-2 rounded-xl border border-[#E6E8EC] dark:border-[#2E323C] bg-white dark:bg-[#1A1D24] shadow-lg p-2 z-30 grid grid-cols-6 gap-1">
-                    {COMPOSER_QUICK_EMOJIS.map((emoji) => (
-                      <button
-                        key={emoji}
-                        type="button"
-                        onClick={() => {
-                          setDraft((prev) => `${prev}${emoji}`.slice(0, 2000));
-                          setEmojiMenuOpen(false);
-                          composerRef.current?.focus();
-                        }}
-                        className="w-8 h-8 rounded-lg hover:bg-[#F4F5F7] dark:hover:bg-[#252933] flex items-center justify-center text-base"
-                      >
-                        {emoji}
-                      </button>
-                    ))}
-                  </div>
-                </>
-              )}
+              <input
+                ref={fileInputRef}
+                type="file"
+                accept="image/*,.pdf"
+                onChange={(e) => void handleFilePick(e)}
+                className="hidden"
+              />
 
-              {/* Rounded Composer Bar */}
-              <div className="flex-1 min-w-0 flex items-center gap-1 sm:gap-1.5 px-2.5 sm:px-3.5 py-1.5 min-h-[44px] rounded-xl bg-[#F4F5F7] dark:bg-[#1E2128] border border-transparent focus-within:border-[var(--accent)] focus-within:bg-white dark:focus-within:bg-[#16181D] transition-colors">
+              {/* Left Standalone Circular + Button */}
+              <button
+                type="button"
+                disabled={!activeShop || Boolean(activeConversation?.blocked)}
+                onClick={() => setPlusMenuOpen((v) => !v)}
+                aria-label="Insert attachment, emoji, quick reply, or order reference"
+                aria-expanded={plusMenuOpen}
+                title="Attachments, quick replies & order link"
+                className={`w-11 h-11 rounded-full flex items-center justify-center shrink-0 transition-colors disabled:opacity-40 ${
+                  plusMenuOpen || linkedOrder || attachment
+                    ? 'bg-[var(--accent-soft)] text-[var(--accent)]'
+                    : 'bg-[#F0F1F4] dark:bg-[#22252B] text-[#17191C] dark:text-[#F5F6F8] hover:bg-[#E6E8EE] dark:hover:bg-[#2C303A]'
+                }`}
+              >
+                <Plus className="w-5 h-5" strokeWidth={2} />
+              </button>
+
+              {/* Center Rounded Message Pill + Inline Voice Mic */}
+              <div className="flex-1 min-w-0 flex items-center gap-1 rounded-full bg-[#F0F1F4] dark:bg-[#22252B] pl-4 pr-1.5 py-0.5 min-h-[44px] border border-transparent focus-within:border-[#D4D8E0] dark:focus-within:border-[#3A3F4B] transition-colors">
                 <textarea
                   ref={composerRef}
                   rows={1}
@@ -2159,90 +2256,33 @@ export function AdminMessagesDesk({
                   placeholder={
                     activeConversation?.blocked
                       ? 'Messaging paused while shop is blocked'
-                      : 'Type your message...'
+                      : 'Message...'
                   }
                   aria-label="Type your message"
-                  className="flex-1 min-w-0 w-full py-1.5 text-base sm:text-sm bg-transparent text-[#17191C] dark:text-[#F5F6F8] placeholder:text-[#9AA0AA] resize-none max-h-28 outline-none disabled:opacity-50"
+                  className="flex-1 min-w-0 w-full py-2 text-base sm:text-sm bg-transparent text-[#17191C] dark:text-[#F5F6F8] placeholder:text-[#8E939E] resize-none min-h-[40px] max-h-24 outline-none disabled:opacity-50 leading-snug"
                 />
 
-                {/* Right-side inline composer icons matching reference: +, Emoji, Mic, Paperclip */}
-                <div className="flex items-center gap-0.5 shrink-0">
-                  <button
-                    type="button"
-                    disabled={!activeShop || Boolean(activeConversation?.blocked)}
-                    onClick={() => {
-                      setEmojiMenuOpen(false);
-                      setPlusMenuOpen((v) => !v);
-                    }}
-                    aria-label="Insert quick reply, order reference, or balance summary"
-                    title="Quick replies & order link"
-                    className={`p-1.5 rounded-lg transition-colors disabled:opacity-40 ${
-                      plusMenuOpen
-                        ? 'text-[var(--accent)] bg-[var(--accent-soft)]'
-                        : 'text-[#525866] dark:text-[#9CA3AF] hover:text-[#17191C] dark:hover:text-white'
-                    }`}
-                  >
-                    <Plus className="w-4 h-4" />
-                  </button>
-
-                  <button
-                    type="button"
-                    disabled={!activeShop || Boolean(activeConversation?.blocked)}
-                    onClick={() => {
-                      setPlusMenuOpen(false);
-                      setEmojiMenuOpen((v) => !v);
-                    }}
-                    aria-label="Insert emoji"
-                    title="Emoji"
-                    className={`p-1.5 rounded-lg transition-colors disabled:opacity-40 ${
-                      emojiMenuOpen
-                        ? 'text-[var(--accent)] bg-[var(--accent-soft)]'
-                        : 'text-[#525866] dark:text-[#9CA3AF] hover:text-[#17191C] dark:hover:text-white'
-                    }`}
-                  >
-                    <Smile className="w-4 h-4" />
-                  </button>
-
-                  <button
-                    type="button"
-                    disabled={!activeShop || Boolean(activeConversation?.blocked)}
-                    onClick={handleVoiceToggle}
-                    aria-label={isListeningVoice ? 'Stop voice dictation' : 'Voice dictation'}
-                    title={isListeningVoice ? 'Listening... click to stop' : 'Voice dictation'}
-                    className={`p-1.5 rounded-lg transition-colors disabled:opacity-40 ${
-                      isListeningVoice
-                        ? 'text-red-500 bg-red-50 dark:bg-red-950/40'
-                        : 'text-[#525866] dark:text-[#9CA3AF] hover:text-[#17191C] dark:hover:text-white'
-                    }`}
-                  >
-                    {isListeningVoice ? (
-                      <MicOff className="w-4 h-4" />
-                    ) : (
-                      <Mic className="w-4 h-4" />
-                    )}
-                  </button>
-
-                  <button
-                    type="button"
-                    disabled={!activeShop || Boolean(activeConversation?.blocked)}
-                    onClick={() => fileInputRef.current?.click()}
-                    aria-label="Attach photo or PDF"
-                    title="Attach photo or PDF"
-                    className="p-1.5 rounded-lg text-[#525866] dark:text-[#9CA3AF] hover:text-[#17191C] dark:hover:text-white transition-colors disabled:opacity-40"
-                  >
-                    <Paperclip className="w-4 h-4" />
-                  </button>
-                  <input
-                    ref={fileInputRef}
-                    type="file"
-                    accept="image/*,.pdf"
-                    onChange={(e) => void handleFilePick(e)}
-                    className="hidden"
-                  />
-                </div>
+                <button
+                  type="button"
+                  disabled={!activeShop || Boolean(activeConversation?.blocked)}
+                  onClick={handleVoiceToggle}
+                  aria-label={isListeningVoice ? 'Stop voice dictation' : 'Voice dictation'}
+                  title={isListeningVoice ? 'Listening... click to stop' : 'Voice dictation'}
+                  className={`w-9 h-9 rounded-full flex items-center justify-center shrink-0 transition-colors disabled:opacity-40 ${
+                    isListeningVoice
+                      ? 'text-red-500 bg-red-100 dark:bg-red-950/50'
+                      : 'text-[#374151] dark:text-[#C5CAD3] hover:text-[#17191C] dark:hover:text-white'
+                  }`}
+                >
+                  {isListeningVoice ? (
+                    <MicOff className="w-[18px] h-[18px]" />
+                  ) : (
+                    <Mic className="w-[18px] h-[18px]" />
+                  )}
+                </button>
               </div>
 
-              {/* Dedicated Solid Send Button */}
+              {/* Right Dark Capsule Send Button */}
               <button
                 type="submit"
                 disabled={
@@ -2252,9 +2292,10 @@ export function AdminMessagesDesk({
                   (!draft.trim() && !attachment)
                 }
                 aria-label="Send message"
-                className="w-10 h-10 sm:w-11 sm:h-11 rounded-xl bg-[var(--accent)] text-[var(--accent-foreground)] hover:opacity-95 disabled:opacity-55 flex items-center justify-center shrink-0 transition-opacity shadow-xs"
+                title="Send message"
+                className="h-11 min-w-[54px] px-4 rounded-full bg-[#17191C] dark:bg-[var(--accent)] text-white dark:text-[var(--accent-foreground)] hover:opacity-90 disabled:opacity-45 flex items-center justify-center shrink-0 transition-opacity shadow-xs"
               >
-                <Send className="w-4 h-4" />
+                <ArrowUp className="w-[18px] h-[18px]" strokeWidth={2.4} />
               </button>
             </div>
           </form>
@@ -2263,21 +2304,26 @@ export function AdminMessagesDesk({
         {/* COLUMN 3: Right Shop & Contact Inspector (Desktop xl+) */}
         <aside
           aria-label="Shop details and settings"
-          className="hidden xl:flex xl:w-[300px] 2xl:w-[316px] shrink-0 border-l border-[#E9EBEF] dark:border-[#262932] flex-col bg-white dark:bg-[#16181D] h-full min-h-0"
+          className="hidden xl:flex xl:w-[300px] 2xl:w-[320px] shrink-0 border-l border-[#E9EBEF] dark:border-[#262932] flex-col bg-white dark:bg-[#16181D] h-full min-h-0"
         >
+          <div className="h-14 px-4 border-b border-[#E9EBEF] dark:border-[#262932] flex items-center justify-between shrink-0">
+            <span className="text-xs font-semibold uppercase tracking-wider text-[#6B7280] dark:text-[#9CA3AF]">
+              Shop Details
+            </span>
+          </div>
           <InspectorBody />
         </aside>
       </div>
 
       {/* Tablet / Mobile Slide-Over Inspector Drawer (< xl) */}
       {inspectorOpenMobile && (
-        <div className="xl:hidden fixed inset-0 z-50 flex justify-end">
+        <div data-lenis-prevent className="xl:hidden fixed inset-0 z-50 flex justify-end">
           <div
             className="fixed inset-0 bg-black/40 backdrop-blur-[1px]"
             onClick={() => setInspectorOpenMobile(false)}
           />
-          <div className="relative z-10 w-full max-w-[320px] bg-white dark:bg-[#16181D] h-full shadow-2xl border-l border-[#E9EBEF] dark:border-[#262932] flex flex-col">
-            <div className="h-14 px-4 border-b border-[#E9EBEF] dark:border-[#262932] flex items-center justify-between">
+          <div className="relative z-10 w-full max-w-[340px] bg-white dark:bg-[#16181D] h-full shadow-2xl border-l border-[#E9EBEF] dark:border-[#262932] flex flex-col">
+            <div className="h-14 px-4 border-b border-[#E9EBEF] dark:border-[#262932] flex items-center justify-between shrink-0">
               <span className="text-sm font-semibold text-[#17191C] dark:text-[#F5F6F8]">
                 Shop Details
               </span>
@@ -2285,12 +2331,12 @@ export function AdminMessagesDesk({
                 type="button"
                 onClick={() => setInspectorOpenMobile(false)}
                 aria-label="Close shop details"
-                className="p-1.5 rounded-lg text-[#6B7280] hover:bg-[#F4F5F7] dark:hover:bg-[#22252E]"
+                className="w-9 h-9 rounded-lg flex items-center justify-center text-[#6B7280] hover:bg-[#F4F5F7] dark:hover:bg-[#22252E]"
               >
                 <X className="w-4 h-4" />
               </button>
             </div>
-            <div className="flex-1 overflow-hidden">
+            <div className="flex-1 min-h-0 flex flex-col overflow-hidden">
               <InspectorBody />
             </div>
           </div>

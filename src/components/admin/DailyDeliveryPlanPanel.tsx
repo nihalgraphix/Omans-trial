@@ -22,6 +22,7 @@ import {
 } from '../../utils/deliveryDayPlan';
 import { generateDailyDeliveryPlanPdf } from '../../utils/pdf';
 import { EmptyState, StatusText, UserAvatar } from '../ui/Primitives';
+import { resolveEffectiveAvatarUrl } from '../../utils/profileUtils';
 
 const WEEKDAY_LABELS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 const MONTH_NAMES = [
@@ -410,7 +411,7 @@ export function DailyDeliveryPlanPanel({
                           <td className="py-3 px-3 min-w-[165px]">
                             <div className="flex items-start gap-2">
                               <UserAvatar
-                                src={shop?.avatarUrl}
+                                src={resolveEffectiveAvatarUrl(shop)}
                                 name={entry.order.shopName}
                                 fallbackName={shop?.fullName}
                                 size="xs"

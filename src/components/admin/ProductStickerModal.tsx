@@ -536,7 +536,7 @@ export function ProductStickerModal({
                     {computedLayout.stickerWidthMm} × {computedLayout.stickerHeightMm} mm
                   </span>
                 </div>
-                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
                   {(
                     Object.values(
                       STICKER_SIZE_PRESETS
@@ -1110,7 +1110,7 @@ export function ProductStickerModal({
                 style={{
                   aspectRatio: `${computedLayout.stickerWidthMm} / ${computedLayout.stickerHeightMm}`,
                 }}
-                className={`w-full bg-white text-[#14161A] rounded-xl p-3.5 sm:p-4 flex flex-col justify-between relative overflow-hidden ${stickerBorderPreviewClass}`}
+                className={`w-full bg-white text-[#14161A] rounded-xl p-2.5 sm:p-3 flex flex-col justify-between gap-1 relative overflow-hidden ${stickerBorderPreviewClass}`}
               >
                 <div
                   aria-hidden="true"
@@ -1138,27 +1138,27 @@ export function ProductStickerModal({
                   </>
                 )}
 
-                <div className="flex items-center justify-between gap-2 pb-1.5 border-b border-[#E8EBF0]">
+                <div className="flex items-center justify-between gap-2 pb-1 border-b border-[#E8EBF0]">
                   <div className="min-w-0 flex items-center">
                     {draft.showLogo && (
                       <BrandLogo
                         src={settings.logoUrl}
                         brandName={settings.brandName}
                         size="sm"
-                        className="h-8 max-w-[96px]"
+                        className="h-6 sm:h-7 max-w-[88px]"
                       />
                     )}
                   </div>
-                  <div className="px-2.5 py-1 rounded-lg bg-[#17191C] text-white font-mono-num text-xs font-bold whitespace-nowrap shrink-0">
+                  <div className="px-2 py-0.5 rounded-lg bg-[#17191C] text-white font-mono-num text-[11px] sm:text-xs font-bold whitespace-nowrap shrink-0">
                     {previewPrice}
                   </div>
                 </div>
 
-                <div className="font-bold text-sm leading-tight text-[#14161A] line-clamp-2 py-0.5">
+                <div className="font-bold text-xs sm:text-[13px] leading-tight text-[#14161A] line-clamp-2">
                   {draft.productName || "Oman's Product"}
                 </div>
 
-                <div className="flex items-center justify-between gap-2 px-2.5 py-1 rounded-lg bg-[#F6F8FA] border border-[#E4E8EE] text-[11px] font-mono-num">
+                <div className="flex items-center justify-between gap-2 px-2 py-0.5 rounded-lg bg-[#F6F8FA] border border-[#E4E8EE] text-[10px] font-mono-num">
                   <span className="text-[#282C34]">
                     PKD: <strong>{formatStickerDate(draft.packedDate)}</strong>
                   </span>
@@ -1167,8 +1167,8 @@ export function ProductStickerModal({
                   </span>
                 </div>
 
-                <div className="flex flex-col items-center justify-center py-0.5">
-                  <div className="w-full h-9 sm:h-10">
+                <div className="flex flex-col items-center justify-center">
+                  <div className="w-full h-7 sm:h-8">
                     <svg
                       viewBox={`0 0 ${barcodeViewBoxWidth} 40`}
                       preserveAspectRatio="none"
@@ -1189,13 +1189,13 @@ export function ProductStickerModal({
                       ))}
                     </svg>
                   </div>
-                  <div className="font-mono-num text-[11px] font-bold tracking-widest text-[#17191C] mt-0.5">
+                  <div className="font-mono-num text-[10px] font-bold tracking-widest text-[#17191C] mt-0.5">
                     {encodedBarcode.encodedText}
                   </div>
                 </div>
 
                 {draft.showAddress && (draft.address.trim() || draft.phone.trim()) && (
-                  <div className="pt-1 border-t border-[#E8EBF0] text-center text-[10px] leading-tight text-[#555B66]">
+                  <div className="pt-1 border-t border-[#E8EBF0] text-center text-[9.5px] leading-tight text-[#555B66]">
                     {[
                       draft.address.trim(),
                       draft.phone.trim() ? `Ph: ${draft.phone.trim()}` : '',

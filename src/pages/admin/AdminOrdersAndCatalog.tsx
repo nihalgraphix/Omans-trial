@@ -53,6 +53,7 @@ import {
   StatusText,
   UserAvatar,
 } from '../../components/ui/Primitives';
+import { resolveEffectiveAvatarUrl } from '../../utils/profileUtils';
 import { ConfirmDeleteModal } from '../../components/ui/ConfirmDeleteModal';
 import { OrderProductsPopup } from '../../components/admin/OrderProductsPopup';
 import {
@@ -510,7 +511,7 @@ export function AdminOrdersView() {
                         <div className="flex items-start justify-between gap-2">
                           <div className="flex items-center gap-2 min-w-0">
                             <UserAvatar
-                              src={ordShop?.avatarUrl}
+                              src={resolveEffectiveAvatarUrl(ordShop)}
                               name={ord.shopName}
                               fallbackName={ordShop?.fullName}
                               size="xs"
@@ -616,7 +617,7 @@ export function AdminOrdersView() {
                             className="mt-1 shrink-0"
                           />
                           <UserAvatar
-                            src={shop?.avatarUrl}
+                            src={resolveEffectiveAvatarUrl(shop)}
                             name={o.shopName}
                             fallbackName={shop?.fullName}
                             size="sm"
@@ -823,7 +824,7 @@ export function AdminOrdersView() {
                         <td className="py-3.5 px-4">
                           <div className="flex items-center gap-2.5">
                             <UserAvatar
-                              src={shop?.avatarUrl}
+                              src={resolveEffectiveAvatarUrl(shop)}
                               name={o.shopName}
                               fallbackName={shop?.fullName}
                               size="sm"
@@ -985,7 +986,7 @@ export function AdminOrdersView() {
           <div className="space-y-5">
             <div className="flex items-center gap-3 p-3 rounded-2xl bg-[#F7F8FA] dark:bg-[#101114] border border-[#E9EBEF] dark:border-[#30333A]">
               <UserAvatar
-                src={modalShop?.avatarUrl}
+                src={resolveEffectiveAvatarUrl(modalShop)}
                 name={liveSelected.shopName}
                 fallbackName={modalShop?.fullName}
                 size="md"
@@ -1875,7 +1876,8 @@ export function AdminProductsView() {
                 p.wholesalePrice > 0
                   ? Math.round(((p.wholesalePrice - p.purchaseCost) / p.wholesalePrice) * 100)
                   : 0;
-              const isLow = p.availableStock <= p.minStockLevel;
+              const stockEval = evaluateProductStockStatus(p, settings.lowStockConfig);
+              const isLow = stockEval.isAlert;
               return (
                 <div key={`mob-p-${p.id}`} className={`p-4 space-y-3 ${p.archived ? 'opacity-80' : ''}`}>
                   <div className="flex items-start gap-3">
@@ -1885,11 +1887,13 @@ export function AdminProductsView() {
                         <span className="text-[11px] font-mono-num text-[#858B95] truncate">
                           {p.categoryName} · {p.sku}
                         </span>
-                        {p.archived && (
+                        {p.archived ? (
                           <span className="text-[10px] font-semibold uppercase tracking-wide text-amber-600 dark:text-amber-400 shrink-0">
                             Archived
                           </span>
-                        )}
+                        ) : stockEval.isAlert ? (
+                          <StockWarningBadge evaluation={stockEval} compact />
+                        ) : null}
                       </div>
                       <div className="font-semibold text-sm leading-snug">{p.name}</div>
                       <div className="text-xs text-[#858B95]">Per {p.unitType}</div>
@@ -1906,7 +1910,7 @@ export function AdminProductsView() {
                     </div>
                     <div className="p-2 rounded-xl bg-[#F7F8FA] dark:bg-[#101114]">
                       <div className="text-[10px] text-[#858B95]">Stock</div>
-                      <div className={`font-mono-num font-semibold ${isLow ? 'text-red-600' : 'text-emerald-600 dark:text-emerald-400'}`}>
+                      <div className={`font-mono-num font-semibold ${isLow ? 'text-red-600 dark:text-red-400' : 'text-emerald-600 dark:text-emerald-400'}`}>
                         {p.availableStock}
                       </div>
                     </div>
@@ -1975,7 +1979,8 @@ export function AdminProductsView() {
                     p.wholesalePrice > 0
                       ? Math.round(((p.wholesalePrice - p.purchaseCost) / p.wholesalePrice) * 100)
                       : 0;
-                  const isLow = p.availableStock <= p.minStockLevel;
+                  const stockEval = evaluateProductStockStatus(p, settings.lowStockConfig);
+                  const isLow = stockEval.isAlert;
                   return (
                     <tr key={p.id} className={`hover:bg-[#F7F8FA]/60 dark:hover:bg-[#22252B]/30 ${p.archived ? 'opacity-80' : ''}`}>
                       <td className="py-3 px-4">
@@ -2004,8 +2009,15 @@ export function AdminProductsView() {
                       <td className="py-3 px-4 text-right font-mono-num text-emerald-600 dark:text-emerald-400">
                         {margin}%
                       </td>
-                      <td className={`py-3 px-4 text-right font-mono-num font-semibold ${isLow ? 'text-red-600' : ''}`}>
-                        {p.availableStock} / {p.reservedStock}r
+                      <td className="py-3 px-4 text-right">
+                        <div className="inline-flex flex-col items-end gap-1">
+                          <span className={`font-mono-num font-semibold ${isLow ? 'text-red-600 dark:text-red-400' : ''}`}>
+                            {p.availableStock} / {p.reservedStock}r
+                          </span>
+                          {!p.archived && stockEval.isAlert && (
+                            <StockWarningBadge evaluation={stockEval} compact />
+                          )}
+                        </div>
                       </td>
                       <td className="py-3 px-4 text-right">
                         <div className="inline-flex items-center gap-1.5">
@@ -2062,18 +2074,21 @@ export function AdminProductsView() {
         <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4 sm:gap-5">
           {filtered.map((p) => {
             const margin = p.wholesalePrice > 0 ? Math.round(((p.wholesalePrice - p.purchaseCost) / p.wholesalePrice) * 100) : 0;
-            const isLow = p.availableStock <= p.minStockLevel;
+            const stockEval = evaluateProductStockStatus(p, settings.lowStockConfig);
+            const isLow = stockEval.isAlert;
             return (
               <div key={p.id} className={`card-shell p-4 flex flex-col gap-3.5 ${p.archived ? 'opacity-85' : ''}`}>
                 <ProductImage src={p.imageUrl} alt={p.name} className="w-full h-40 sm:h-44" />
                 <div className="space-y-1">
-                  <div className="flex items-center justify-between text-xs text-[#858B95]">
+                  <div className="flex items-center justify-between gap-2 text-xs text-[#858B95]">
                     <span className="truncate">{p.categoryName} · {p.sku}</span>
-                    {p.archived && (
+                    {p.archived ? (
                       <span className="text-[10px] font-semibold uppercase tracking-wide text-amber-600 dark:text-amber-400 shrink-0">
                         Archived
                       </span>
-                    )}
+                    ) : stockEval.isAlert ? (
+                      <StockWarningBadge evaluation={stockEval} compact />
+                    ) : null}
                   </div>
                   <h3 className="text-sm font-semibold leading-snug line-clamp-2">{p.name}</h3>
                 </div>

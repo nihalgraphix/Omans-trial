@@ -19,6 +19,7 @@ import { ROLE_CONFIGS, type AccountStatus, type DeliveryRoute, type DeliveryStop
 import { buildChronologicalLedger, formatCurrency, roundMoney } from '../../utils/accounting';
 import { calculateDriverSettlement, groupOrdersIntoStops, optimizeStopSequence } from '../../utils/routing';
 import { generateDeliveryRoutePdf } from '../../utils/pdf';
+import { resolveEffectiveAvatarUrl } from '../../utils/profileUtils';
 import { DeliveryLocationPicker, DeliveryRouteMap } from '../../components/maps/GoogleMapsWidgets';
 import { DailyDeliveryPlanPanel } from '../../components/admin/DailyDeliveryPlanPanel';
 import { EmptyState, Modal, SectionHeader, StatCard, StatusText, UserAvatar } from '../../components/ui/Primitives';
@@ -227,7 +228,7 @@ export function AdminShopsView({
                     <div className="flex items-start justify-between gap-2">
                       <div className="flex items-center gap-2.5 min-w-0">
                         <UserAvatar
-                          src={shop.avatarUrl}
+                          src={resolveEffectiveAvatarUrl(shop)}
                           name={shop.shopName || shop.fullName}
                           fallbackName={shop.fullName}
                           size="md"
@@ -321,7 +322,7 @@ export function AdminShopsView({
                       <td className="py-3.5 pr-4">
                         <div className="flex items-center gap-3">
                           <UserAvatar
-                            src={shop.avatarUrl}
+                            src={resolveEffectiveAvatarUrl(shop)}
                             name={shop.shopName || shop.fullName}
                             fallbackName={shop.fullName}
                             size="md"
@@ -415,7 +416,7 @@ export function AdminShopsView({
           <form onSubmit={handleSaveShop} className="space-y-5">
             <div className="flex items-center gap-3.5 p-3.5 rounded-2xl bg-[#F7F8FA] dark:bg-[#101114] border border-[#E9EBEF] dark:border-[#30333A]">
               <UserAvatar
-                src={selectedShop.avatarUrl}
+                src={resolveEffectiveAvatarUrl(selectedShop)}
                 name={selectedShop.shopName || selectedShop.fullName}
                 fallbackName={selectedShop.fullName}
                 size="lg"
@@ -903,7 +904,7 @@ export function AdminDeliveryRoutesView() {
                         {stop.stopIndex}
                       </div>
                       <UserAvatar
-                        src={stopShop?.avatarUrl}
+                        src={resolveEffectiveAvatarUrl(stopShop)}
                         name={stop.shopName}
                         fallbackName={stopShop?.fullName}
                         size="sm"

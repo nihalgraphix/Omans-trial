@@ -78,17 +78,17 @@ export interface StickerLayoutConfig {
 }
 
 export const DEFAULT_STICKER_LAYOUT: StickerLayoutConfig = {
-  sizeId: '70x50',
-  customStickerWidthMm: 70,
-  customStickerHeightMm: 50,
+  sizeId: '49x30',
+  customStickerWidthMm: 49,
+  customStickerHeightMm: 30,
   paperId: 'a4',
   customPaperWidthMm: 210,
   customPaperHeightMm: 297,
-  orientation: 'portrait',
+  orientation: 'landscape',
   layoutMode: 'auto',
   copies: 1,
-  customCols: 3,
-  customRows: 5,
+  customCols: 6,
+  customRows: 7,
   marginTopMm: 0,
   marginRightMm: 0,
   marginBottomMm: 0,
@@ -169,7 +169,7 @@ export function resolveStickerDimensions(config: Pick<
     const h = Math.round(clamp(config.customStickerHeightMm, 20, 190) * 10) / 10;
     return { widthMm: w, heightMm: h, label: `${w} × ${h} mm` };
   }
-  const preset = STICKER_SIZE_PRESETS[config.sizeId] || STICKER_SIZE_PRESETS['70x50'];
+  const preset = STICKER_SIZE_PRESETS[config.sizeId] || STICKER_SIZE_PRESETS['49x30'];
   return { widthMm: preset.widthMm, heightMm: preset.heightMm, label: preset.label };
 }
 

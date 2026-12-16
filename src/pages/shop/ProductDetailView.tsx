@@ -24,6 +24,8 @@ import {
   getRelatedProducts,
 } from '../../utils/productCatalog';
 import { LIQUID_EASE } from '../../utils/liquidMotion';
+import { StockWarningBadge } from '../../components/admin/LowStockAlertControls';
+import { evaluateProductStockStatus } from '../../utils/lowStockAlerts';
 
 interface ProductDetailViewProps {
   productId: string | null;
@@ -112,7 +114,8 @@ export function ProductDetailView({
   const outOfStock = product.availableStock <= 0;
   const orderBlocked = enforceStock && outOfStock;
   const maxOrderQty = enforceStock ? product.availableStock : MAX_UNRESTRICTED_ORDER_QTY;
-  const lowStock = !outOfStock && product.availableStock <= product.minStockLevel;
+  const stockEval = evaluateProductStockStatus(product, settings.lowStockConfig);
+  const lowStock = stockEval.isAlert && !outOfStock;
   const inCartQty = cart.find((item) => item.productId === product.id)?.quantity || 0;
   const safeQty = clampOrderQuantity(qty, product.availableStock, enforceStock);
   const lineTotal = unitPrice * safeQty;
@@ -278,27 +281,36 @@ export function ProductDetailView({
                 )}
               </div>
 
-              {enforceStock && (
-                <div className="text-right">
-                  <div
-                    className={`text-xs font-semibold font-mono-num ${
-                      outOfStock
-                        ? 'text-red-600 dark:text-red-400'
-                        : lowStock
-                        ? 'text-amber-600 dark:text-amber-400'
-                        : 'text-emerald-600 dark:text-emerald-400'
-                    }`}
-                  >
-                    {outOfStock
-                      ? 'Out of stock'
-                      : lowStock
-                      ? `Low stock · ${product.availableStock} left`
-                      : `${product.availableStock} ${product.unitType.toLowerCase()}s available`}
-                  </div>
-                  {product.reservedStock > 0 && (
-                    <div className="text-[11px] text-[#858B95] font-mono-num mt-0.5">
-                      {product.reservedStock} currently reserved
+              {(enforceStock || stockEval.isAlert) && (
+                <div className="text-right space-y-1">
+                  {stockEval.isAlert && (
+                    <div className="flex justify-end">
+                      <StockWarningBadge evaluation={stockEval} compact />
                     </div>
+                  )}
+                  {enforceStock && (
+                    <>
+                      <div
+                        className={`text-xs font-semibold font-mono-num ${
+                          outOfStock || stockEval.severity === 'critical'
+                            ? 'text-red-600 dark:text-red-400'
+                            : lowStock
+                            ? 'text-amber-600 dark:text-amber-400'
+                            : 'text-emerald-600 dark:text-emerald-400'
+                        }`}
+                      >
+                        {outOfStock
+                          ? 'Out of stock'
+                          : lowStock
+                          ? `Only ${product.availableStock} left`
+                          : `${product.availableStock} ${product.unitType.toLowerCase()}s available`}
+                      </div>
+                      {product.reservedStock > 0 && (
+                        <div className="text-[11px] text-[#858B95] font-mono-num mt-0.5">
+                          {product.reservedStock} currently reserved
+                        </div>
+                      )}
+                    </>
                   )}
                 </div>
               )}
@@ -472,6 +484,7 @@ export function ProductDetailView({
             {relatedProducts.map((rel) => {
               const { unitPrice: relPrice } = getEffectiveWholesalePrice(rel, currentUser);
               const relOut = rel.availableStock <= 0;
+              const relEval = evaluateProductStockStatus(rel, settings.lowStockConfig);
               return (
                 <button
                   key={rel.id}
@@ -490,7 +503,12 @@ export function ProductDetailView({
                       {rel.name}
                     </h3>
                   </div>
-                  <div className="space-y-0.5">
+                  <div className="space-y-1">
+                    {relEval.isAlert && (
+                      <div>
+                        <StockWarningBadge evaluation={relEval} compact />
+                      </div>
+                    )}
                     <div className="text-xs sm:text-sm font-semibold font-mono-num">
                       {formatCurrency(relPrice, settings.currencySymbol)}
                     </div>

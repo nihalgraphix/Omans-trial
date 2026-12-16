@@ -63,6 +63,7 @@ import {
   StatusText,
   UserAvatar,
 } from '../../components/ui/Primitives';
+import { resolveEffectiveAvatarUrl } from '../../utils/profileUtils';
 import { ConfirmDeleteModal } from '../../components/ui/ConfirmDeleteModal';
 import { OrderProductsPopup } from '../../components/admin/OrderProductsPopup';
 import { getChartPalette } from '../../utils/themeColor';
@@ -380,7 +381,7 @@ export function AdminOverview({ onNavigate }: { onNavigate: (tab: string) => voi
                     </div>
                     <div className="text-sm font-medium flex items-center gap-2">
                       <UserAvatar
-                        src={usersByUid[ord.shopId]?.avatarUrl}
+                        src={resolveEffectiveAvatarUrl(usersByUid[ord.shopId])}
                         name={ord.shopName}
                         fallbackName={usersByUid[ord.shopId]?.fullName}
                         size="xs"
@@ -585,7 +586,7 @@ export function AdminOverview({ onNavigate }: { onNavigate: (tab: string) => voi
                   <div key={shop.shopId} className="py-3 flex items-center justify-between gap-3">
                     <div className="flex items-center gap-2.5 min-w-0">
                       <UserAvatar
-                        src={shopUser?.avatarUrl}
+                        src={resolveEffectiveAvatarUrl(shopUser)}
                         name={shop.name}
                         fallbackName={shopUser?.fullName}
                         size="sm"
@@ -647,7 +648,7 @@ export function AdminOverview({ onNavigate }: { onNavigate: (tab: string) => voi
                     <td className="py-3 pr-2">
                       <div className="flex items-center gap-2">
                         <UserAvatar
-                          src={orderShop?.avatarUrl}
+                          src={resolveEffectiveAvatarUrl(orderShop)}
                           name={o.shopName}
                           fallbackName={orderShop?.fullName}
                           size="xs"
@@ -710,7 +711,7 @@ export function AdminOverview({ onNavigate }: { onNavigate: (tab: string) => voi
               return (
               <div key={log.id} className="flex items-start gap-2.5 text-xs border-b border-[#E9EBEF] dark:border-[#30333A] pb-2.5 last:border-0">
                 <UserAvatar
-                  src={actor?.avatarUrl}
+                  src={resolveEffectiveAvatarUrl(actor)}
                   name={actor?.fullName || log.actorName}
                   fallbackName={actor?.shopName}
                   size="xs"

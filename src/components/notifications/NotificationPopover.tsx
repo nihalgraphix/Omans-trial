@@ -22,6 +22,7 @@ import {
 import { useApp } from '../../contexts/AppContext';
 import { AppNotification } from '../../types';
 import { UserAvatar } from '../ui/Primitives';
+import { resolveEffectiveAvatarUrl } from '../../utils/profileUtils';
 import {
   extractOrderReference,
   formatRelativeTime,
@@ -679,7 +680,7 @@ export function NotificationPopover({
                         <div className="relative shrink-0 mt-0.5">
                           {isSuperAdmin && matchedShop ? (
                             <UserAvatar
-                              src={matchedShop.avatarUrl}
+                              src={resolveEffectiveAvatarUrl(matchedShop)}
                               name={matchedShop.shopName || matchedShop.fullName}
                               fallbackName={matchedShop.fullName}
                               size="md"

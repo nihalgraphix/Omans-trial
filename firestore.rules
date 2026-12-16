@@ -31,14 +31,17 @@ service cloud.firestore {
           'uid', 'email', 'fullName', 'role', 'businessTitle', 'accountStatus',
           'profileComplete', 'shopName', 'ownerName', 'phone', 'contactPerson',
           'shopAddress', 'deliveryAddress', 'deliveryLat', 'deliveryLng',
-          'gstNumber', 'businessReg', 'creditLimit', 'avatarUrl',
-          'notifyOrders', 'notifyPayments', 'notifyChat',
+          'gstNumber', 'businessReg', 'creditLimit', 'avatarUrl', 'googlePhotoUrl',
+          'avatarCustomized', 'notifyOrders', 'notifyPayments', 'notifyChat',
           'customPrices', 'roleHistory', 'savedLists', 'createdAt', 'updatedAt'
         ])
         && request.resource.data.uid == userId
         && request.resource.data.email is string
         && request.resource.data.fullName is string
         && request.resource.data.profileComplete is bool
+        && (!('avatarUrl' in request.resource.data) || (request.resource.data.avatarUrl is string && request.resource.data.avatarUrl.size() <= 160000))
+        && (!('googlePhotoUrl' in request.resource.data) || (request.resource.data.googlePhotoUrl is string && request.resource.data.googlePhotoUrl.size() <= 1024))
+        && (!('avatarCustomized' in request.resource.data) || request.resource.data.avatarCustomized is bool)
         && (
           (isSuperAdmin() && (request.resource.data.role != 'super_admin' || request.resource.data.email == 'nihal.graphix@gmail.com')) ||
           (isOwner() && request.resource.data.role == 'shop' && request.resource.data.accountStatus == 'active' && request.resource.data.get('creditLimit', 0) == 0)
@@ -49,10 +52,13 @@ service cloud.firestore {
           'uid', 'email', 'fullName', 'role', 'businessTitle', 'accountStatus',
           'profileComplete', 'shopName', 'ownerName', 'phone', 'contactPerson',
           'shopAddress', 'deliveryAddress', 'deliveryLat', 'deliveryLng',
-          'gstNumber', 'businessReg', 'creditLimit', 'avatarUrl',
-          'notifyOrders', 'notifyPayments', 'notifyChat',
+          'gstNumber', 'businessReg', 'creditLimit', 'avatarUrl', 'googlePhotoUrl',
+          'avatarCustomized', 'notifyOrders', 'notifyPayments', 'notifyChat',
           'customPrices', 'roleHistory', 'savedLists', 'createdAt', 'updatedAt'
         ])
+        && (!('avatarUrl' in request.resource.data) || (request.resource.data.avatarUrl is string && request.resource.data.avatarUrl.size() <= 160000))
+        && (!('googlePhotoUrl' in request.resource.data) || (request.resource.data.googlePhotoUrl is string && request.resource.data.googlePhotoUrl.size() <= 1024))
+        && (!('avatarCustomized' in request.resource.data) || request.resource.data.avatarCustomized is bool)
         && (
           (isSuperAdmin() && (resource.data.role != 'super_admin' || request.resource.data.role == 'super_admin')) ||
           (
@@ -64,7 +70,8 @@ service cloud.firestore {
             && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
               'fullName', 'shopName', 'ownerName', 'phone', 'contactPerson',
               'shopAddress', 'deliveryAddress', 'deliveryLat', 'deliveryLng',
-              'gstNumber', 'businessReg', 'avatarUrl', 'profileComplete',
+              'gstNumber', 'businessReg', 'avatarUrl', 'googlePhotoUrl',
+              'avatarCustomized', 'profileComplete',
               'notifyOrders', 'notifyPayments', 'notifyChat', 'savedLists', 'updatedAt'
             ])
           )

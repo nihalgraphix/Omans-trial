@@ -4,6 +4,7 @@ import type { Order, Product, UserProfile } from '../../types';
 import { formatCurrency } from '../../utils/accounting';
 import { summarizeOrderItems } from '../../utils/productCatalog';
 import { Modal, ProductImage, StatusText, UserAvatar } from '../ui/Primitives';
+import { resolveEffectiveAvatarUrl } from '../../utils/profileUtils';
 
 interface OrderProductsPopupProps {
   order: Order | null;
@@ -51,7 +52,7 @@ export function OrderProductsPopup({
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-4 border-b border-[#E9EBEF] dark:border-[#30333A]">
             <div className="flex items-center gap-3 min-w-0">
               <UserAvatar
-                src={shop?.avatarUrl}
+                src={resolveEffectiveAvatarUrl(shop)}
                 name={order.shopName}
                 fallbackName={shop?.fullName}
                 size="md"

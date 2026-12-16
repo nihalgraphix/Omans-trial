@@ -31,6 +31,7 @@ import {
 import { FinanceCalendarFilter } from '../admin/FinanceCalendarFilter';
 import { ConfirmDeleteModal } from '../ui/ConfirmDeleteModal';
 import { EmptyState, Modal, SectionHeader, StatCard, UserAvatar } from '../ui/Primitives';
+import { resolveEffectiveAvatarUrl } from '../../utils/profileUtils';
 
 const PERIOD_OPTIONS: { value: LedgerPeriodPreset; label: string }[] = [
   { value: 'all', label: 'All Time' },
@@ -474,7 +475,7 @@ export function AdminLedgerWorkspace({
                     <div className="flex items-center justify-between gap-2">
                       <div className="flex items-center gap-2.5 min-w-0">
                         <UserAvatar
-                          src={item.shop.avatarUrl}
+                          src={resolveEffectiveAvatarUrl(item.shop)}
                           name={shopName}
                           fallbackName={item.shop.fullName}
                           size="sm"
@@ -556,7 +557,7 @@ export function AdminLedgerWorkspace({
                 <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                   <div className="flex items-center gap-3 min-w-0">
                     <UserAvatar
-                      src={activeShopItem.shop.avatarUrl}
+                      src={resolveEffectiveAvatarUrl(activeShopItem.shop)}
                       name={activeShopItem.shop.shopName || activeShopItem.shop.fullName}
                       fallbackName={activeShopItem.shop.fullName}
                       size="md"

@@ -83,6 +83,7 @@ import {
   preparePaymentCollectionStatementData,
 } from '../../utils/statementPdfBuilder';
 import { BrandLogo, EmptyState, Modal, SectionHeader, StatCard, StatusText, UserAvatar } from '../../components/ui/Primitives';
+import { resolveEffectiveAvatarUrl } from '../../utils/profileUtils';
 import { ConfirmDeleteModal } from '../../components/ui/ConfirmDeleteModal';
 import { DeliveryLocationPicker } from '../../components/maps/GoogleMapsWidgets';
 import { DangerZoneResetPanel } from '../../components/admin/DangerZoneResetPanel';
@@ -812,7 +813,7 @@ export function AdminPaymentsView({
                   <div className="flex flex-wrap items-start justify-between gap-3">
                     <div className="flex items-center gap-3 min-w-0">
                       <UserAvatar
-                        src={selectedQueueShop?.avatarUrl}
+                        src={resolveEffectiveAvatarUrl(selectedQueueShop)}
                         name={selectedQueueOrder.shopName}
                         fallbackName={selectedQueueShop?.fullName}
                         size="md"
@@ -1173,7 +1174,7 @@ export function AdminPaymentsView({
                       <div className="flex items-start justify-between gap-2">
                         <div className="flex items-center gap-2.5 min-w-0">
                           <UserAvatar
-                            src={payShop?.avatarUrl}
+                            src={resolveEffectiveAvatarUrl(payShop)}
                             name={p.shopName}
                             fallbackName={payShop?.fullName}
                             size="sm"
@@ -1288,7 +1289,7 @@ export function AdminPaymentsView({
                           <td className="py-3.5 pr-3 align-top">
                             <div className="flex items-center gap-2">
                               <UserAvatar
-                                src={payShop?.avatarUrl}
+                                src={resolveEffectiveAvatarUrl(payShop)}
                                 name={p.shopName}
                                 fallbackName={payShop?.fullName}
                                 size="xs"
@@ -1475,7 +1476,7 @@ export function AdminPaymentsView({
                     <div className="flex items-start justify-between gap-2">
                       <div className="flex items-center gap-2.5 min-w-0">
                         <UserAvatar
-                          src={ordShop?.avatarUrl}
+                          src={resolveEffectiveAvatarUrl(ordShop)}
                           name={ord.shopName}
                           fallbackName={ordShop?.fullName}
                           size="sm"
@@ -1584,7 +1585,7 @@ export function AdminPaymentsView({
                         <td className="py-3.5 pr-3 align-top">
                           <div className="flex items-center gap-2">
                             <UserAvatar
-                              src={ordShop?.avatarUrl}
+                              src={resolveEffectiveAvatarUrl(ordShop)}
                               name={ord.shopName}
                               fallbackName={ordShop?.fullName}
                               size="xs"
@@ -2471,7 +2472,7 @@ export function AdminInvoicesView() {
                   <td className="py-3.5 pr-4">
                     <div className="flex items-center gap-2">
                       <UserAvatar
-                        src={shop?.avatarUrl}
+                        src={resolveEffectiveAvatarUrl(shop)}
                         name={ord.shopName}
                         fallbackName={shop?.fullName}
                         size="xs"
@@ -3509,7 +3510,7 @@ export function ActivityLogsView() {
               <div className="flex items-start gap-3">
                 {actor ? (
                   <UserAvatar
-                    src={actor.avatarUrl}
+                    src={resolveEffectiveAvatarUrl(actor)}
                     name={actor.fullName}
                     fallbackName={actor.shopName}
                     size="sm"

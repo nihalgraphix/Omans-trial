@@ -39,7 +39,10 @@ import {
   compressAvatarFile,
   computeDistanceKm,
   computeProfileCompletion,
+  extractGooglePhotoUrl,
   getUserInitials,
+  readCachedGooglePhotoUrl,
+  resolveEffectiveAvatarUrl,
   validateAvatarUrl,
 } from '../../utils/profileUtils';
 import { DeliveryLocationPicker } from '../maps/GoogleMapsWidgets';
@@ -75,6 +78,7 @@ export function UserProfileHub({ onNavigate }: UserProfileHubProps) {
   const [savingMap, setSavingMap] = useState(false);
   const [avatarUrlInput, setAvatarUrlInput] = useState(currentUser?.avatarUrl || '');
   const [photoError, setPhotoError] = useState<string | null>(null);
+  const [avatarLoadFailed, setAvatarLoadFailed] = useState(false);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
   const [form, setForm] = useState({
@@ -104,8 +108,12 @@ export function UserProfileHub({ onNavigate }: UserProfileHubProps) {
   // Keep form synced when currentUser or depot settings update from Firestore
   useEffect(() => {
     if (!currentUser) return;
+    const resolvedPhoto = resolveEffectiveAvatarUrl(
+      currentUser,
+      extractGooglePhotoUrl(auth.currentUser, readCachedGooglePhotoUrl(currentUser.uid))
+    );
     setInlineNameDraft(currentUser.fullName || '');
-    setAvatarUrlInput(currentUser.avatarUrl || '');
+    setAvatarUrlInput(resolvedPhoto);
     setForm((prev) => ({
       ...prev,
       fullName: currentUser.fullName || prev.fullName,
@@ -125,7 +133,7 @@ export function UserProfileHub({ onNavigate }: UserProfileHubProps) {
       deliveryLng: isSuperAdmin
         ? settings.depotLng ?? 77.5946
         : currentUser.deliveryLng ?? settings.depotLng ?? 77.5946,
-      avatarUrl: currentUser.avatarUrl || '',
+      avatarUrl: resolvedPhoto,
       notifyOrders: currentUser.notifyOrders ?? true,
       notifyPayments: currentUser.notifyPayments ?? true,
       notifyChat: currentUser.notifyChat ?? true,
@@ -178,7 +186,23 @@ export function UserProfileHub({ onNavigate }: UserProfileHubProps) {
   );
 
   const initials = getUserInitials(currentUser?.fullName, currentUser?.shopName, currentUser?.email);
-  const displayAvatar = form.avatarUrl || currentUser?.avatarUrl || '';
+  const googlePhotoCandidate = (
+    currentUser?.googlePhotoUrl ||
+    extractGooglePhotoUrl(auth.currentUser, readCachedGooglePhotoUrl(currentUser?.uid)) ||
+    ''
+  ).trim();
+  const displayAvatar = resolveEffectiveAvatarUrl(
+    {
+      avatarUrl: form.avatarUrl || currentUser?.avatarUrl,
+      googlePhotoUrl: googlePhotoCandidate,
+      avatarCustomized: currentUser?.avatarCustomized,
+    },
+    googlePhotoCandidate
+  );
+
+  useEffect(() => {
+    setAvatarLoadFailed(false);
+  }, [displayAvatar]);
 
   const handlePhotoFileSelected = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -198,6 +222,7 @@ export function UserProfileHub({ onNavigate }: UserProfileHubProps) {
       await completeShopProfile({
         ...form,
         avatarUrl: check.normalized,
+        avatarCustomized: true,
       });
     } catch (err) {
       const msg = err instanceof Error ? err.message : 'Unable to process image.';
@@ -218,17 +243,15 @@ export function UserProfileHub({ onNavigate }: UserProfileHubProps) {
     setUploadingPhoto(true);
     try {
       setForm((prev) => ({ ...prev, avatarUrl: check.normalized }));
-      await completeShopProfile({ ...form, avatarUrl: check.normalized });
+      await completeShopProfile({
+        ...form,
+        avatarUrl: check.normalized,
+        avatarCustomized: check.normalized !== googlePhotoCandidate,
+      });
     } finally {
       setUploadingPhoto(false);
     }
   };
-
-  const googlePhotoCandidate = (
-    currentUser?.googlePhotoUrl ||
-    auth.currentUser?.photoURL ||
-    ''
-  ).trim();
 
   const handleUseGooglePhoto = async () => {
     if (!googlePhotoCandidate) return;
@@ -252,9 +275,10 @@ export function UserProfileHub({ onNavigate }: UserProfileHubProps) {
     setPhotoError(null);
     setUploadingPhoto(true);
     try {
-      setForm((prev) => ({ ...prev, avatarUrl: '' }));
-      setAvatarUrlInput('');
-      await completeShopProfile({ ...form, avatarUrl: '', avatarCustomized: true });
+      const nextUrl = googlePhotoCandidate || '';
+      setForm((prev) => ({ ...prev, avatarUrl: nextUrl }));
+      setAvatarUrlInput(nextUrl);
+      await completeShopProfile({ ...form, avatarUrl: nextUrl, avatarCustomized: false });
     } finally {
       setUploadingPhoto(false);
     }
@@ -378,11 +402,12 @@ export function UserProfileHub({ onNavigate }: UserProfileHubProps) {
               {/* Squircle Portrait Avatar (matches reference) */}
               <div className="relative -mt-14 sm:-mt-20 shrink-0 self-start">
                 <div className="w-24 h-24 sm:w-36 sm:h-36 rounded-[26px] sm:rounded-[30px] overflow-hidden ring-[5px] ring-white dark:ring-[#191B20] shadow-lg bg-[#F0F2F6] dark:bg-[#22252B] flex items-center justify-center">
-                  {displayAvatar ? (
+                  {displayAvatar && !avatarLoadFailed ? (
                     <img
                       src={displayAvatar}
                       alt={currentUser?.fullName || 'User profile'}
                       referrerPolicy="no-referrer"
+                      onError={() => setAvatarLoadFailed(true)}
                       className="w-full h-full object-cover"
                     />
                   ) : (
@@ -1096,11 +1121,12 @@ export function UserProfileHub({ onNavigate }: UserProfileHubProps) {
 
             <div className="flex items-center gap-4">
               <div className="w-20 h-20 rounded-[22px] overflow-hidden bg-[#F0F2F6] dark:bg-[#22252B] border border-[#E9EBEF] dark:border-[#30333A] flex items-center justify-center shrink-0">
-                {displayAvatar ? (
+                {displayAvatar && !avatarLoadFailed ? (
                   <img
                     src={displayAvatar}
                     alt="Profile preview"
                     referrerPolicy="no-referrer"
+                    onError={() => setAvatarLoadFailed(true)}
                     className="w-full h-full object-cover"
                   />
                 ) : (
@@ -1128,7 +1154,7 @@ export function UserProfileHub({ onNavigate }: UserProfileHubProps) {
                     <span>Use Google Photo</span>
                   </button>
                 )}
-                {displayAvatar && (
+                {displayAvatar && (!googlePhotoCandidate || displayAvatar !== googlePhotoCandidate) && (
                   <button
                     type="button"
                     disabled={uploadingPhoto}
@@ -1136,7 +1162,7 @@ export function UserProfileHub({ onNavigate }: UserProfileHubProps) {
                     className="w-full inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-medium text-red-600 dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-950/30 transition-colors"
                   >
                     <Trash2 className="w-3.5 h-3.5" />
-                    <span>Remove Photo</span>
+                    <span>{googlePhotoCandidate ? 'Remove Custom Photo' : 'Remove Photo'}</span>
                   </button>
                 )}
               </div>

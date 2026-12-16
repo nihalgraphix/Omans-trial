@@ -418,6 +418,13 @@ export function UserAvatar({
     setFailed(false);
   }, [src]);
 
+  useEffect(() => {
+    if (!failed || typeof window === 'undefined') return;
+    const handleOnline = () => setFailed(false);
+    window.addEventListener('online', handleOnline);
+    return () => window.removeEventListener('online', handleOnline);
+  }, [failed]);
+
   const sizeClass = {
     xs: 'w-6 h-6 text-[10px]',
     sm: 'w-8 h-8 text-[11px]',

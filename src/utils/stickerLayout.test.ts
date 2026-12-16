@@ -8,14 +8,22 @@ import {
   type StickerLayoutConfig,
 } from './stickerLayout';
 
-test('resolveStickerDimensions supports 70x50 default, 50x30 preset, and clamped custom sizes', () => {
+test('resolveStickerDimensions supports 49x30 default, 70x50, 50x30 presets, and clamped custom sizes', () => {
   const defaultPreset = resolveStickerDimensions({
+    sizeId: '49x30',
+    customStickerWidthMm: 49,
+    customStickerHeightMm: 30,
+  });
+  assert.equal(defaultPreset.widthMm, 49);
+  assert.equal(defaultPreset.heightMm, 30);
+
+  const preset70 = resolveStickerDimensions({
     sizeId: '70x50',
     customStickerWidthMm: 70,
     customStickerHeightMm: 50,
   });
-  assert.equal(defaultPreset.widthMm, 70);
-  assert.equal(defaultPreset.heightMm, 50);
+  assert.equal(preset70.widthMm, 70);
+  assert.equal(preset70.heightMm, 50);
 
   const preset = resolveStickerDimensions({
     sizeId: '50x30',
@@ -34,20 +42,20 @@ test('resolveStickerDimensions supports 70x50 default, 50x30 preset, and clamped
   assert.equal(custom.heightMm, 20);
 });
 
-test('DEFAULT_STICKER_LAYOUT fits 7x5 cm stickers on A4 Portrait with zero margins (3x5 = 15/page)', () => {
+test('DEFAULT_STICKER_LAYOUT fits 49x30 mm stickers on A4 Landscape with zero margins (6x7 = 42/page)', () => {
   const layout = computeStickerSheetLayout(DEFAULT_STICKER_LAYOUT);
   assert.equal(layout.paperId, 'a4');
-  assert.equal(layout.paperWidthMm, 210);
-  assert.equal(layout.paperHeightMm, 297);
-  assert.equal(layout.stickerWidthMm, 70);
-  assert.equal(layout.stickerHeightMm, 50);
+  assert.equal(layout.paperWidthMm, 297);
+  assert.equal(layout.paperHeightMm, 210);
+  assert.equal(layout.stickerWidthMm, 49);
+  assert.equal(layout.stickerHeightMm, 30);
   assert.equal(layout.marginTopMm, 0);
   assert.equal(layout.marginRightMm, 0);
   assert.equal(layout.marginBottomMm, 0);
   assert.equal(layout.marginLeftMm, 0);
-  assert.equal(layout.cols, 3);
-  assert.equal(layout.rows, 5);
-  assert.equal(layout.perPage, 15);
+  assert.equal(layout.cols, 6);
+  assert.equal(layout.rows, 7);
+  assert.equal(layout.perPage, 42);
   assert.equal(layout.originXMm, 0);
   assert.equal(layout.originYMm, 0);
   assert.equal(layout.exceedsPaperWidth, false);
@@ -72,9 +80,11 @@ test('computeStickerSheetLayout produces exact thermal 1:1 pages when paperId is
 });
 
 test('computeStickerSheetLayout honors independent top, right, bottom, and left margins', () => {
-  // With 15mm right margin on A4 Portrait (210mm), 3x70=210 doesn't fit (avail=195), so auto-fit reduces to 2 cols
+  // With 15mm right margin on A4 Portrait (210mm) and 70x50 stickers, 3x70=210 doesn't fit (avail=195), so auto-fit reduces to 2 cols
   const constrained = computeStickerSheetLayout({
     ...DEFAULT_STICKER_LAYOUT,
+    sizeId: '70x50',
+    orientation: 'portrait',
     marginTopMm: 12,
     marginRightMm: 15,
     marginBottomMm: 50, // availH = 297 - 12 - 50 = 235 -> 4 rows of 50mm
@@ -92,6 +102,8 @@ test('computeStickerSheetLayout honors independent top, right, bottom, and left 
   // Explicit custom grid that violates right or bottom margin flags overflow cleanly
   const overflowBottomRight = computeStickerSheetLayout({
     ...DEFAULT_STICKER_LAYOUT,
+    sizeId: '70x50',
+    orientation: 'portrait',
     layoutMode: 'custom',
     customCols: 3,
     customRows: 5,
