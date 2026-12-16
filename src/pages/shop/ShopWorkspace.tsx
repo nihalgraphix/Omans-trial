@@ -29,10 +29,8 @@ import {
   RefreshCw,
   ShoppingCart,
   Trash2,
-  Upload,
   Wallet,
   XCircle,
-  Zap,
 } from 'lucide-react';
 import { useApp } from '../../contexts/AppContext';
 import { ROLE_CONFIGS, type Order, type OrderStatus, type SavedShoppingList } from '../../types';
@@ -45,7 +43,6 @@ import {
   isStorefrontStockEnforced,
   MAX_UNRESTRICTED_ORDER_QTY,
 } from '../../utils/inventory';
-import { parseQuickOrderCsv } from '../../utils/intelligence';
 import { DeliveryLocationPicker } from '../../components/maps/GoogleMapsWidgets';
 import { generateOrderInvoicePdf } from '../../utils/pdf';
 import { CategoryIcon, EmptyState, Modal, ProductImage, SectionHeader, StatCard, StatusText } from '../../components/ui/Primitives';
@@ -404,42 +401,13 @@ export function ShopCatalogView({
   onSelectProduct?: (productId: string) => void;
   onRequireSignIn?: () => void;
 }) {
-  const { isSignedIn, catalogReady, products, categories, currentUser, settings, cart, addToCart, notifyToast } = useApp();
+  const { isSignedIn, catalogReady, products, categories, currentUser, settings, cart, addToCart } = useApp();
   const catalogSectionRef = useRef<HTMLDivElement | null>(null);
   const [categoryId, setCategoryId] = useState<string>(initialCategoryId || 'all');
   const [sortBy, setSortBy] = useState<'default' | 'priceAsc' | 'priceDesc' | 'inStock'>('default');
   const [qtyDraft, setQtyDraft] = useState<Record<string, number>>({});
 
-  // Quick Order Pad modal (bulk SKU + Qty or CSV)
-  const [quickOrderOpen, setQuickOrderOpen] = useState(false);
-  const [quickOrderText, setQuickOrderText] = useState('');
-
-  const productsById = useMemo(() => {
-    const rec: Record<string, (typeof products)[number]> = {};
-    products.forEach((p) => {
-      rec[p.id] = p;
-    });
-    return rec;
-  }, [products]);
-
   const enforceStock = isStorefrontStockEnforced(settings);
-
-  const parsedQuickOrder = useMemo(
-    () =>
-      quickOrderText.trim()
-        ? parseQuickOrderCsv(quickOrderText, products, { enforceStock })
-        : { matched: [], errors: [], totalUnits: 0 },
-    [quickOrderText, products, enforceStock]
-  );
-
-  const quickOrderEstimate = useMemo(() => {
-    return parsedQuickOrder.matched.reduce((sum, line) => {
-      const prod = productsById[line.productId];
-      if (!prod) return sum;
-      const { unitPrice } = getEffectiveWholesalePrice(prod, currentUser);
-      return sum + unitPrice * line.acceptedQty;
-    }, 0);
-  }, [parsedQuickOrder.matched, productsById, currentUser]);
 
   const visibleProducts = useMemo(() => {
     const list = products.filter((p) => {
@@ -466,27 +434,6 @@ export function ShopCatalogView({
 
   const cartItemCount = cart.reduce((s, i) => s + i.quantity, 0);
 
-  const handleQuickOrderFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
-    setQuickOrderText(await file.text());
-    e.target.value = '';
-  };
-
-  const handleCommitQuickOrder = () => {
-    if (parsedQuickOrder.matched.length === 0) return;
-    parsedQuickOrder.matched.forEach((line) => {
-      addToCart(line.productId, line.acceptedQty);
-    });
-    notifyToast(
-      'success',
-      `Added ${parsedQuickOrder.totalUnits} unit(s) across ${parsedQuickOrder.matched.length} SKU(s) to cart.`
-    );
-    setQuickOrderText('');
-    setQuickOrderOpen(false);
-    onOpenCart();
-  };
-
   return (
     <div className="space-y-6">
       {/* Dynamic Admin-Managed Hero Slider */}
@@ -494,7 +441,6 @@ export function ShopCatalogView({
         settings={settings}
         isSignedIn={isSignedIn}
         cartItemCount={cartItemCount}
-        onOpenQuickOrder={() => setQuickOrderOpen(true)}
         onOpenCart={onOpenCart}
         onOpenCategories={onOpenCategories}
         onRequireSignIn={onRequireSignIn}
@@ -756,110 +702,6 @@ export function ShopCatalogView({
         </div>
       )}
 
-      {/* Quick Order Pad Modal */}
-      <Modal
-        open={quickOrderOpen}
-        onClose={() => setQuickOrderOpen(false)}
-        title="Quick Order Pad · Bulk SKU & CSV"
-        subtitle="Paste SKU and quantity pairs or upload a CSV to load bulk wholesale items with your tier pricing."
-        maxWidth="max-w-2xl"
-      >
-        <div className="space-y-4">
-          <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
-            <span className="text-[#858B95]">Format: one SKU & quantity per line (e.g., VW-1001, 12)</span>
-            <label className="px-3 py-1.5 rounded-lg border border-[#E9EBEF] dark:border-[#30333A] font-semibold cursor-pointer inline-flex items-center gap-1.5">
-              <Upload className="w-3.5 h-3.5" />
-              <span>Upload CSV</span>
-              <input type="file" accept=".csv,.txt" onChange={handleQuickOrderFile} className="hidden" />
-            </label>
-          </div>
-
-          <textarea
-            rows={5}
-            value={quickOrderText}
-            onChange={(e) => setQuickOrderText(e.target.value)}
-            placeholder={
-              products.length > 0
-                ? `${products[0].sku}, 5\n${products[1]?.sku || 'VW-1002'}, 10`
-                : 'SKU-001, 10\nSKU-002, 25'
-            }
-            className="w-full px-3.5 py-2.5 text-xs font-mono-num rounded-xl border border-[#E9EBEF] dark:border-[#30333A] bg-white dark:bg-[#101114]"
-          />
-
-          {parsedQuickOrder.errors.length > 0 && (
-            <div className="p-3 rounded-xl bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-900/50 text-xs text-amber-800 dark:text-amber-300 space-y-1 max-h-24 overflow-y-auto">
-              {parsedQuickOrder.errors.map((err) => (
-                <div key={err.lineNumber} className="font-mono-num">
-                  Line {err.lineNumber}: {err.reason}
-                </div>
-              ))}
-            </div>
-          )}
-
-          {parsedQuickOrder.matched.length > 0 && (
-            <div className="border border-[#E9EBEF] dark:border-[#30333A] rounded-xl overflow-hidden max-h-48 overflow-y-auto">
-              <table className="w-full text-xs">
-                <thead className="bg-[#F7F8FA] dark:bg-[#22252B] text-[#858B95]">
-                  <tr>
-                    <th className="py-2 px-3 text-left">SKU / Product</th>
-                    <th className="py-2 px-3 text-right">Qty</th>
-                    <th className="py-2 px-3 text-right">Your Rate</th>
-                    <th className="py-2 px-3 text-right">Subtotal</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-[#E9EBEF] dark:divide-[#30333A]">
-                  {parsedQuickOrder.matched.map((line) => {
-                    const prod = productsById[line.productId];
-                    const rate = prod ? getEffectiveWholesalePrice(prod, currentUser).unitPrice : 0;
-                    return (
-                      <tr key={line.productId}>
-                        <td className="py-2 px-3">
-                          <div className="font-medium">{line.productName}</div>
-                          <div className="text-[11px] font-mono-num text-[#858B95]">
-                            {line.sku}
-                            {line.cappedToStock ? ` · Capped from ${line.requestedQty} to available stock` : ''}
-                          </div>
-                        </td>
-                        <td className="py-2 px-3 text-right font-mono-num font-semibold">{line.acceptedQty}</td>
-                        <td className="py-2 px-3 text-right font-mono-num">
-                          {formatCurrency(rate, settings.currencySymbol)}
-                        </td>
-                        <td className="py-2 px-3 text-right font-mono-num font-semibold">
-                          {formatCurrency(rate * line.acceptedQty, settings.currencySymbol)}
-                        </td>
-                      </tr>
-                    );
-                  })}
-                </tbody>
-              </table>
-            </div>
-          )}
-
-          <div className="flex items-center justify-between pt-2 border-t border-[#E9EBEF] dark:border-[#30333A]">
-            <div className="text-xs font-mono-num">
-              <span className="text-[#858B95]">Estimated Total: </span>
-              <strong className="text-sm">{formatCurrency(quickOrderEstimate, settings.currencySymbol)}</strong>
-            </div>
-            <div className="flex items-center gap-2">
-              <button
-                type="button"
-                onClick={() => setQuickOrderOpen(false)}
-                className="px-4 py-2 rounded-xl text-xs font-medium border border-[#E9EBEF] dark:border-[#30333A]"
-              >
-                Cancel
-              </button>
-              <button
-                type="button"
-                disabled={parsedQuickOrder.matched.length === 0}
-                onClick={handleCommitQuickOrder}
-                className="px-5 py-2 rounded-xl text-xs font-semibold text-[var(--accent-foreground)] bg-[var(--accent)] disabled:opacity-40"
-              >
-                Add {parsedQuickOrder.totalUnits} Units to Cart
-              </button>
-            </div>
-          </div>
-        </div>
-      </Modal>
     </div>
   );
 }

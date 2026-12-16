@@ -409,7 +409,6 @@ export function HeroSlideManager({
                     >
                       <option value="catalog">Scroll to Products</option>
                       <option value="categories">Open Categories</option>
-                      <option value="quick-order">Open Quick Order Pad</option>
                       <option value="cart">Open Shopping Cart</option>
                       <option value="sign-in">Open Sign In Portal</option>
                     </select>

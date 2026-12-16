@@ -2,14 +2,20 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   AUDIT_LOG_KEEP_RECENT,
+  AUTO_JUNK_CLEANUP_INTERVAL_MS,
+  DEFAULT_AUTO_JUNK_CLEANUP_STATE,
+  NOTIFICATION_AUTO_KEEP_RECENT,
   computeStorageAnalytics,
   computeStoragePercentageBars,
   computeStoragePieWeights,
   formatStorageBytes,
   measureUtf8Bytes,
+  parseAutoJunkCleanupState,
   partitionAuditLogsForCleanup,
   partitionHeroSlidesForCleanup,
+  partitionNotificationsForAutoCleanup,
   partitionNotificationsForCleanup,
+  shouldTriggerAutoJunkCleanup,
   type StorageSnapshotInput,
 } from './storageAnalytics';
 import { DEFAULT_SITE_SETTINGS } from '../data/defaults';
@@ -364,4 +370,95 @@ test('computeStoragePercentageBars produces accurate 0%-100% rows for both used 
   assert.ok(freeRow, 'capacity basis must include Available Space row');
   assert.ok(freeRow.percentValue >= 99.9);
   assert.equal(freeRow.percentOfUsed, 0);
+});
+
+test('partitionNotificationsForAutoCleanup keeps unread alerts and newest recent read alerts while removing old/archived junk', () => {
+  const nowMs = new Date('2026-12-15T12:00:00.000Z').getTime();
+  const list: AppNotification[] = [];
+  // 20 recent read alerts (within 2 days) -> should keep newest 15 and remove oldest 5
+  for (let i = 0; i < 20; i++) {
+    list.push({
+      id: `read-${i}`,
+      recipientUid: 'admin',
+      recipientRole: 'super_admin',
+      title: `Read Alert ${i}`,
+      body: 'Info',
+      category: 'system',
+      read: true,
+      createdAt: new Date(nowMs - i * 3600 * 1000).toISOString(),
+    });
+  }
+  // 1 unread alert (even if older) -> must ALWAYS keep
+  list.push({
+    id: 'unread-1',
+    recipientUid: 'admin',
+    recipientRole: 'super_admin',
+    title: 'Unread Alert',
+    body: 'Low stock',
+    category: 'inventory',
+    read: false,
+    createdAt: new Date(nowMs - 20 * 24 * 3600 * 1000).toISOString(),
+  });
+  // 1 expired read alert (25 days old) + 1 archived alert -> both removable
+  list.push({
+    id: 'expired-read',
+    recipientUid: 'admin',
+    recipientRole: 'super_admin',
+    title: 'Expired Read',
+    body: 'Old',
+    category: 'system',
+    read: true,
+    createdAt: new Date(nowMs - 25 * 24 * 3600 * 1000).toISOString(),
+  });
+  list.push({
+    id: 'archived-1',
+    recipientUid: 'admin',
+    recipientRole: 'super_admin',
+    title: 'Archived Alert',
+    body: 'Done',
+    category: 'system',
+    read: false,
+    archived: true,
+    createdAt: new Date(nowMs - 1000).toISOString(),
+  });
+
+  const { removable, preserved } = partitionNotificationsForAutoCleanup(list, nowMs);
+  assert.equal(preserved.length, NOTIFICATION_AUTO_KEEP_RECENT + 1); // 15 recent read + 1 unread
+  assert.ok(preserved.some((n) => n.id === 'unread-1'));
+  assert.ok(preserved.some((n) => n.id === 'read-0'));
+  assert.ok(removable.some((n) => n.id === 'archived-1'));
+  assert.ok(removable.some((n) => n.id === 'expired-read'));
+  assert.ok(removable.some((n) => n.id === 'read-19'));
+});
+
+test('auto junk cleanup state parses safely and enforces interval timing', () => {
+  assert.deepEqual(parseAutoJunkCleanupState(null), DEFAULT_AUTO_JUNK_CLEANUP_STATE);
+  assert.deepEqual(parseAutoJunkCleanupState('{bad'), DEFAULT_AUTO_JUNK_CLEANUP_STATE);
+
+  const nowMs = new Date('2026-12-15T12:00:00.000Z').getTime();
+  assert.equal(shouldTriggerAutoJunkCleanup(DEFAULT_AUTO_JUNK_CLEANUP_STATE, nowMs), true);
+  assert.equal(
+    shouldTriggerAutoJunkCleanup({ ...DEFAULT_AUTO_JUNK_CLEANUP_STATE, enabled: false }, nowMs),
+    false
+  );
+  assert.equal(
+    shouldTriggerAutoJunkCleanup(
+      {
+        ...DEFAULT_AUTO_JUNK_CLEANUP_STATE,
+        lastRunAt: new Date(nowMs - AUTO_JUNK_CLEANUP_INTERVAL_MS + 60_000).toISOString(),
+      },
+      nowMs
+    ),
+    false
+  );
+  assert.equal(
+    shouldTriggerAutoJunkCleanup(
+      {
+        ...DEFAULT_AUTO_JUNK_CLEANUP_STATE,
+        lastRunAt: new Date(nowMs - AUTO_JUNK_CLEANUP_INTERVAL_MS - 1000).toISOString(),
+      },
+      nowMs
+    ),
+    true
+  );
 });

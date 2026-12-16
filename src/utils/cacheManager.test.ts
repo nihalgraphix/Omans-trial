@@ -1,6 +1,7 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  AUTO_JUNK_CLEANUP_STORAGE_KEY,
   estimateStorageBytes,
   formatCacheSize,
   isDisposableCacheKey,
@@ -21,10 +22,27 @@ describe('Safe App Cache Manager', () => {
     assert.equal(isProtectedStorageKey('omans_theme'), true);
     assert.equal(isProtectedStorageKey('theme'), true);
     assert.equal(isProtectedStorageKey(AUTO_BACKUP_STORAGE_KEY), true);
+    assert.equal(isProtectedStorageKey(AUTO_JUNK_CLEANUP_STORAGE_KEY), true);
 
     assert.equal(isDisposableCacheKey('firebase:authUser:AIza:[DEFAULT]'), false);
     assert.equal(isDisposableCacheKey('verve_theme'), false);
     assert.equal(isDisposableCacheKey(AUTO_BACKUP_STORAGE_KEY), false);
+    assert.equal(isDisposableCacheKey(AUTO_JUNK_CLEANUP_STORAGE_KEY), false);
+  });
+
+  it('preserves recent brand & accent startup caches when preserveRecentStartupCache is enabled', () => {
+    const keys = [
+      BRAND_CACHE_KEY,
+      ACCENT_CACHE_KEY,
+      'omans_temp_preview_cache',
+      'tmp_draft_filter',
+      AUTO_JUNK_CLEANUP_STORAGE_KEY,
+    ];
+    const { removable, preserved } = partitionLocalStorageKeys(keys, {
+      preserveRecentStartupCache: true,
+    });
+    assert.deepEqual(removable, ['omans_temp_preview_cache', 'tmp_draft_filter']);
+    assert.deepEqual(preserved, [BRAND_CACHE_KEY, ACCENT_CACHE_KEY, AUTO_JUNK_CLEANUP_STORAGE_KEY]);
   });
 
   it('targets disposable UI/brand/accent caches while preserving unrelated & protected keys', () => {

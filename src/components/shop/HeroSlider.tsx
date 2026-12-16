@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
-import { ArrowRight, ChevronLeft, ChevronRight, Lock, ShoppingCart, Zap } from 'lucide-react';
+import { ArrowRight, ChevronLeft, ChevronRight, Lock, ShoppingCart } from 'lucide-react';
 import type { HeroSlideCtaAction, SiteSettings } from '../../types';
 import { getActiveHeroSlides, getNextSlideIndex, getPrevSlideIndex } from '../../utils/heroSlides';
 
@@ -8,7 +8,6 @@ interface HeroSliderProps {
   settings: SiteSettings;
   isSignedIn: boolean;
   cartItemCount: number;
-  onOpenQuickOrder: () => void;
   onOpenCart: () => void;
   onOpenCategories?: () => void;
   onRequireSignIn?: () => void;
@@ -19,7 +18,6 @@ export function HeroSlider({
   settings,
   isSignedIn,
   cartItemCount,
-  onOpenQuickOrder,
   onOpenCart,
   onOpenCategories,
   onRequireSignIn,
@@ -62,12 +60,10 @@ export function HeroSlider({
       case 'cart':
         onOpenCart();
         break;
-      case 'quick-order':
-        onOpenQuickOrder();
-        break;
       case 'sign-in':
         onRequireSignIn?.();
         break;
+      case 'quick-order':
       case 'catalog':
       default:
         onScrollToCatalog?.();
@@ -185,15 +181,6 @@ export function HeroSlider({
                   <ArrowRight className="w-3 h-3 sm:w-4 sm:h-4" />
                 </button>
               )}
-              <button
-                type="button"
-                onClick={onOpenQuickOrder}
-                className="inline-flex items-center justify-center gap-1.5 px-2.5 sm:px-4 py-1.5 sm:py-2.5 sm:min-h-[40px] text-[11px] sm:text-sm font-medium rounded-lg sm:rounded-xl bg-white/15 hover:bg-white/25 text-white border border-white/25 backdrop-blur-xs whitespace-nowrap transition-colors"
-              >
-                <Zap className="w-3 h-3 sm:w-4 sm:h-4" />
-                <span>Quick Order</span>
-                <span className="hidden lg:inline">Pad</span>
-              </button>
               {!isSignedIn && onRequireSignIn && (
                 <button
                   type="button"

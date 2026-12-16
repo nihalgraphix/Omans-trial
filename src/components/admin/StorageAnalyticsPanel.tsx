@@ -29,9 +29,11 @@ import { Modal } from '../ui/Primitives';
 import {
   computeStorageAnalytics,
   computeStoragePercentageBars,
+  DEFAULT_AUTO_JUNK_CLEANUP_STATE,
   EMPTY_BROWSER_JUNK,
   formatStorageBytes,
   inspectBrowserJunkMetrics,
+  type AutoJunkCleanupState,
   type BrowserJunkMetrics,
   type JunkCategoryId,
   type StorageBreakdownItem,
@@ -137,6 +139,8 @@ function StorageTooltip({
 export interface StorageAnalyticsContentProps {
   snapshot: Omit<StorageSnapshotInput, 'browserJunk' | 'nowMs'>;
   accentColor: string;
+  autoJunkState?: AutoJunkCleanupState;
+  onToggleAutoJunk?: (enabled: boolean) => void;
   onPurgeJunk: (categories: JunkCategoryId[]) => Promise<{
     ok: boolean;
     removedItems: number;
@@ -162,6 +166,8 @@ export function StorageAnalyticsPanel() {
     messagesByConversation,
     notifications,
     auditLogs,
+    autoJunkState,
+    setAutoJunkEnabled,
     purgeSystemJunkFiles,
   } = useApp();
 
@@ -206,6 +212,8 @@ export function StorageAnalyticsPanel() {
     <StorageAnalyticsContent
       snapshot={snapshot}
       accentColor={settings.accentColor}
+      autoJunkState={autoJunkState}
+      onToggleAutoJunk={setAutoJunkEnabled}
       onPurgeJunk={purgeSystemJunkFiles}
     />
   );
@@ -214,6 +222,8 @@ export function StorageAnalyticsPanel() {
 export function StorageAnalyticsContent({
   snapshot,
   accentColor,
+  autoJunkState = DEFAULT_AUTO_JUNK_CLEANUP_STATE,
+  onToggleAutoJunk,
   onPurgeJunk,
 }: StorageAnalyticsContentProps) {
   const [browserJunk, setBrowserJunk] = useState<BrowserJunkMetrics>(EMPTY_BROWSER_JUNK);
@@ -1198,6 +1208,34 @@ export function StorageAnalyticsContent({
               Clear Selection
             </button>
           </div>
+        </div>
+
+        {/* Automatic Junk Cleanup Schedule Toggle */}
+        <div className="rounded-xl border border-[#E9EBEF] dark:border-[#30333A] bg-[#FAFBFD] dark:bg-[#14161B] px-3.5 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div className="space-y-0.5 min-w-0">
+            <div className="text-xs font-semibold text-[#17191C] dark:text-[#F5F5F5]">
+              Automatic Junk File Cleanup
+            </div>
+            <div className="text-[11px] text-[#858B95]">
+              Automatically removes old junk every 6 hours while protecting all business data, recent 25 activity logs, and recent 15 alerts.
+            </div>
+            {autoJunkState.lastRunAt && (
+              <div className="text-[11px] font-mono-num text-[#6B7280] dark:text-[#8E95A2]">
+                Last run: {new Date(autoJunkState.lastRunAt).toLocaleString()} ·{' '}
+                {autoJunkState.totalRemovedItems} item{autoJunkState.totalRemovedItems === 1 ? '' : 's'} auto-cleaned
+              </div>
+            )}
+          </div>
+          <label className="inline-flex items-center gap-2 text-xs font-medium cursor-pointer shrink-0 select-none">
+            <input
+              type="checkbox"
+              checked={autoJunkState.enabled}
+              onChange={(e) => onToggleAutoJunk?.(e.target.checked)}
+              aria-label="Enable automatic junk file cleanup"
+              className="h-4 w-4 rounded border-[#D0D5DD] dark:border-[#3A3E47]"
+            />
+            <span>{autoJunkState.enabled ? 'Auto On' : 'Paused'}</span>
+          </label>
         </div>
 
         <div className="divide-y divide-[#E9EBEF] dark:divide-[#2B2E36] border-t border-b border-[#E9EBEF] dark:border-[#2B2E36]">

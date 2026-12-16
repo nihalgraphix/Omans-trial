@@ -114,7 +114,12 @@ import {
   measureJsonBytes,
   partitionAuditLogsForCleanup,
   partitionHeroSlidesForCleanup,
+  partitionNotificationsForAutoCleanup,
   partitionNotificationsForCleanup,
+  readAutoJunkCleanupState,
+  shouldTriggerAutoJunkCleanup,
+  writeAutoJunkCleanupState,
+  type AutoJunkCleanupState,
   type JunkCategoryId,
 } from '../utils/storageAnalytics';
 import {
@@ -500,7 +505,12 @@ export interface AppContextValue {
       onProgress?: (progress: { completed: number; total: number; stage: string }) => void;
     }
   ) => Promise<SystemResetResult>;
-  purgeSystemJunkFiles: (categories: JunkCategoryId[]) => Promise<{
+  autoJunkState: AutoJunkCleanupState;
+  setAutoJunkEnabled: (enabled: boolean) => void;
+  purgeSystemJunkFiles: (
+    categories: JunkCategoryId[],
+    options?: { silent?: boolean; autoRecentMode?: boolean }
+  ) => Promise<{
     ok: boolean;
     removedItems: number;
     freedBytes: number;
@@ -571,6 +581,10 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const [autoBackupState, setAutoBackupState] = useState<DailyAutoBackupState>(() =>
     readAutoBackupState()
   );
+  const [autoJunkState, setAutoJunkState] = useState<AutoJunkCleanupState>(() =>
+    readAutoJunkCleanupState()
+  );
+  const autoJunkInFlightRef = useRef(false);
   const [theme, setTheme] = useState<'light' | 'dark'>(() => {
     if (typeof window === 'undefined') return 'light';
     const saved = window.localStorage.getItem('verve_theme');
@@ -3934,8 +3948,19 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     [isSuperAdmin, currentUser, downloadFullBackupJson, notifyToast]
   );
 
+  const setAutoJunkEnabled = useCallback((enabled: boolean) => {
+    setAutoJunkState((prev) => {
+      const next: AutoJunkCleanupState = { ...prev, enabled };
+      writeAutoJunkCleanupState(next);
+      return next;
+    });
+  }, []);
+
   const purgeSystemJunkFiles = useCallback(
-    async (categories: JunkCategoryId[]) => {
+    async (
+      categories: JunkCategoryId[],
+      options?: { silent?: boolean; autoRecentMode?: boolean }
+    ) => {
       const byCategory: Record<JunkCategoryId, { items: number; bytes: number }> = {
         browser_cache: { items: 0, bytes: 0 },
         stale_notifications: { items: 0, bytes: 0 },
@@ -3960,10 +3985,12 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
 
       const categoryErrors: string[] = [];
 
-      // 1. Read & Archived Executive Notifications (isolated collection batch)
+      // 1. Notifications cleanup (autoRecentMode preserves unread alerts + newest 15 recent read alerts)
       if (selected.has('stale_notifications')) {
         try {
-          const { removable } = partitionNotificationsForCleanup(notifications);
+          const { removable } = options?.autoRecentMode
+            ? partitionNotificationsForAutoCleanup(notifications)
+            : partitionNotificationsForCleanup(notifications);
           const validRemovable = removable.filter((n) => isValidFirestoreDocId(n.id));
           if (validRemovable.length > 0) {
             const chunks = chunkArray(validRemovable, 300);
@@ -4021,7 +4048,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
               stripUndefined(slide as unknown as Record<string, unknown>)
             );
             const nowIso = new Date().toISOString();
-            if (selected.has('browser_cache')) {
+            if (selected.has('browser_cache') && !options?.autoRecentMode) {
               suppressNextBrandCacheRef.current = true;
             }
             const nextSettings: SiteSettings = {
@@ -4050,12 +4077,14 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         }
       }
 
-      // 4. Browser Cache & Temporary Client Files (run last so browser stays clean)
+      // 4. Browser Cache & Temporary Client Files
       if (selected.has('browser_cache')) {
         try {
-          const cacheReport = await clearAppCachesSafely();
-          // Preserve live accent styling in memory without re-writing cache
-          applyAccentTokensToDocument(settings.accentColor, false);
+          const cacheReport = await clearAppCachesSafely({
+            preserveRecentStartupCache: Boolean(options?.autoRecentMode),
+          });
+          // Preserve live accent styling in memory
+          applyAccentTokensToDocument(settings.accentColor, Boolean(options?.autoRecentMode));
           byCategory.browser_cache = {
             items: cacheReport.totalItemsCleared,
             bytes: cacheReport.freedBytes,
@@ -4072,15 +4101,17 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
 
       if (categoryErrors.length > 0) {
         const errorSummary = categoryErrors.join(' · ');
-        if (removedItems > 0) {
-          notifyToast(
-            'error',
-            `Cleaned ${removedItems} item${removedItems === 1 ? '' : 's'} (${formatStorageBytes(
-              freedBytes
-            )}), but some items could not be removed: ${errorSummary}`
-          );
-        } else {
-          notifyToast('error', `Junk cleanup failed: ${errorSummary}`);
+        if (!options?.silent) {
+          if (removedItems > 0) {
+            notifyToast(
+              'error',
+              `Cleaned ${removedItems} item${removedItems === 1 ? '' : 's'} (${formatStorageBytes(
+                freedBytes
+              )}), but some items could not be removed: ${errorSummary}`
+            );
+          } else {
+            notifyToast('error', `Junk cleanup failed: ${errorSummary}`);
+          }
         }
         return {
           ok: false,
@@ -4091,15 +4122,17 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         };
       }
 
-      if (removedItems > 0) {
-        notifyToast(
-          'success',
-          `Removed ${removedItems} junk item${removedItems === 1 ? '' : 's'} (${formatStorageBytes(
-            freedBytes
-          )} reclaimed). All business data kept safe.`
-        );
-      } else {
-        notifyToast('info', 'No junk files found in the selected categories.');
+      if (!options?.silent) {
+        if (removedItems > 0) {
+          notifyToast(
+            'success',
+            `Removed ${removedItems} junk item${removedItems === 1 ? '' : 's'} (${formatStorageBytes(
+              freedBytes
+            )} reclaimed). All business data kept safe.`
+          );
+        } else {
+          notifyToast('info', 'No junk files found in the selected categories.');
+        }
       }
 
       return {
@@ -4111,6 +4144,81 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     },
     [isSuperAdmin, currentUser, settings, notifications, auditLogs, notifyToast]
   );
+
+  // Automatic Scheduled Junk Cleanup (preserves all business data & last recent logs/alerts/startup cache)
+  const purgeSystemJunkRef = useRef(purgeSystemJunkFiles);
+  purgeSystemJunkRef.current = purgeSystemJunkFiles;
+
+  useEffect(() => {
+    if (!authReady || !autoJunkState.enabled) return;
+
+    const runScheduledAutoCleanup = async () => {
+      if (autoJunkInFlightRef.current) return;
+      const latest = readAutoJunkCleanupState();
+      if (!shouldTriggerAutoJunkCleanup(latest)) return;
+
+      autoJunkInFlightRef.current = true;
+      try {
+        if (isSignedIn && isSuperAdmin) {
+          const result = await purgeSystemJunkRef.current(
+            ['stale_notifications', 'old_audit_logs', 'inactive_hero_slides', 'browser_cache'],
+            { silent: true, autoRecentMode: true }
+          );
+          if (result.ok) {
+            const nextState: AutoJunkCleanupState = {
+              enabled: true,
+              lastRunAt: new Date().toISOString(),
+              lastRemovedItems: result.removedItems,
+              lastFreedBytes: result.freedBytes,
+              totalRemovedItems: latest.totalRemovedItems + result.removedItems,
+            };
+            writeAutoJunkCleanupState(nextState);
+            setAutoJunkState(nextState);
+            if (result.removedItems > 0) {
+              notifyToast(
+                'info',
+                `Auto-cleaned ${result.removedItems} junk item${
+                  result.removedItems === 1 ? '' : 's'
+                } (${formatStorageBytes(result.freedBytes)}); business data & recent history kept.`
+              );
+            }
+          }
+        } else {
+          const cacheReport = await clearAppCachesSafely({ preserveRecentStartupCache: true });
+          const nextState: AutoJunkCleanupState = {
+            enabled: true,
+            lastRunAt: new Date().toISOString(),
+            lastRemovedItems: cacheReport.totalItemsCleared,
+            lastFreedBytes: cacheReport.freedBytes,
+            totalRemovedItems: latest.totalRemovedItems + cacheReport.totalItemsCleared,
+          };
+          writeAutoJunkCleanupState(nextState);
+          setAutoJunkState(nextState);
+        }
+      } finally {
+        autoJunkInFlightRef.current = false;
+      }
+    };
+
+    const initialTimer = window.setTimeout(() => {
+      void runScheduledAutoCleanup();
+    }, 5500);
+    const intervalId = window.setInterval(() => {
+      void runScheduledAutoCleanup();
+    }, 30 * 60 * 1000);
+    const onVisible = () => {
+      if (document.visibilityState === 'visible') {
+        void runScheduledAutoCleanup();
+      }
+    };
+    document.addEventListener('visibilitychange', onVisible);
+
+    return () => {
+      window.clearTimeout(initialTimer);
+      window.clearInterval(intervalId);
+      document.removeEventListener('visibilitychange', onVisible);
+    };
+  }, [authReady, isSignedIn, isSuperAdmin, autoJunkState.enabled, notifyToast]);
 
   // --- Comprehensive Edit & Delete Operations Across All Saved Collections ---
   const adminEditOrder = useCallback(
@@ -4857,6 +4965,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     downloadFullBackupJson,
     restoreFullBackupJson,
     resetAndDeleteAllData,
+    autoJunkState,
+    setAutoJunkEnabled,
     purgeSystemJunkFiles,
     notifyToast,
   };

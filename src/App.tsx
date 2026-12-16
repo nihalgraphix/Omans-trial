@@ -434,8 +434,8 @@ function AppShell() {
       : [
           {
             id: 'qa-shop-catalog',
-            label: 'Browse Wholesale Catalog & Quick Order Pad',
-            keywords: 'catalog products quick order sku csv',
+            label: 'Browse Wholesale Catalog',
+            keywords: 'catalog products browse',
             run: () => handleNavigate('shop-products'),
           },
           {

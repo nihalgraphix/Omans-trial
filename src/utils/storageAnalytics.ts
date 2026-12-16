@@ -17,6 +17,7 @@ import type {
   UserProfile,
 } from '../types';
 import {
+  AUTO_JUNK_CLEANUP_STORAGE_KEY,
   estimateStorageBytes,
   partitionLocalStorageKeys,
   partitionSessionStorageKeys,
@@ -30,8 +31,84 @@ export type JunkCategoryId =
 
 export const AUDIT_LOG_KEEP_RECENT = 25;
 export const AUDIT_LOG_RETENTION_DAYS = 30;
+export const NOTIFICATION_AUTO_KEEP_RECENT = 15;
+export const NOTIFICATION_AUTO_RETENTION_DAYS = 14;
+export const AUTO_JUNK_CLEANUP_INTERVAL_MS = 6 * 60 * 60 * 1000;
 /** Standard Cloud Firestore free-tier (Spark) stored data capacity: 1 GiB (1,073,741,824 bytes). */
 export const CLOUD_STORAGE_CAPACITY_BYTES = 1024 * 1024 * 1024;
+
+export interface AutoJunkCleanupState {
+  enabled: boolean;
+  lastRunAt: string | null;
+  lastRemovedItems: number;
+  lastFreedBytes: number;
+  totalRemovedItems: number;
+}
+
+export const DEFAULT_AUTO_JUNK_CLEANUP_STATE: AutoJunkCleanupState = {
+  enabled: true,
+  lastRunAt: null,
+  lastRemovedItems: 0,
+  lastFreedBytes: 0,
+  totalRemovedItems: 0,
+};
+
+export function parseAutoJunkCleanupState(raw: string | null | undefined): AutoJunkCleanupState {
+  if (!raw) return { ...DEFAULT_AUTO_JUNK_CLEANUP_STATE };
+  try {
+    const parsed = JSON.parse(raw) as Partial<AutoJunkCleanupState> | null;
+    if (!parsed || typeof parsed !== 'object') {
+      return { ...DEFAULT_AUTO_JUNK_CLEANUP_STATE };
+    }
+    return {
+      enabled: typeof parsed.enabled === 'boolean' ? parsed.enabled : true,
+      lastRunAt: typeof parsed.lastRunAt === 'string' ? parsed.lastRunAt : null,
+      lastRemovedItems:
+        typeof parsed.lastRemovedItems === 'number' && Number.isFinite(parsed.lastRemovedItems)
+          ? Math.max(0, Math.round(parsed.lastRemovedItems))
+          : 0,
+      lastFreedBytes:
+        typeof parsed.lastFreedBytes === 'number' && Number.isFinite(parsed.lastFreedBytes)
+          ? Math.max(0, Math.round(parsed.lastFreedBytes))
+          : 0,
+      totalRemovedItems:
+        typeof parsed.totalRemovedItems === 'number' && Number.isFinite(parsed.totalRemovedItems)
+          ? Math.max(0, Math.round(parsed.totalRemovedItems))
+          : 0,
+    };
+  } catch {
+    return { ...DEFAULT_AUTO_JUNK_CLEANUP_STATE };
+  }
+}
+
+export function readAutoJunkCleanupState(): AutoJunkCleanupState {
+  if (typeof window === 'undefined') return { ...DEFAULT_AUTO_JUNK_CLEANUP_STATE };
+  try {
+    return parseAutoJunkCleanupState(window.localStorage.getItem(AUTO_JUNK_CLEANUP_STORAGE_KEY));
+  } catch {
+    return { ...DEFAULT_AUTO_JUNK_CLEANUP_STATE };
+  }
+}
+
+export function writeAutoJunkCleanupState(state: AutoJunkCleanupState): void {
+  if (typeof window === 'undefined') return;
+  try {
+    window.localStorage.setItem(AUTO_JUNK_CLEANUP_STORAGE_KEY, JSON.stringify(state));
+  } catch {
+    // Ignore restricted storage errors
+  }
+}
+
+export function shouldTriggerAutoJunkCleanup(
+  state: AutoJunkCleanupState,
+  nowMs: number = Date.now()
+): boolean {
+  if (!state.enabled) return false;
+  if (!state.lastRunAt) return true;
+  const lastMs = Date.parse(state.lastRunAt);
+  if (!Number.isFinite(lastMs)) return true;
+  return nowMs - lastMs >= AUTO_JUNK_CLEANUP_INTERVAL_MS;
+}
 
 export interface BrowserJunkMetrics {
   localCacheKeys: string[];
@@ -358,6 +435,51 @@ export function partitionNotificationsForCleanup(notifications: AppNotification[
     }
   }
   return { removable, active };
+}
+
+/**
+ * Automatic background cleanup retention policy ("except data & last recent data"):
+ * - Always keeps all unread alerts (`!n.read && !n.archived`).
+ * - Always preserves the newest `keepRecentRead` (15) non-archived read notifications within `retentionDays` (14 days).
+ * - Removes archived notifications and older/excess read notifications beyond the recent window.
+ */
+export function partitionNotificationsForAutoCleanup(
+  notifications: AppNotification[],
+  nowMs = Date.now(),
+  keepRecentRead = NOTIFICATION_AUTO_KEEP_RECENT,
+  retentionDays = NOTIFICATION_AUTO_RETENTION_DAYS
+): { removable: AppNotification[]; preserved: AppNotification[] } {
+  const cutoffMs = nowMs - retentionDays * 24 * 60 * 60 * 1000;
+  const removable: AppNotification[] = [];
+  const preserved: AppNotification[] = [];
+
+  const sortedReadNonArchived: AppNotification[] = [];
+  for (const n of notifications) {
+    if (n.archived) {
+      removable.push(n);
+    } else if (!n.read) {
+      preserved.push(n);
+    } else {
+      sortedReadNonArchived.push(n);
+    }
+  }
+
+  sortedReadNonArchived.sort(
+    (a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()
+  );
+
+  sortedReadNonArchived.forEach((n, idx) => {
+    const ts = new Date(n.createdAt).getTime();
+    const isExpired = Number.isFinite(ts) && ts < cutoffMs;
+    const isBeyondLimit = idx >= keepRecentRead;
+    if (isExpired || isBeyondLimit) {
+      removable.push(n);
+    } else {
+      preserved.push(n);
+    }
+  });
+
+  return { removable, preserved };
 }
 
 /**

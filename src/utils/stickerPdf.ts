@@ -4,12 +4,15 @@ import {
   encodeCode128B,
   formatStickerDate,
   formatStickerPriceDisplay,
-  STICKER_SIZE_PRESETS,
   type ProductStickerDraft,
-  type StickerSizeId,
 } from './barcode128';
 import { resolveBrandLogoUrl } from './brandLogo';
 import { buildStatementFilename } from './statementPdfBuilder';
+import {
+  computeStickerSheetLayout,
+  type StickerCutGuideStyle,
+  type StickerLayoutConfig,
+} from './stickerLayout';
 import { hexToRgb } from './themeColor';
 
 interface LoadedLogoAsset {
@@ -77,18 +80,44 @@ function drawStickerAt(
   h: number,
   draft: ProductStickerDraft,
   settings: SiteSettings,
-  logo: LoadedLogoAsset | null
+  logo: LoadedLogoAsset | null,
+  cutGuide: StickerCutGuideStyle = 'border'
 ) {
-  const scale = w / 75; // Base design calibrated cleanly at 75 x 50 mm
-  const pad = 2.6 * scale;
+  const scale = Math.min(w / 75, h / 50); // Proportional scale for any custom W x H
+  const pad = Math.max(1.8, 2.6 * scale);
   const innerW = w - pad * 2;
   const accent = hexToRgb(settings.accentColor || '#2563EB');
 
-  // Outer crisp label card
+  // Background fill
   doc.setFillColor(255, 255, 255);
-  doc.setDrawColor(210, 214, 222);
-  doc.setLineWidth(0.25);
-  doc.roundedRect(x, y, w, h, 1.8 * scale, 1.8 * scale, 'FD');
+  doc.roundedRect(x, y, w, h, 1.6 * scale, 1.6 * scale, 'F');
+
+  // Border / Cut Guide Styling
+  if (cutGuide === 'border') {
+    doc.setDrawColor(210, 214, 222);
+    doc.setLineWidth(0.25);
+    doc.roundedRect(x, y, w, h, 1.6 * scale, 1.6 * scale, 'S');
+  } else if (cutGuide === 'dashed') {
+    doc.setDrawColor(170, 176, 188);
+    doc.setLineWidth(0.22);
+    const pdfDoc = doc as unknown as { setLineDashPattern?: (a: number[], p: number) => void };
+    pdfDoc.setLineDashPattern?.([1.4, 1.2], 0);
+    doc.rect(x, y, w, h, 'S');
+    pdfDoc.setLineDashPattern?.([], 0);
+  } else if (cutGuide === 'crop_marks') {
+    const tick = Math.min(2.6, Math.max(1.4, 2 * scale));
+    doc.setDrawColor(120, 127, 140);
+    doc.setLineWidth(0.25);
+    // Top-left, Top-right, Bottom-left, Bottom-right ticks
+    doc.line(x, y, x + tick, y);
+    doc.line(x, y, x, y + tick);
+    doc.line(x + w - tick, y, x + w, y);
+    doc.line(x + w, y, x + w, y + tick);
+    doc.line(x, y + h, x + tick, y + h);
+    doc.line(x, y + h - tick, x, y + h);
+    doc.line(x + w - tick, y + h, x + w, y + h);
+    doc.line(x + w, y + h - tick, x + w, y + h);
+  }
 
   // Subtle top accent hairline
   doc.setFillColor(accent.r, accent.g, accent.b);
@@ -233,58 +262,44 @@ function drawStickerAt(
 export async function generateProductStickerPdf(
   draft: ProductStickerDraft,
   settings: SiteSettings,
-  options: { sizeId: StickerSizeId; copies: number }
+  layoutConfig: StickerLayoutConfig
 ): Promise<void> {
-  const spec = STICKER_SIZE_PRESETS[options.sizeId] || STICKER_SIZE_PRESETS['75x50'];
-  const copies = Math.max(1, Math.min(48, Math.round(options.copies || 1)));
+  const computed = computeStickerSheetLayout(layoutConfig);
   const logoUrl = resolveBrandLogoUrl(settings.logoUrl);
   const loadedLogo = draft.showLogo ? await loadLogoPngForPdf(logoUrl) : null;
 
-  if (copies === 1) {
-    // Exact physical label size PDF for 1:1 thermal or single-label printing
-    const doc = new jsPDF({
-      orientation: 'landscape',
-      unit: 'mm',
-      format: [spec.widthMm, spec.heightMm],
-    });
-    drawStickerAt(doc, 0, 0, spec.widthMm, spec.heightMm, draft, settings, loadedLogo);
-    doc.save(buildStatementFilename('Product-Sticker', draft.productName || draft.barcodeValue));
-    return;
-  }
+  const orientation =
+    computed.paperWidthMm >= computed.paperHeightMm ? 'landscape' : 'portrait';
+  const doc = new jsPDF({
+    orientation,
+    unit: 'mm',
+    format: [computed.paperWidthMm, computed.paperHeightMm],
+  });
 
-  // Multi-sticker A4 sheet PDF with crisp tiling & margins
-  const doc = new jsPDF({ orientation: 'portrait', unit: 'mm', format: 'a4' });
-  const pageW = 210;
-  const pageH = 297;
-  const marginX = 10;
-  const marginY = 12;
-  const gap = 4;
-
-  const cols = Math.max(1, Math.floor((pageW - marginX * 2 + gap) / (spec.widthMm + gap)));
-  const rowsPerPage = Math.max(1, Math.floor((pageH - marginY * 2 + gap) / (spec.heightMm + gap)));
-  const perPage = cols * rowsPerPage;
-
-  const gridTotalW = cols * spec.widthMm + (cols - 1) * gap;
-  const startX = (pageW - gridTotalW) / 2;
-
-  for (let i = 0; i < copies; i++) {
-    if (i > 0 && i % perPage === 0) {
-      doc.addPage();
+  let currentPage = 0;
+  for (const placement of computed.placements) {
+    while (currentPage < placement.pageIndex) {
+      doc.addPage([computed.paperWidthMm, computed.paperHeightMm], orientation);
+      currentPage += 1;
     }
-    const indexOnPage = i % perPage;
-    const col = indexOnPage % cols;
-    const row = Math.floor(indexOnPage / cols);
-    const x = startX + col * (spec.widthMm + gap);
-    const y = marginY + row * (spec.heightMm + gap);
-    drawStickerAt(doc, x, y, spec.widthMm, spec.heightMm, draft, settings, loadedLogo);
+    drawStickerAt(
+      doc,
+      placement.xMm,
+      placement.yMm,
+      placement.wMm,
+      placement.hMm,
+      draft,
+      settings,
+      loadedLogo,
+      computed.cutGuide
+    );
   }
 
-  doc.save(
-    buildStatementFilename(
-      `Product-Stickers-${copies}x`,
-      draft.productName || draft.barcodeValue
-    )
-  );
+  const labelTag = computed.isThermalSingle
+    ? `Product-Sticker-${computed.copies}x`
+    : `Sticker-Sheet-${computed.paperId.toUpperCase()}-${computed.copies}x`;
+
+  doc.save(buildStatementFilename(labelTag, draft.productName || draft.barcodeValue));
 }
 
 function escapeHtml(raw: string): string {
@@ -307,17 +322,17 @@ function buildBarcodeSvgMarkup(value: string): string {
 }
 
 /**
- * Prints 1 or more stickers cleanly via a hidden same-origin iframe (never uses window.open).
+ * Prints 1 or more stickers cleanly via a hidden same-origin iframe (never uses window.open),
+ * positioned strictly using the exact ComputedStickerSheetLayout geometry.
  */
 export async function printProductStickerSheet(
   draft: ProductStickerDraft,
   settings: SiteSettings,
-  options: { sizeId: StickerSizeId; copies: number }
+  layoutConfig: StickerLayoutConfig
 ): Promise<boolean> {
   if (typeof document === 'undefined') return false;
 
-  const spec = STICKER_SIZE_PRESETS[options.sizeId] || STICKER_SIZE_PRESETS['75x50'];
-  const copies = Math.max(1, Math.min(48, Math.round(options.copies || 1)));
+  const computed = computeStickerSheetLayout(layoutConfig);
   const logoUrl = resolveBrandLogoUrl(settings.logoUrl);
   const priceDisplay = formatStickerPriceDisplay(
     draft.priceText,
@@ -333,46 +348,66 @@ export async function printProductStickerSheet(
     .filter(Boolean)
     .join(' | ');
 
-  const singleStickerCardHtml = `
-    <div class="sticker-card">
-      <div class="accent-bar"></div>
-      <div class="sticker-header">
-        ${
-          draft.showLogo
-            ? `<img class="sticker-logo" src="${escapeHtml(logoUrl)}" alt="${escapeHtml(settings.brandName || "Oman's")}" />`
-            : `<span></span>`
-        }
-        <div class="sticker-price">${escapeHtml(priceDisplay)}</div>
-      </div>
-      <div class="sticker-name">${escapeHtml(draft.productName || "Oman's Product")}</div>
-      <div class="sticker-dates">
-        <span class="pkd">PKD: <strong>${escapeHtml(formatStickerDate(draft.packedDate))}</strong></span>
-        <span class="exp">EXP: <strong>${escapeHtml(formatStickerDate(draft.expiryDate))}</strong></span>
-      </div>
-      <div class="sticker-barcode-wrap">
-        <div class="sticker-barcode-svg">${barcodeSvg}</div>
-        <div class="sticker-barcode-text">${escapeHtml(encodedText)}</div>
-      </div>
+  const singleStickerInnerHtml = `
+    <div class="accent-bar"></div>
+    <div class="sticker-header">
       ${
-        draft.showAddress && addrParts
-          ? `<div class="sticker-footer">${escapeHtml(addrParts)}</div>`
-          : ''
+        draft.showLogo
+          ? `<img class="sticker-logo" src="${escapeHtml(logoUrl)}" alt="${escapeHtml(settings.brandName || "Oman's")}" />`
+          : `<span></span>`
       }
+      <div class="sticker-price">${escapeHtml(priceDisplay)}</div>
     </div>
+    <div class="sticker-name">${escapeHtml(draft.productName || "Oman's Product")}</div>
+    <div class="sticker-dates">
+      <span class="pkd">PKD: <strong>${escapeHtml(formatStickerDate(draft.packedDate))}</strong></span>
+      <span class="exp">EXP: <strong>${escapeHtml(formatStickerDate(draft.expiryDate))}</strong></span>
+    </div>
+    <div class="sticker-barcode-wrap">
+      <div class="sticker-barcode-svg">${barcodeSvg}</div>
+      <div class="sticker-barcode-text">${escapeHtml(encodedText)}</div>
+    </div>
+    ${
+      draft.showAddress && addrParts
+        ? `<div class="sticker-footer">${escapeHtml(addrParts)}</div>`
+        : ''
+    }
+    ${
+      computed.cutGuide === 'crop_marks'
+        ? '<span class="crop tl"></span><span class="crop tr"></span><span class="crop bl"></span><span class="crop br"></span>'
+        : ''
+    }
   `;
 
-  const cardsHtml = Array.from({ length: copies }, () => singleStickerCardHtml).join('');
-  const pageRule =
-    copies === 1
-      ? `@page { size: ${spec.widthMm}mm ${spec.heightMm}mm; margin: 0; }`
-      : `@page { size: A4 portrait; margin: 10mm; }`;
+  // Group placements page-by-page with exact absolute mm positioning
+  const pagesMap = new Map<number, typeof computed.placements>();
+  for (const p of computed.placements) {
+    const arr = pagesMap.get(p.pageIndex) || [];
+    arr.push(p);
+    pagesMap.set(p.pageIndex, arr);
+  }
 
-  const scaleFactor = spec.widthMm / 75;
+  const pagesHtml = Array.from(pagesMap.entries())
+    .sort((a, b) => a[0] - b[0])
+    .map(([, items]) => {
+      const stickers = items
+        .map(
+          (item) =>
+            `<div class="sticker-card guide-${computed.cutGuide}" style="left:${item.xMm}mm;top:${item.yMm}mm;width:${item.wMm}mm;height:${item.hMm}mm;">${singleStickerInnerHtml}</div>`
+        )
+        .join('');
+      return `<div class="print-page">${stickers}</div>`;
+    })
+    .join('');
+
+  const pageRule = `@page { size: ${computed.paperWidthMm}mm ${computed.paperHeightMm}mm; margin: 0; }`;
+  const scaleFactor = Math.min(computed.stickerWidthMm / 75, computed.stickerHeightMm / 50);
+
   const htmlDoc = `<!doctype html>
 <html>
 <head>
 <meta charset="utf-8" />
-<title>${escapeHtml(draft.productName)} - Sticker</title>
+<title>${escapeHtml(draft.productName)} - Sticker Layout</title>
 <style>
   ${pageRule}
   * { box-sizing: border-box; margin: 0; padding: 0; }
@@ -383,28 +418,48 @@ export async function printProductStickerSheet(
     -webkit-print-color-adjust: exact;
     print-color-adjust: exact;
   }
-  .sheet {
-    ${
-      copies === 1
-        ? `width: ${spec.widthMm}mm; height: ${spec.heightMm}mm;`
-        : `display: flex; flex-wrap: wrap; gap: 4mm; justify-content: flex-start; align-content: flex-start;`
-    }
+  .print-page {
+    position: relative;
+    width: ${computed.paperWidthMm}mm;
+    height: ${computed.paperHeightMm}mm;
+    overflow: hidden;
+    page-break-after: always;
+    break-after: page;
+  }
+  .print-page:last-child {
+    page-break-after: auto;
+    break-after: auto;
   }
   .sticker-card {
-    width: ${spec.widthMm}mm;
-    height: ${spec.heightMm}mm;
+    position: absolute;
     padding: ${(2.4 * scaleFactor).toFixed(2)}mm ${(2.8 * scaleFactor).toFixed(2)}mm;
-    border: 0.25mm solid #d2d6de;
-    border-radius: ${(1.6 * scaleFactor).toFixed(2)}mm;
     background: #ffffff;
     display: flex;
     flex-direction: column;
     justify-content: space-between;
-    position: relative;
     overflow: hidden;
-    page-break-inside: avoid;
-    break-inside: avoid;
   }
+  .sticker-card.guide-border {
+    border: 0.25mm solid #d2d6de;
+    border-radius: ${(1.6 * scaleFactor).toFixed(2)}mm;
+  }
+  .sticker-card.guide-dashed {
+    border: 0.22mm dashed #9ca3af;
+  }
+  .sticker-card.guide-none,
+  .sticker-card.guide-crop_marks {
+    border: none;
+  }
+  .crop {
+    position: absolute;
+    width: 2mm;
+    height: 2mm;
+    pointer-events: none;
+  }
+  .crop.tl { top: 0; left: 0; border-top: 0.25mm solid #6b7280; border-left: 0.25mm solid #6b7280; }
+  .crop.tr { top: 0; right: 0; border-top: 0.25mm solid #6b7280; border-right: 0.25mm solid #6b7280; }
+  .crop.bl { bottom: 0; left: 0; border-bottom: 0.25mm solid #6b7280; border-left: 0.25mm solid #6b7280; }
+  .crop.br { bottom: 0; right: 0; border-bottom: 0.25mm solid #6b7280; border-right: 0.25mm solid #6b7280; }
   .accent-bar {
     position: absolute;
     top: 0;
@@ -488,7 +543,7 @@ export async function printProductStickerSheet(
 </style>
 </head>
 <body>
-  <div class="sheet">${cardsHtml}</div>
+  ${pagesHtml}
 </body>
 </html>`;
 

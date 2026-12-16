@@ -2,6 +2,8 @@ import { AUTO_BACKUP_STORAGE_KEY } from './backup';
 import { BRAND_CACHE_KEY } from './brandLogo';
 import { ACCENT_CACHE_KEY } from './themeColor';
 
+export const AUTO_JUNK_CLEANUP_STORAGE_KEY = 'omans_auto_junk_cleanup_v1';
+
 /**
  * Keys that represent essential user preferences, operational config, or auth state
  * and must NEVER be deleted when clearing temporary app cache.
@@ -11,6 +13,16 @@ export const PROTECTED_LOCAL_STORAGE_KEYS = new Set<string>([
   'omans_theme',
   'theme',
   AUTO_BACKUP_STORAGE_KEY,
+  AUTO_JUNK_CLEANUP_STORAGE_KEY,
+]);
+
+/**
+ * Tiny startup cache keys preserved during background auto-clean so first-paint
+ * brand identity and accent styling remain instant ("last recent data").
+ */
+export const STARTUP_RECENT_CACHE_KEYS = new Set<string>([
+  BRAND_CACHE_KEY,
+  ACCENT_CACHE_KEY,
 ]);
 
 /**
@@ -84,11 +96,16 @@ export function isDisposableCacheKey(key: string): boolean {
 /**
  * Splits localStorage keys into disposable cache keys to clear vs needed keys to keep.
  */
-export function partitionLocalStorageKeys(allKeys: string[]): StoragePartition {
+export function partitionLocalStorageKeys(
+  allKeys: string[],
+  options?: { preserveRecentStartupCache?: boolean }
+): StoragePartition {
   const removable: string[] = [];
   const preserved: string[] = [];
   for (const key of allKeys) {
-    if (isDisposableCacheKey(key)) {
+    if (options?.preserveRecentStartupCache && STARTUP_RECENT_CACHE_KEYS.has(key)) {
+      preserved.push(key);
+    } else if (isDisposableCacheKey(key)) {
       removable.push(key);
     } else {
       preserved.push(key);
@@ -190,7 +207,9 @@ export function inspectAppCacheSummary(): CacheInspectionSummary {
  * - Active Firebase Authentication session & IndexedDB auth tokens
  * - Light/Dark theme preference & daily auto-backup configuration
  */
-export async function clearAppCachesSafely(): Promise<ClearCacheReport> {
+export async function clearAppCachesSafely(options?: {
+  preserveRecentStartupCache?: boolean;
+}): Promise<ClearCacheReport> {
   const report: ClearCacheReport = {
     clearedLocalKeys: [],
     preservedLocalKeys: [],
@@ -207,7 +226,7 @@ export async function clearAppCachesSafely(): Promise<ClearCacheReport> {
   // 1. Clear only disposable localStorage cache keys
   try {
     const allLocalKeys = collectStorageKeys(window.localStorage);
-    const { removable, preserved } = partitionLocalStorageKeys(allLocalKeys);
+    const { removable, preserved } = partitionLocalStorageKeys(allLocalKeys, options);
     report.preservedLocalKeys = preserved;
     for (const key of removable) {
       clearedEntries.push([key, window.localStorage.getItem(key)]);
@@ -231,11 +250,20 @@ export async function clearAppCachesSafely(): Promise<ClearCacheReport> {
     // Ignore storage access errors
   }
 
-  // 3. Clear Web Cache Storage API buckets (stale HTTP/asset caches) without touching IndexedDB/Firestore
+  // 3. Clear Web Cache Storage API buckets (preserving active PWA offline buckets during background auto-clean)
   try {
     if ('caches' in window && typeof window.caches?.keys === 'function') {
       const bucketNames = await window.caches.keys();
       for (const name of bucketNames) {
+        const lower = name.toLowerCase();
+        const isActivePwaBucket =
+          lower.includes('workbox-precache') ||
+          lower.includes('google-fonts-cache') ||
+          lower.includes('gstatic-fonts-cache') ||
+          lower.includes('static-images-cache');
+        if (options?.preserveRecentStartupCache && isActivePwaBucket) {
+          continue;
+        }
         const deleted = await window.caches.delete(name);
         if (deleted) {
           report.clearedCacheBuckets.push(name);
