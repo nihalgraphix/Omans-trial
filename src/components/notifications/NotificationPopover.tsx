@@ -273,7 +273,7 @@ export function NotificationPopover({
             exit={{ opacity: 0, scale: 0.96, y: -6 }}
             transition={LIQUID_SPRING}
             style={{ transformOrigin: 'top right' }}
-            className="fixed left-3 right-3 top-[68px] sm:absolute sm:left-auto sm:right-0 sm:top-full sm:mt-3 sm:w-[416px] sm:max-w-[416px] z-50"
+            className="fixed left-3 right-3 top-[60px] sm:absolute sm:left-auto sm:right-0 sm:top-full sm:mt-3 sm:w-[416px] sm:max-w-[416px] z-50"
           >
           {/* Upward caret pointer anchored under the bell button on tablet/desktop */}
           <div
@@ -282,7 +282,7 @@ export function NotificationPopover({
           />
 
           {/* Floating card container */}
-          <div className="relative rounded-2xl bg-white dark:bg-[#191B20] border border-[#E6E8EE] dark:border-[#30333A] shadow-[0_20px_54px_-12px_rgba(16,17,20,0.18)] dark:shadow-[0_24px_60px_-12px_rgba(0,0,0,0.65)] overflow-hidden">
+          <div className="relative max-h-[calc(100dvh-8.25rem)] sm:max-h-[82vh] flex flex-col rounded-2xl bg-white dark:bg-[#191B20] border border-[#E6E8EE] dark:border-[#30333A] shadow-[0_20px_54px_-12px_rgba(16,17,20,0.18)] dark:shadow-[0_24px_60px_-12px_rgba(0,0,0,0.65)] overflow-hidden">
             {/* Header */}
             <div className="px-5 pt-4 pb-3 flex items-center justify-between gap-3">
               <h2 className="text-[15px] font-semibold tracking-[-0.01em] text-[#17191C] dark:text-[#F5F5F5]">

@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { AnimatePresence, MotionConfig, motion } from 'motion/react';
 import {
   Activity,
@@ -214,6 +214,11 @@ function AppShell() {
   const [paymentsTabFocus, setPaymentsTabFocus] = useState<UnifiedFinanceTab | null>(null);
   const [chatShopFocus, setChatShopFocus] = useState<string | null>(null);
   const [catalogCategoryFocus, setCatalogCategoryFocus] = useState<string | null>(null);
+  const lastNonMessagesTabRef = useRef<string>(isSuperAdmin ? 'overview' : 'shop-products');
+
+  useEffect(() => {
+    lastNonMessagesTabRef.current = isSuperAdmin ? 'overview' : 'shop-products';
+  }, [isSuperAdmin]);
 
   // Sync browser back/forward button with ?product= deep-link
   useEffect(() => {
@@ -620,6 +625,7 @@ function AppShell() {
 
   const handleNavigate = (tab: string) => {
     if (!isSuperAdmin && !SHOP_ALLOWED_TABS.has(tab)) {
+      lastNonMessagesTabRef.current = 'shop-products';
       setActiveTab('shop-products');
       setSelectedProductId(null);
       syncProductUrlParam(null);
@@ -631,6 +637,7 @@ function AppShell() {
       syncProductUrlParam(null);
     }
     if (tab === 'ledgers' || tab === 'payments') {
+      lastNonMessagesTabRef.current = 'payments';
       setPaymentsTabFocus('collections');
       setLedgerShopFocus(null);
       setActiveTab('payments');
@@ -638,14 +645,19 @@ function AppShell() {
       return;
     }
     if (tab === 'shop-ledger') {
+      lastNonMessagesTabRef.current = 'shop-dues';
       setActiveTab('shop-dues');
       setMobileNavOpen(false);
       return;
     }
     if (tab === 'intelligence') {
+      lastNonMessagesTabRef.current = 'overview';
       setActiveTab('overview');
       setMobileNavOpen(false);
       return;
+    }
+    if (tab !== 'messages' && tab !== 'notifications') {
+      lastNonMessagesTabRef.current = tab;
     }
     setActiveTab(tab);
     setMobileNavOpen(false);
@@ -719,6 +731,7 @@ function AppShell() {
       return (
         <MessagesView
           initialShopId={chatShopFocus}
+          onBack={() => handleNavigate(lastNonMessagesTabRef.current)}
           onNavigate={handleNavigate}
           onOpenLedger={openShopPaymentsInHub}
         />
@@ -1051,8 +1064,16 @@ function AppShell() {
     </div>
   );
 
+  const isMessagesView = activeTab === 'messages' && isSignedIn;
+
   return (
-    <div className="min-h-screen flex bg-[#F7F8FA] dark:bg-[#101114] text-[#17191C] dark:text-[#F5F5F5]">
+    <div
+      className={
+        isMessagesView
+          ? 'h-[100dvh] md:min-h-screen md:h-auto overflow-hidden md:overflow-visible flex bg-[#F7F8FA] dark:bg-[#101114] text-[#17191C] dark:text-[#F5F5F5]'
+          : 'min-h-screen flex bg-[#F7F8FA] dark:bg-[#101114] text-[#17191C] dark:text-[#F5F5F5]'
+      }
+    >
       <LiquidSmoothScroll scrollKey={`${isSuperAdmin ? 'admin' : 'shop'}-${activeTab}`} />
       {/* Desktop Sidebar */}
       <aside
@@ -1090,8 +1111,12 @@ function AppShell() {
       </AnimatePresence>
 
       {/* Main Column */}
-      <div className="flex-1 min-w-0 flex flex-col">
-        <header className="sticky top-0 z-30 glass-surface border-b border-[#E9EBEF] dark:border-[#30333A] px-3 sm:px-6 h-14 sm:h-16 flex items-center justify-between gap-2 sm:gap-3">
+      <div className="flex-1 min-w-0 min-h-0 flex flex-col">
+        <header
+          className={`${
+            isMessagesView ? 'hidden md:flex' : 'flex'
+          } sticky top-0 z-30 glass-surface border-b border-[#E9EBEF] dark:border-[#30333A] px-3 sm:px-6 h-[52px] sm:h-16 items-center justify-between gap-2 sm:gap-3 shrink-0`}
+        >
           <LiquidScrollProgress />
           <div className="flex items-center gap-2 sm:gap-3 min-w-0 flex-1">
             <button
@@ -1321,119 +1346,116 @@ function AppShell() {
           </div>
         </header>
 
-        {(() => {
-          const isMessagesView = activeTab === 'messages' && isSignedIn;
-          return (
-            <main
+        <main
+          className={
+            isMessagesView
+              ? 'flex-1 flex flex-col w-full min-w-0 min-h-0 p-0 h-full md:h-[calc(100dvh-4rem)] overflow-hidden'
+              : 'flex-1 p-3.5 sm:p-6 lg:p-8 pb-[calc(6rem+env(safe-area-inset-bottom,0px))] md:pb-8 max-w-[1600px] w-full mx-auto min-w-0'
+          }
+        >
+          <AnimatePresence mode="wait">
+            <motion.div
+              key={`${isSuperAdmin ? 'admin' : 'shop'}-${activeTab}-${
+                activeTab === 'shop-product-detail' ? selectedProductId || '' : ''
+              }`}
+              initial={PAGE_TRANSITION.initial}
+              animate={PAGE_TRANSITION.animate}
+              exit={PAGE_TRANSITION.exit}
               className={
                 isMessagesView
-                  ? 'flex-1 flex flex-col w-full min-w-0 p-0 h-[calc(100dvh-3.5rem-4.25rem)] md:h-[calc(100dvh-4rem)] overflow-hidden'
-                  : 'flex-1 p-3.5 sm:p-6 lg:p-8 pb-24 md:pb-8 max-w-[1600px] w-full mx-auto min-w-0'
+                  ? 'liquid-page-stage flex-1 flex flex-col min-h-0 w-full h-full'
+                  : 'liquid-page-stage'
               }
             >
-              <AnimatePresence mode="wait">
-                <motion.div
-                  key={`${isSuperAdmin ? 'admin' : 'shop'}-${activeTab}-${
-                    activeTab === 'shop-product-detail' ? selectedProductId || '' : ''
-                  }`}
-                  initial={PAGE_TRANSITION.initial}
-                  animate={PAGE_TRANSITION.animate}
-                  exit={PAGE_TRANSITION.exit}
-                  className={
-                    isMessagesView
-                      ? 'liquid-page-stage flex-1 flex flex-col min-h-0 w-full h-full'
-                      : 'liquid-page-stage'
-                  }
-                >
-                  {renderContent()}
-                </motion.div>
-              </AnimatePresence>
-            </main>
-          );
-        })()}
+              {renderContent()}
+            </motion.div>
+          </AnimatePresence>
+        </main>
 
-        <LiquidBackToTop />
+        <LiquidBackToTop hidden={isMessagesView} />
         <OfflineIndicator />
 
-        {/* Mobile Floating Translucent Liquid Glass Bottom Dock */}
-        <div className="md:hidden fixed bottom-2 inset-x-0 z-40 px-3 pb-safe pointer-events-none flex justify-center">
-          <nav
-            aria-label="Mobile quick navigation"
-            className="pointer-events-auto w-full max-w-[420px] rounded-2xl liquid-glass-dock px-1.5 py-1 relative overflow-hidden"
-          >
-            {/* Subtle top glass specular sheen */}
-            <span
-              aria-hidden="true"
-              className="pointer-events-none absolute inset-x-7 top-0 h-[1px] bg-gradient-to-r from-transparent via-white/90 dark:via-white/45 to-transparent"
-            />
-            <div className="grid grid-cols-5 h-[48px] items-center gap-0.5 relative">
-              {(isSuperAdmin
-                ? [
-                    { id: 'overview', label: 'Overview', icon: LayoutDashboard, badge: 0 },
-                    { id: 'orders', label: 'Orders', icon: ShoppingBag, badge: pendingOrdersCount },
-                    { id: 'products', label: 'Products', icon: Package, badge: 0 },
-                    { id: 'payments', label: 'Payments', icon: Banknote, badge: 0 },
-                  ]
-                : [
-                    { id: 'shop-products', label: 'Catalog', icon: Package, badge: 0 },
-                    { id: 'shop-categories', label: 'Categories', icon: FolderKanban, badge: 0 },
-                    { id: 'shop-cart', label: 'Cart', icon: ShoppingCart, badge: cartCount },
-                    { id: 'shop-dues', label: 'Due', icon: Wallet, badge: 0 },
-                  ]
-              ).map((item) => {
-                const Icon = item.icon;
-                const isActive =
-                  activeTab === item.id ||
-                  (activeTab === 'shop-product-detail' && item.id === 'shop-products');
-                return (
-                  <button
-                    key={item.id}
-                    type="button"
-                    aria-label={item.label}
-                    title={item.label}
-                    aria-current={isActive ? 'page' : undefined}
-                    onClick={() => handleNavigate(item.id)}
-                    className={`relative flex flex-col items-center justify-center gap-0.5 min-h-[44px] px-1 rounded-xl transition-colors duration-150 active:scale-95 ${
-                      isActive
-                        ? 'text-[var(--accent)]'
-                        : 'text-[#5A6170] dark:text-[#A8B0BE] hover:text-[var(--accent)]'
-                    }`}
-                  >
-                    {isActive && (
-                      <motion.span
-                        layoutId="mobile-dock-active-lens"
-                        transition={{ type: 'spring', stiffness: 420, damping: 32 }}
-                        aria-hidden="true"
-                        className="pointer-events-none absolute inset-0.5 rounded-xl liquid-glass-lens"
-                      />
-                    )}
-                    <span className="relative z-10 flex items-center justify-center">
-                      <Icon className="w-[18px] h-[18px]" strokeWidth={isActive ? 2.25 : 1.85} />
-                      {item.badge > 0 && (
-                        <span className="absolute -top-1.5 -right-2.5 min-w-[15px] h-[15px] px-1 rounded-full bg-[var(--accent)] text-[var(--accent-foreground)] text-[9px] font-mono-num font-semibold flex items-center justify-center shadow-xs">
-                          {item.badge}
-                        </span>
+        {/* Mobile Floating Translucent Liquid Glass Bottom Dock (hidden inside active full-screen chat) */}
+        {!isMessagesView && (
+          <div className="md:hidden fixed bottom-2 inset-x-0 z-40 px-3 pb-safe pointer-events-none flex justify-center">
+            <nav
+              aria-label="Mobile quick navigation"
+              className="pointer-events-auto w-full max-w-[420px] rounded-2xl liquid-glass-dock px-1.5 py-1 relative overflow-hidden"
+            >
+              {/* Subtle top glass specular sheen */}
+              <span
+                aria-hidden="true"
+                className="pointer-events-none absolute inset-x-7 top-0 h-[1px] bg-gradient-to-r from-transparent via-white/90 dark:via-white/45 to-transparent"
+              />
+              <div className="grid grid-cols-5 h-[46px] items-center gap-0.5 relative">
+                {(isSuperAdmin
+                  ? [
+                      { id: 'overview', label: 'Overview', icon: LayoutDashboard, badge: 0 },
+                      { id: 'orders', label: 'Orders', icon: ShoppingBag, badge: pendingOrdersCount },
+                      { id: 'products', label: 'Products', icon: Package, badge: 0 },
+                      { id: 'payments', label: 'Payments', icon: Banknote, badge: 0 },
+                    ]
+                  : [
+                      { id: 'shop-products', label: 'Catalog', icon: Package, badge: 0 },
+                      { id: 'shop-categories', label: 'Categories', icon: FolderKanban, badge: 0 },
+                      { id: 'shop-cart', label: 'Cart', icon: ShoppingCart, badge: cartCount },
+                      { id: 'shop-dues', label: 'Due', icon: Wallet, badge: 0 },
+                    ]
+                ).map((item) => {
+                  const Icon = item.icon;
+                  const isActive =
+                    activeTab === item.id ||
+                    (activeTab === 'shop-product-detail' && item.id === 'shop-products');
+                  return (
+                    <button
+                      key={item.id}
+                      type="button"
+                      aria-label={item.label}
+                      title={item.label}
+                      aria-current={isActive ? 'page' : undefined}
+                      onClick={() => handleNavigate(item.id)}
+                      className={`relative flex flex-col items-center justify-center gap-0.5 min-h-[44px] px-1 rounded-xl transition-colors duration-150 active:scale-95 ${
+                        isActive
+                          ? 'text-[var(--accent)] dark:text-white'
+                          : 'text-[#5A6170] dark:text-[#A8B0BE] hover:text-[var(--accent)] dark:hover:text-white'
+                      }`}
+                    >
+                      {isActive && (
+                        <motion.span
+                          layoutId="mobile-dock-active-lens"
+                          transition={{ type: 'spring', stiffness: 420, damping: 32 }}
+                          aria-hidden="true"
+                          className="pointer-events-none absolute inset-0.5 rounded-xl liquid-glass-lens"
+                        />
                       )}
-                    </span>
-                    <span className="relative z-10 text-[10px] font-medium leading-none tracking-tight truncate max-w-full">
-                      {item.label}
-                    </span>
-                  </button>
-                );
-              })}
-              <button
-                type="button"
-                aria-label="Menu"
-                title="Menu"
-                onClick={() => setMobileNavOpen(true)}
-                className="relative flex flex-col items-center justify-center gap-0.5 min-h-[44px] px-1 rounded-xl text-[#5A6170] dark:text-[#A8B0BE] hover:text-[#111318] dark:hover:text-white transition-colors duration-150 active:scale-95"
-              >
-                <Menu className="w-[18px] h-[18px]" strokeWidth={1.85} />
-                <span className="text-[10px] font-medium leading-none tracking-tight">Menu</span>
-              </button>
-            </div>
-          </nav>
-        </div>
+                      <span className="relative z-10 flex items-center justify-center">
+                        <Icon className="w-[18px] h-[18px]" strokeWidth={isActive ? 2.25 : 1.85} />
+                        {item.badge > 0 && (
+                          <span className="absolute -top-1.5 -right-2.5 min-w-[15px] h-[15px] px-1 rounded-full bg-[var(--accent)] text-[var(--accent-foreground)] text-[9px] font-mono-num font-semibold flex items-center justify-center shadow-xs">
+                            {item.badge}
+                          </span>
+                        )}
+                      </span>
+                      <span className="relative z-10 text-[10px] font-medium leading-none tracking-tight truncate max-w-full">
+                        {item.label}
+                      </span>
+                    </button>
+                  );
+                })}
+                <button
+                  type="button"
+                  aria-label="Menu"
+                  title="Menu"
+                  onClick={() => setMobileNavOpen(true)}
+                  className="relative flex flex-col items-center justify-center gap-0.5 min-h-[44px] px-1 rounded-xl text-[#5A6170] dark:text-[#A8B0BE] hover:text-[#111318] dark:hover:text-white transition-colors duration-150 active:scale-95"
+                >
+                  <Menu className="w-[18px] h-[18px]" strokeWidth={1.85} />
+                  <span className="text-[10px] font-medium leading-none tracking-tight">Menu</span>
+                </button>
+              </div>
+            </nav>
+          </div>
+        )}
       </div>
 
       {/* Global Search & Command Palette */}

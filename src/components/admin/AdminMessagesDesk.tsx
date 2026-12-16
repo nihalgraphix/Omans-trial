@@ -87,6 +87,7 @@ export interface AdminMessagesDeskProps {
   conversations: Conversation[];
   messagesByConversation: Record<string, ChatMessage[]>;
   initialShopId?: string | null;
+  onBack?: () => void;
   onNavigate?: (tab: string) => void;
   onOpenLedger?: (shopId: string) => void;
   sendChatMessage: (params: {
@@ -147,6 +148,7 @@ export function AdminMessagesDesk({
   conversations,
   messagesByConversation,
   initialShopId,
+  onBack,
   onNavigate,
   onOpenLedger,
   sendChatMessage,
@@ -1129,7 +1131,7 @@ export function AdminMessagesDesk({
   return (
     <div data-lenis-prevent className="w-full h-full flex-1 flex flex-col min-h-0">
       {/* Unified 3-Column Full-Bleed Messaging Desk covering <main> */}
-      <div className="w-full h-full flex-1 min-h-0 bg-white dark:bg-[#16181D] overflow-hidden flex flex-col lg:flex-row pb-[74px] md:pb-0">
+      <div className="w-full h-full flex-1 min-h-0 bg-white dark:bg-[#16181D] overflow-hidden flex flex-col lg:flex-row">
         {/* COLUMN 1: Left Thread Sidebar */}
         <aside
           aria-label="Shop conversations"
@@ -1138,8 +1140,18 @@ export function AdminMessagesDesk({
           } w-full lg:w-[276px] xl:w-[292px] shrink-0 lg:border-r border-[#E9EBEF] dark:border-[#262932] flex-col bg-white dark:bg-[#16181D] h-full min-h-0`}
         >
           {/* Left Header: Filter Dropdown + Broadcast Trigger */}
-          <div className="h-14 px-4 border-b border-[#E9EBEF] dark:border-[#262932] flex items-center justify-between gap-2 shrink-0 relative">
-            <div className="relative">
+          <div className="h-14 px-3 sm:px-4 border-b border-[#E9EBEF] dark:border-[#262932] flex items-center justify-between gap-2 shrink-0 relative">
+            <div className="relative flex items-center gap-2">
+              {onBack && (
+                <button
+                  type="button"
+                  onClick={onBack}
+                  aria-label="Back to dashboard"
+                  className="md:hidden w-9 h-9 rounded-full border border-[#E9EBEF] dark:border-[#30333A] bg-[#F7F8FA] dark:bg-[#1E2128] flex items-center justify-center text-[#17191C] dark:text-[#F5F6F8] shrink-0"
+                >
+                  <ArrowLeft className="w-4 h-4" />
+                </button>
+              )}
               <button
                 type="button"
                 onClick={() => setFilterDropdownOpen((v) => !v)}
@@ -1341,7 +1353,7 @@ export function AdminMessagesDesk({
                 type="button"
                 onClick={() => setMobilePane('list')}
                 aria-label="Back to conversations"
-                className="lg:hidden p-1.5 -ml-1.5 rounded-lg text-[#525866] hover:bg-[#F4F5F7] dark:hover:bg-[#22252E]"
+                className="lg:hidden w-9 h-9 -ml-1 rounded-full border border-[#E9EBEF] dark:border-[#30333A] bg-[#F7F8FA] dark:bg-[#1E2128] flex items-center justify-center text-[#17191C] dark:text-[#F5F6F8] shrink-0"
               >
                 <ArrowLeft className="w-4 h-4" />
               </button>
@@ -1938,10 +1950,10 @@ export function AdminMessagesDesk({
             <div ref={streamEndRef} />
           </div>
 
-          {/* Bottom Composer Dock (Matching reference layout) */}
+          {/* Bottom Composer Dock */}
           <form
             onSubmit={handleSend}
-            className="px-4 sm:px-5 py-3.5 border-t border-[#E9EBEF] dark:border-[#262932] bg-white dark:bg-[#16181D] space-y-2 shrink-0"
+            className="px-3 sm:px-5 pt-2.5 pb-[max(0.75rem,env(safe-area-inset-bottom,0px))] sm:py-3.5 border-t border-[#E9EBEF] dark:border-[#262932] bg-white dark:bg-[#16181D] space-y-2 shrink-0"
           >
             {/* Blocked Banner */}
             {activeConversation?.blocked && (
@@ -2150,7 +2162,7 @@ export function AdminMessagesDesk({
                       : 'Type your message...'
                   }
                   aria-label="Type your message"
-                  className="flex-1 min-w-0 w-full py-1.5 text-sm bg-transparent text-[#17191C] dark:text-[#F5F6F8] placeholder:text-[#9AA0AA] resize-none max-h-28 outline-none disabled:opacity-50"
+                  className="flex-1 min-w-0 w-full py-1.5 text-base sm:text-sm bg-transparent text-[#17191C] dark:text-[#F5F6F8] placeholder:text-[#9AA0AA] resize-none max-h-28 outline-none disabled:opacity-50"
                 />
 
                 {/* Right-side inline composer icons matching reference: +, Emoji, Mic, Paperclip */}

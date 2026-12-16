@@ -2,7 +2,9 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Archive,
   ArchiveRestore,
+  ArrowLeft,
   ArrowRight,
+  ArrowUp,
   Bell,
   Check,
   CheckCheck,
@@ -10,14 +12,14 @@ import {
   Edit3,
   FileText,
   Image as ImageIcon,
-  Megaphone,
   MessageSquare,
+  Package,
   Paperclip,
   Pin,
   PinOff,
+  Plus,
   Reply,
   Search,
-  Send,
   ShieldCheck,
   Smile,
   Sparkles,
@@ -27,9 +29,9 @@ import {
 import { useApp } from '../../contexts/AppContext';
 import type { AppNotification, ChatMessage } from '../../types';
 import {
-  ADMIN_QUICK_REPLIES,
   compressChatImageFile,
   filterChatMessages,
+  formatChatBubbleTimestamp,
   groupMessagesByDate,
   QUICK_REACTION_EMOJIS,
   SHOP_QUICK_REPLIES,
@@ -48,10 +50,12 @@ import { AdminMessagesDesk } from '../../components/admin/AdminMessagesDesk';
 
 export function MessagesView({
   initialShopId,
+  onBack,
   onNavigate,
   onOpenLedger,
 }: {
   initialShopId?: string | null;
+  onBack?: () => void;
   onNavigate?: (tab: string) => void;
   onOpenLedger?: (shopId: string) => void;
 }) {
@@ -93,6 +97,7 @@ export function MessagesView({
         conversations={conversations}
         messagesByConversation={messagesByConversation}
         initialShopId={initialShopId}
+        onBack={onBack}
         onNavigate={onNavigate}
         onOpenLedger={onOpenLedger}
         sendChatMessage={sendChatMessage}
@@ -109,18 +114,16 @@ export function MessagesView({
     );
   }
 
-  return (
-    <ShopMessagesViewInner initialShopId={initialShopId} />
-  );
+  return <ShopMessagesViewInner onBack={onBack} />;
 }
 
-function ShopMessagesViewInner({ initialShopId }: { initialShopId?: string | null }) {
+function ShopMessagesViewInner({ onBack }: { onBack?: () => void }) {
   const {
     currentUser,
-    isSuperAdmin,
     settings,
     users,
     orders,
+    products,
     conversations,
     messagesByConversation,
     sendChatMessage,
@@ -128,27 +131,19 @@ function ShopMessagesViewInner({ initialShopId }: { initialShopId?: string | nul
     deleteChatMessage,
     togglePinChatMessage,
     toggleReactChatMessage,
-    broadcastChatMessage,
     markConversationRead,
     subscribeToConversation,
     notifyToast,
   } = useApp();
 
-  const shops = useMemo(() => users.filter((u) => u.role !== 'super_admin'), [users]);
   const adminUser = useMemo(() => users.find((u) => u.role === 'super_admin'), [users]);
+  const activeShopId = currentUser?.uid || '';
 
-  const [selectedShopId, setSelectedShopId] = useState<string>(() => {
-    if (!isSuperAdmin && currentUser) return currentUser.uid;
-    return initialShopId || conversations[0]?.shopId || shops[0]?.uid || '';
-  });
-
-  // Sidebar search & unread filter (Super Admin)
-  const [shopSearch, setShopSearch] = useState('');
-  const [sidebarFilter, setSidebarFilter] = useState<'all' | 'unread'>('all');
-
-  // Thread search & category filter
+  // Header search & filter drawer toggle
+  const [searchToolsOpen, setSearchToolsOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
   const [threadFilter, setThreadFilter] = useState<ChatMessageFilter>('all');
+  const [contextCardDismissed, setContextCardDismissed] = useState(false);
 
   // Composer state
   const [draft, setDraft] = useState('');
@@ -160,7 +155,7 @@ function ShopMessagesViewInner({ initialShopId }: { initialShopId?: string | nul
   } | null>(null);
   const [attachmentError, setAttachmentError] = useState<string | null>(null);
   const [replyingTo, setReplyingTo] = useState<ChatMessage | null>(null);
-  const [showQuickReplies, setShowQuickReplies] = useState(false);
+  const [showComposerTools, setShowComposerTools] = useState(false);
   const [sending, setSending] = useState(false);
 
   // Message interactions
@@ -173,67 +168,27 @@ function ShopMessagesViewInner({ initialShopId }: { initialShopId?: string | nul
   const [savingMsgEdit, setSavingMsgEdit] = useState(false);
   const [deletingMsg, setDeletingMsg] = useState<ChatMessage | null>(null);
 
-  // Admin Broadcast modal
-  const [broadcastOpen, setBroadcastOpen] = useState(false);
-  const [broadcastText, setBroadcastText] = useState('');
-  const [broadcastShopIds, setBroadcastShopIds] = useState<string[]>([]);
-  const [sendingBroadcast, setSendingBroadcast] = useState(false);
-
   const streamEndRef = useRef<HTMLDivElement | null>(null);
   const composerRef = useRef<HTMLTextAreaElement | null>(null);
 
-  useEffect(() => {
-    if (isSuperAdmin && initialShopId) {
-      setSelectedShopId(initialShopId);
-    }
-  }, [isSuperAdmin, initialShopId]);
-
-  useEffect(() => {
-    if (isSuperAdmin && !selectedShopId && (conversations[0]?.shopId || shops[0]?.uid)) {
-      setSelectedShopId(conversations[0]?.shopId || shops[0]?.uid || '');
-    }
-  }, [isSuperAdmin, selectedShopId, conversations, shops]);
-
-  const activeShopId = isSuperAdmin ? selectedShopId : currentUser?.uid || '';
-  const activeShop = useMemo(
-    () => shops.find((s) => s.uid === activeShopId),
-    [shops, activeShopId]
-  );
-
-  // Reset per-thread transient composer state when switching threads
   useEffect(() => {
     setReplyingTo(null);
     setReactionPickerMsgId(null);
     setShowPinnedList(false);
   }, [activeShopId]);
 
-  const adminAvatarUrl = isSuperAdmin
-    ? currentUser?.avatarUrl || adminUser?.avatarUrl || settings.adminAvatarUrl
-    : settings.adminAvatarUrl;
-  const adminDisplayName = isSuperAdmin
-    ? currentUser?.fullName || settings.adminDisplayName || 'Super Administrator'
-    : settings.adminDisplayName || `${settings.brandName} Admin Desk`;
-  const adminRoleTitle = isSuperAdmin
-    ? currentUser?.businessTitle || 'Super Administrator'
-    : settings.adminTitle || 'Support & Dispatch';
+  const adminAvatarUrl = adminUser?.avatarUrl || settings.adminAvatarUrl;
+  const adminDisplayName =
+    settings.adminDisplayName || `${settings.brandName || 'Wholesale'} Support`;
+  const adminRoleTitle = settings.adminTitle || 'Support & Dispatch';
 
-  const shopAvatarUrl = isSuperAdmin ? activeShop?.avatarUrl : currentUser?.avatarUrl;
-  const shopDisplayName = isSuperAdmin
-    ? activeShop?.shopName ||
-      activeShop?.fullName ||
-      conversations.find((c) => c.shopId === activeShopId)?.shopName ||
-      'Select a shop'
-    : currentUser?.shopName || currentUser?.fullName || 'Shop';
+  const shopDisplayName = currentUser?.shopName || currentUser?.fullName || 'Shop';
 
   const activeConversation = useMemo(
     () => conversations.find((c) => c.shopId === activeShopId),
     [conversations, activeShopId]
   );
-  const activeUnreadCount = activeConversation
-    ? isSuperAdmin
-      ? activeConversation.unreadByAdmin
-      : activeConversation.unreadByShop
-    : 0;
+  const activeUnreadCount = activeConversation ? activeConversation.unreadByShop : 0;
 
   useEffect(() => {
     if (activeShopId) {
@@ -264,7 +219,6 @@ function ShopMessagesViewInner({ initialShopId }: { initialShopId?: string | nul
     [filteredMessages]
   );
 
-  // Auto-scroll to latest message when new messages arrive in unfiltered view
   useEffect(() => {
     if (!searchQuery.trim() && threadFilter === 'all') {
       streamEndRef.current?.scrollIntoView({ behavior: 'smooth', block: 'end' });
@@ -272,7 +226,11 @@ function ShopMessagesViewInner({ initialShopId }: { initialShopId?: string | nul
   }, [rawMessages.length, activeShopId, searchQuery, threadFilter]);
 
   const relevantOrders = useMemo(
-    () => orders.filter((o) => o.shopId === activeShopId).slice(0, 15),
+    () =>
+      orders
+        .filter((o) => o.shopId === activeShopId)
+        .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime())
+        .slice(0, 15),
     [orders, activeShopId]
   );
 
@@ -284,40 +242,30 @@ function ShopMessagesViewInner({ initialShopId }: { initialShopId?: string | nul
     return map;
   }, [orders]);
 
-  // Sorted & filtered shop list for Executive Admin sidebar
-  const sortedFilteredShops = useMemo(() => {
-    const convByShop = new Map(conversations.map((c) => [c.shopId, c]));
-    const q = shopSearch.trim().toLowerCase();
-    return [...shops]
-      .filter((s) => {
-        const conv = convByShop.get(s.uid);
-        if (sidebarFilter === 'unread' && !(conv && conv.unreadByAdmin > 0)) return false;
-        if (!q) return true;
-        return (
-          (s.shopName || '').toLowerCase().includes(q) ||
-          s.fullName.toLowerCase().includes(q) ||
-          (s.phone || '').toLowerCase().includes(q) ||
-          (conv?.lastMessage || '').toLowerCase().includes(q)
-        );
-      })
-      .sort((a, b) => {
-        const ca = convByShop.get(a.uid);
-        const cb = convByShop.get(b.uid);
-        const ua = ca?.unreadByAdmin ?? 0;
-        const ub = cb?.unreadByAdmin ?? 0;
-        if (ua !== ub) return ub - ua;
-        const ta = ca?.updatedAt ? new Date(ca.updatedAt).getTime() : 0;
-        const tb = cb?.updatedAt ? new Date(cb.updatedAt).getTime() : 0;
-        return tb - ta;
-      });
-  }, [shops, conversations, shopSearch, sidebarFilter]);
+  const productsById = useMemo(() => {
+    const map: Record<string, (typeof products)[number]> = {};
+    products.forEach((p) => {
+      map[p.id] = p;
+    });
+    return map;
+  }, [products]);
 
-  const totalUnreadShops = useMemo(
-    () => conversations.filter((c) => c.unreadByAdmin > 0).length,
-    [conversations]
+  const latestActiveOrder = useMemo(() => {
+    return (
+      relevantOrders.find(
+        (o) => o.status === 'Pending' || o.status === 'Approved' || o.status === 'Amendment Requested'
+      ) || relevantOrders[0]
+    );
+  }, [relevantOrders]);
+
+  const mediaCount = useMemo(
+    () => rawMessages.filter((m) => Boolean(m.attachmentName || m.attachmentUrl)).length,
+    [rawMessages]
   );
-
-  const quickReplies = isSuperAdmin ? ADMIN_QUICK_REPLIES : SHOP_QUICK_REPLIES;
+  const orderRefCount = useMemo(
+    () => rawMessages.filter((m) => Boolean(m.orderNumber)).length,
+    [rawMessages]
+  );
 
   const jumpToMessage = (messageId: string) => {
     setThreadFilter('all');
@@ -337,10 +285,9 @@ function ShopMessagesViewInner({ initialShopId }: { initialShopId?: string | nul
     if ((!draft.trim() && !attachment) || !activeShopId || sending) return;
     setSending(true);
     try {
-      const targetShop = shops.find((s) => s.uid === activeShopId);
       await sendChatMessage({
         shopId: activeShopId,
-        shopName: targetShop?.shopName || currentUser?.shopName || 'Wholesale Shop',
+        shopName: currentUser?.shopName || 'Wholesale Shop',
         text: draft.trim() || `Shared attachment: ${attachment?.name}`,
         orderNumber: linkedOrder || undefined,
         attachmentName: attachment?.name,
@@ -359,7 +306,7 @@ function ShopMessagesViewInner({ initialShopId }: { initialShopId?: string | nul
       setAttachment(null);
       setAttachmentError(null);
       setReplyingTo(null);
-      setShowQuickReplies(false);
+      setShowComposerTools(false);
     } finally {
       setSending(false);
     }
@@ -414,278 +361,186 @@ function ShopMessagesViewInner({ initialShopId }: { initialShopId?: string | nul
     }
   };
 
-  const openBroadcastModal = () => {
-    setBroadcastShopIds(shops.filter((s) => s.accountStatus === 'active').map((s) => s.uid));
-    setBroadcastText('');
-    setBroadcastOpen(true);
-  };
-
-  const handleSendBroadcast = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!broadcastText.trim() || broadcastShopIds.length === 0) return;
-    setSendingBroadcast(true);
-    try {
-      const count = await broadcastChatMessage({
-        shopIds: broadcastShopIds,
-        text: broadcastText.trim(),
-      });
-      if (count > 0) {
-        setBroadcastOpen(false);
-        setBroadcastText('');
-      }
-    } finally {
-      setSendingBroadcast(false);
-    }
-  };
-
-  const mediaCount = useMemo(
-    () => rawMessages.filter((m) => Boolean(m.attachmentName || m.attachmentUrl)).length,
-    [rawMessages]
-  );
-  const orderRefCount = useMemo(
-    () => rawMessages.filter((m) => Boolean(m.orderNumber)).length,
-    [rawMessages]
-  );
+  const toolsExpanded = searchToolsOpen || Boolean(searchQuery.trim()) || threadFilter !== 'all';
 
   return (
-    <div data-lenis-prevent className="w-full h-full flex-1 flex flex-col min-h-0">
-      <div className="w-full h-full flex-1 min-h-0 grid grid-cols-1 lg:grid-cols-12 bg-white dark:bg-[#191B20] overflow-hidden pb-[74px] md:pb-0">
-        {isSuperAdmin && (
-          <div className="lg:col-span-4 lg:border-r border-[#E9EBEF] dark:border-[#30333A] p-4 flex flex-col gap-3 min-h-0 h-full">
-            <div className="flex items-center justify-between gap-2 px-0.5">
-              <div className="text-xs font-semibold text-[#858B95]">
-                Shop Conversations ({shops.length})
-              </div>
-              <div className="inline-flex p-0.5 rounded-lg bg-[#F7F8FA] dark:bg-[#101114] border border-[#E9EBEF] dark:border-[#30333A]">
-                <button
-                  type="button"
-                  onClick={() => setSidebarFilter('all')}
-                  className={`px-2 py-1 text-[11px] font-medium rounded-md transition-colors ${
-                    sidebarFilter === 'all'
-                      ? 'bg-white dark:bg-[#191B20] text-[#17191C] dark:text-white shadow-xs'
-                      : 'text-[#858B95]'
-                  }`}
-                >
-                  All
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setSidebarFilter('unread')}
-                  className={`px-2 py-1 text-[11px] font-medium rounded-md transition-colors ${
-                    sidebarFilter === 'unread'
-                      ? 'bg-white dark:bg-[#191B20] text-[#17191C] dark:text-white shadow-xs'
-                      : 'text-[#858B95]'
-                  }`}
-                >
-                  Unread ({totalUnreadShops})
-                </button>
-              </div>
-            </div>
+    <div
+      data-lenis-prevent
+      className="w-full h-full flex-1 flex flex-col min-h-0 bg-[#F7F8FA] dark:bg-[#101114] overflow-hidden"
+    >
+      {/* Top Chat Bar matching clean centered mobile chat aesthetic */}
+      <header className="shrink-0 bg-white dark:bg-[#191B20] border-b border-[#E9EBEF] dark:border-[#2C2F37]">
+        <div className="h-16 px-3.5 sm:px-6 flex items-center justify-between gap-2.5 max-w-4xl mx-auto w-full">
+          {/* Left slot: circular back button on mobile (< md), admin avatar on desktop */}
+          <div className="flex items-center gap-2.5 shrink-0">
+            {onBack && (
+              <button
+                type="button"
+                onClick={onBack}
+                aria-label="Back to shop"
+                className="md:hidden w-10 h-10 rounded-full bg-[#F7F8FA] dark:bg-[#22252B] border border-[#E9EBEF] dark:border-[#30333A] flex items-center justify-center text-[#17191C] dark:text-[#F5F5F5] hover:border-[var(--accent)] transition-colors"
+              >
+                <ArrowLeft className="w-[18px] h-[18px]" />
+              </button>
+            )}
+            <UserAvatar
+              src={adminAvatarUrl}
+              name={adminDisplayName}
+              fallbackName={settings.brandName}
+              size="md"
+              tone="accent"
+              className="hidden md:inline-flex"
+            />
+          </div>
 
-            <div className="relative">
-              <Search className="w-3.5 h-3.5 text-[#858B95] absolute left-3 top-1/2 -translate-y-1/2" />
-              <input
-                type="text"
-                value={shopSearch}
-                onChange={(e) => setShopSearch(e.target.value)}
-                placeholder="Filter shops or recent text..."
-                aria-label="Filter shop conversations"
-                className="w-full pl-8 pr-3 py-1.5 text-xs rounded-xl border border-[#E9EBEF] dark:border-[#30333A] bg-[#F7F8FA] dark:bg-[#101114]"
+          {/* Center slot: Contact identity + quiet online status */}
+          <div className="flex-1 min-w-0 text-center md:text-left px-1">
+            <div className="inline-flex items-center justify-center md:justify-start gap-1 max-w-full">
+              <h2 className="text-[15px] sm:text-base font-semibold tracking-tight text-[#17191C] dark:text-[#F5F5F5] truncate">
+                {adminDisplayName}
+              </h2>
+              <ShieldCheck
+                className="w-3.5 h-3.5 text-[var(--accent)] shrink-0"
+                aria-label="Verified Desk"
               />
             </div>
-
-            <div className="space-y-1.5 flex-1 min-h-0 overflow-y-auto pr-0.5">
-              {sortedFilteredShops.length === 0 ? (
-                <p className="text-xs text-[#858B95] text-center py-8">
-                  {sidebarFilter === 'unread' ? 'No unread shop threads.' : 'No matching shops found.'}
-                </p>
-              ) : (
-                sortedFilteredShops.map((shop) => {
-                  const conv = conversations.find((c) => c.shopId === shop.uid);
-                  const active = activeShopId === shop.uid;
-                  return (
-                    <button
-                      key={shop.uid}
-                      type="button"
-                      onClick={() => setSelectedShopId(shop.uid)}
-                      className={`w-full text-left p-2.5 rounded-xl transition-colors flex items-center justify-between gap-2.5 ${
-                        active
-                          ? 'bg-[var(--accent-soft)] text-[#17191C] dark:text-white'
-                          : 'hover:bg-[#F7F8FA] dark:hover:bg-[#22252B]'
-                      }`}
-                    >
-                      <div className="flex items-center gap-2.5 min-w-0">
-                        <UserAvatar
-                          src={shop.avatarUrl}
-                          name={shop.shopName || shop.fullName}
-                          fallbackName={shop.fullName}
-                          size="md"
-                          tone={active ? 'accent' : 'neutral'}
-                        />
-                        <div className="min-w-0">
-                          <div className="text-sm font-semibold truncate">
-                            {shop.shopName || shop.fullName}
-                          </div>
-                          <p className="text-xs text-[#858B95] truncate mt-0.5">
-                            {conv?.lastMessage || shop.ownerName || shop.fullName || 'Start conversation'}
-                          </p>
-                        </div>
-                      </div>
-                      <div className="flex flex-col items-end gap-0.5 shrink-0">
-                        {conv?.updatedAt && (
-                          <span className="text-[10px] font-mono-num text-[#858B95]">
-                            {new Date(conv.updatedAt).toLocaleTimeString([], {
-                              hour: '2-digit',
-                              minute: '2-digit',
-                            })}
-                          </span>
-                        )}
-                        {conv && conv.unreadByAdmin > 0 && (
-                          <span className="text-[11px] font-mono-num font-semibold text-[var(--accent)]">
-                            {conv.unreadByAdmin} new
-                          </span>
-                        )}
-                      </div>
-                    </button>
-                  );
-                })
-              )}
-            </div>
+            <p className="text-[11px] text-[#858B95] dark:text-[#A1A5AE] truncate leading-tight">
+              online · {adminRoleTitle}
+            </p>
           </div>
-        )}
 
-        <div
-          className={`${
-            isSuperAdmin ? 'lg:col-span-8' : 'lg:col-span-12'
-          } flex flex-col flex-1 min-h-0 h-full overflow-hidden bg-white dark:bg-[#191B20]`}
-        >
-          {/* Chat Header */}
-          <div className="px-4 sm:px-5 py-3.5 border-b border-[#E9EBEF] dark:border-[#30333A] space-y-3">
-            <div className="flex flex-wrap items-center justify-between gap-3">
-              <div className="flex items-center gap-3 min-w-0">
-                {isSuperAdmin ? (
-                  <UserAvatar
-                    src={activeShop?.avatarUrl}
-                    name={shopDisplayName}
-                    fallbackName={activeShop?.fullName}
-                    size="md"
-                    tone="dark"
-                  />
-                ) : (
-                  <UserAvatar
-                    src={adminAvatarUrl}
-                    name={adminDisplayName}
-                    fallbackName={settings.brandName}
-                    size="md"
-                    tone="accent"
-                  />
-                )}
-                <div className="min-w-0">
-                  <div className="flex items-center gap-1.5">
-                    <h2 className="text-sm sm:text-base font-semibold truncate">
-                      {isSuperAdmin ? shopDisplayName : adminDisplayName}
-                    </h2>
-                    {!isSuperAdmin && (
-                      <ShieldCheck
-                        className="w-4 h-4 text-[var(--accent)] shrink-0"
-                        aria-label="Verified Administrator"
-                      />
-                    )}
-                  </div>
-                  <p className="text-xs text-[#858B95] truncate">
-                    {isSuperAdmin
-                      ? activeShop
-                        ? `${activeShop.ownerName || activeShop.fullName}${activeShop.phone ? ` · ${activeShop.phone}` : ''} · ${activeShop.businessTitle}`
-                        : 'Direct wholesale thread'
-                      : `${adminRoleTitle} · ${settings.brandName} Private Desk`}
-                  </p>
-                </div>
-              </div>
+          {/* Right slot: Search/filter toggle button + right-side circular avatar on mobile */}
+          <div className="flex items-center gap-2 shrink-0">
+            <button
+              type="button"
+              onClick={() => setSearchToolsOpen((v) => !v)}
+              aria-label={toolsExpanded ? 'Close message filters' : 'Search or filter messages'}
+              aria-expanded={toolsExpanded}
+              title="Search & filter messages"
+              className={`w-10 h-10 rounded-full border flex items-center justify-center transition-colors ${
+                toolsExpanded
+                  ? 'border-[var(--accent)] bg-[var(--accent-soft)] text-[var(--accent)]'
+                  : 'border-[#E9EBEF] dark:border-[#30333A] bg-[#F7F8FA] dark:bg-[#22252B] text-[#525866] dark:text-[#A1A5AE] hover:text-[#17191C] dark:hover:text-white'
+              }`}
+            >
+              {toolsExpanded ? <X className="w-4 h-4" /> : <Search className="w-4 h-4" />}
+            </button>
+            <UserAvatar
+              src={adminAvatarUrl}
+              name={adminDisplayName}
+              fallbackName={settings.brandName}
+              size="md"
+              tone="accent"
+              className="md:hidden"
+            />
+          </div>
+        </div>
 
-              <div className="relative w-full sm:w-52">
-                <Search className="w-3.5 h-3.5 text-[#858B95] absolute left-3 top-1/2 -translate-y-1/2" />
+        {/* Collapsible Search & Filter Toolbar */}
+        {toolsExpanded && (
+          <div className="px-3.5 sm:px-6 pb-3 pt-1 border-t border-[#F0F1F5] dark:border-[#262932] max-w-4xl mx-auto w-full space-y-2">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+              <div className="relative flex-1">
+                <Search className="w-3.5 h-3.5 text-[#858B95] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
                 <input
                   type="text"
                   value={searchQuery}
                   onChange={(e) => setSearchQuery(e.target.value)}
-                  placeholder="Search in thread..."
+                  placeholder="Search messages or order #..."
                   aria-label="Search messages"
-                  className="w-full pl-8 pr-3 py-1.5 text-xs rounded-xl border border-[#E9EBEF] dark:border-[#30333A] bg-[#F7F8FA] dark:bg-[#22252B]"
+                  className="w-full pl-8 pr-8 py-1.5 text-base sm:text-xs rounded-xl border border-[#E9EBEF] dark:border-[#30333A] bg-[#F7F8FA] dark:bg-[#101114]"
                 />
-              </div>
-            </div>
-
-            {/* Thread Filter Tabs */}
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <div className="inline-flex items-center gap-1 p-1 rounded-xl bg-[#F7F8FA] dark:bg-[#101114] border border-[#E9EBEF] dark:border-[#30333A]">
-                {(
-                  [
-                    { key: 'all', label: `All (${rawMessages.length})` },
-                    { key: 'pinned', label: `Pinned (${pinnedMessages.length})` },
-                    { key: 'orders', label: `Orders (${orderRefCount})` },
-                    { key: 'media', label: `Media (${mediaCount})` },
-                  ] as { key: ChatMessageFilter; label: string }[]
-                ).map((tab) => (
+                {searchQuery && (
                   <button
-                    key={tab.key}
                     type="button"
-                    onClick={() => setThreadFilter(tab.key)}
-                    className={`px-2.5 py-1 text-[11px] font-medium rounded-lg transition-colors whitespace-nowrap ${
-                      threadFilter === tab.key
-                        ? 'bg-white dark:bg-[#191B20] text-[#17191C] dark:text-white shadow-xs'
-                        : 'text-[#858B95] hover:text-[#17191C] dark:hover:text-white'
-                    }`}
+                    onClick={() => setSearchQuery('')}
+                    aria-label="Clear search"
+                    className="absolute right-2.5 top-1/2 -translate-y-1/2 text-[#858B95] hover:text-[#17191C] dark:hover:text-white"
                   >
-                    {tab.label}
+                    <X className="w-3.5 h-3.5" />
                   </button>
-                ))}
+                )}
               </div>
-              {(searchQuery || threadFilter !== 'all') && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    setSearchQuery('');
-                    setThreadFilter('all');
-                  }}
-                  className="text-xs text-[var(--accent)] hover:underline"
-                >
-                  Reset filters
-                </button>
-              )}
+
+              <div className="flex items-center justify-between sm:justify-end gap-2">
+                <div className="inline-flex items-center gap-1 p-1 rounded-xl bg-[#F7F8FA] dark:bg-[#101114] border border-[#E9EBEF] dark:border-[#30333A] overflow-x-auto max-w-full">
+                  {(
+                    [
+                      { key: 'all', label: `All (${rawMessages.length})` },
+                      { key: 'pinned', label: `Pinned (${pinnedMessages.length})` },
+                      { key: 'orders', label: `Orders (${orderRefCount})` },
+                      { key: 'media', label: `Media (${mediaCount})` },
+                    ] as { key: ChatMessageFilter; label: string }[]
+                  ).map((tab) => (
+                    <button
+                      key={tab.key}
+                      type="button"
+                      onClick={() => setThreadFilter(tab.key)}
+                      className={`px-2.5 py-1 text-[11px] font-medium rounded-lg transition-colors whitespace-nowrap ${
+                        threadFilter === tab.key
+                          ? 'bg-white dark:bg-[#191B20] text-[#17191C] dark:text-white shadow-xs'
+                          : 'text-[#858B95] hover:text-[#17191C] dark:hover:text-white'
+                      }`}
+                    >
+                      {tab.label}
+                    </button>
+                  ))}
+                </div>
+                {(searchQuery || threadFilter !== 'all') && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setSearchQuery('');
+                      setThreadFilter('all');
+                    }}
+                    className="text-xs font-medium text-[var(--accent)] hover:underline whitespace-nowrap"
+                  >
+                    Reset
+                  </button>
+                )}
+              </div>
             </div>
           </div>
+        )}
+      </header>
 
-          {/* Pinned Messages Banner */}
-          {pinnedMessages.length > 0 && (
-            <div className="px-4 sm:px-5 py-2.5 border-b border-[#E9EBEF] dark:border-[#30333A] bg-[#F7F8FA]/85 dark:bg-[#101114]/60">
+      {/* Scrollable Chat Stream */}
+      <div className="flex-1 min-h-0 overflow-y-auto px-3 sm:px-6 py-3 sm:py-5">
+        <div className="max-w-3xl mx-auto w-full space-y-4">
+          {/* Pinned Message Card OR Active Order Reference Card (matches clean white product card below header in reference) */}
+          {pinnedMessages.length > 0 ? (
+            <div className="rounded-[20px] bg-white dark:bg-[#191B20] border border-[#EAECEF] dark:border-[#30333A] shadow-[0_4px_16px_rgba(16,17,20,0.04)] p-3">
               <div className="flex items-center justify-between gap-3">
                 <button
                   type="button"
                   onClick={() => jumpToMessage(pinnedMessages[pinnedMessages.length - 1].id)}
-                  className="flex items-center gap-2 text-left min-w-0 flex-1 hover:opacity-80"
+                  className="flex items-center gap-3 text-left min-w-0 flex-1 hover:opacity-85"
                 >
-                  <Pin className="w-3.5 h-3.5 text-[var(--accent)] shrink-0" />
-                  <div className="min-w-0">
-                    <div className="text-[11px] font-semibold text-[var(--accent)]">
-                      Pinned Message{pinnedMessages.length > 1 ? `s (${pinnedMessages.length})` : ''}
-                    </div>
-                    <p className="text-xs text-[#17191C] dark:text-[#F5F5F5] truncate">
+                  <div className="w-11 h-11 rounded-2xl bg-[var(--accent-soft)] text-[var(--accent)] flex items-center justify-center shrink-0">
+                    <Pin className="w-4 h-4" />
+                  </div>
+                  <div className="min-w-0 flex-1">
+                    <div className="text-xs font-semibold text-[#17191C] dark:text-[#F5F5F5] truncate">
                       {pinnedMessages[pinnedMessages.length - 1].text}
-                    </p>
+                    </div>
+                    <div className="text-[11px] text-[#858B95] font-mono-num mt-0.5">
+                      Pinned{pinnedMessages.length > 1 ? ` (${pinnedMessages.length})` : ''} ·{' '}
+                      {formatChatBubbleTimestamp(pinnedMessages[pinnedMessages.length - 1].createdAt)}
+                    </div>
                   </div>
                 </button>
                 {pinnedMessages.length > 1 && (
                   <button
                     type="button"
                     onClick={() => setShowPinnedList((v) => !v)}
-                    className="text-[11px] font-medium text-[#858B95] hover:text-[#17191C] dark:hover:text-white whitespace-nowrap"
+                    className="text-[11px] font-medium text-[#858B95] hover:text-[#17191C] dark:hover:text-white whitespace-nowrap px-2 py-1"
                   >
-                    {showPinnedList ? 'Hide list' : 'View all'}
+                    {showPinnedList ? 'Hide' : 'View all'}
                   </button>
                 )}
               </div>
               {showPinnedList && pinnedMessages.length > 1 && (
-                <div className="mt-2 pt-2 border-t border-[#E9EBEF] dark:border-[#30333A] space-y-1.5 max-h-32 overflow-y-auto">
+                <div className="mt-2.5 pt-2.5 border-t border-[#E9EBEF] dark:border-[#30333A] space-y-1.5 max-h-32 overflow-y-auto">
                   {pinnedMessages.map((pm) => (
                     <div key={pm.id} className="flex items-center justify-between gap-2 text-xs">
                       <button
@@ -708,429 +563,415 @@ function ShopMessagesViewInner({ initialShopId }: { initialShopId?: string | nul
                 </div>
               )}
             </div>
-          )}
-
-          {/* Message Stream */}
-          <div className="flex-1 min-h-0 p-4 sm:p-6 space-y-5 overflow-y-auto">
-            {filteredMessages.length === 0 ? (
-              <div className="h-full flex flex-col items-center justify-center text-center py-12 text-[#858B95] gap-2.5">
-                {!isSuperAdmin ? (
-                  <UserAvatar
-                    src={adminAvatarUrl}
-                    name={adminDisplayName}
-                    fallbackName={settings.brandName}
-                    size="lg"
-                    tone="accent"
-                  />
-                ) : (
-                  <UserAvatar
-                    src={activeShop?.avatarUrl}
-                    name={shopDisplayName}
-                    fallbackName={activeShop?.fullName}
-                    size="lg"
-                  />
-                )}
-                <p className="text-sm font-medium text-[#17191C] dark:text-[#F5F5F5]">
-                  {rawMessages.length > 0
-                    ? 'No messages match this filter'
-                    : isSuperAdmin
-                    ? `Start chatting with ${shopDisplayName}`
-                    : `Direct line to ${adminDisplayName}`}
-                </p>
-                <p className="text-xs text-[#858B95]">
-                  {rawMessages.length > 0
-                    ? 'Try clearing your search or switching back to All messages.'
-                    : 'Send a message, attach a photo, or pick a quick reply below.'}
-                </p>
-              </div>
-            ) : (
-              groupedMessages.map((group) => (
-                <div key={group.dateKey} className="space-y-4">
-                  <div className="flex items-center gap-3">
-                    <div className="h-px flex-1 bg-[#E9EBEF] dark:bg-[#30333A]" />
-                    <span className="text-[11px] font-medium text-[#858B95] select-none">
-                      {group.label}
-                    </span>
-                    <div className="h-px flex-1 bg-[#E9EBEF] dark:bg-[#30333A]" />
-                  </div>
-
-                  {group.messages.map((msg) => {
-                    const isMine = msg.senderUid === currentUser?.uid;
-                    const isAdminSender = msg.senderRole === 'super_admin';
-                    const senderAvatar = isAdminSender ? adminAvatarUrl : shopAvatarUrl;
-                    const senderDisplayName = isAdminSender
-                      ? settings.adminDisplayName || msg.senderName
-                      : isSuperAdmin
-                      ? activeShop?.shopName || activeShop?.fullName || msg.senderName
-                      : currentUser?.shopName || currentUser?.fullName || msg.senderName;
-                    const linkedOrderObj = msg.orderNumber ? ordersByNumber[msg.orderNumber] : undefined;
-                    const reactionsEntries = Object.entries(msg.reactions || {}).filter(
-                      ([, uids]) => Array.isArray(uids) && uids.length > 0
-                    );
-                    const isHighlighted = highlightedMsgId === msg.id;
-
-                    return (
-                      <div
-                        id={`chat-msg-${msg.id}`}
-                        key={msg.id}
-                        className={`flex items-end gap-2.5 rounded-2xl transition-colors ${
-                          isMine ? 'flex-row-reverse' : 'flex-row'
-                        } ${isHighlighted ? 'bg-[var(--accent-soft)] p-2 -mx-2' : ''}`}
-                      >
-                        <UserAvatar
-                          src={senderAvatar}
-                          name={senderDisplayName}
-                          fallbackName={msg.senderName}
-                          size="sm"
-                          tone={isAdminSender ? 'accent' : 'neutral'}
-                          className="mb-5"
+          ) : (
+            latestActiveOrder &&
+            !contextCardDismissed && (
+              <div className="rounded-[20px] bg-white dark:bg-[#191B20] border border-[#EAECEF] dark:border-[#30333A] shadow-[0_4px_16px_rgba(16,17,20,0.04)] p-2.5 flex items-center justify-between gap-3">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setLinkedOrder(latestActiveOrder.orderNumber);
+                    composerRef.current?.focus();
+                  }}
+                  className="flex items-center gap-3 min-w-0 flex-1 text-left hover:opacity-90"
+                  title="Tap to reference this order in your message"
+                >
+                  {(() => {
+                    const firstItem = latestActiveOrder.items[0];
+                    const firstProd = firstItem ? productsById[firstItem.productId] : undefined;
+                    if (firstProd?.imageUrl) {
+                      return (
+                        <img
+                          src={firstProd.imageUrl}
+                          alt={firstItem?.productName || latestActiveOrder.orderNumber}
+                          referrerPolicy="no-referrer"
+                          className="w-12 h-12 rounded-2xl object-cover border border-[#E9EBEF] dark:border-[#30333A] shrink-0"
                         />
-                        <div
-                          className={`flex flex-col max-w-[82%] sm:max-w-[74%] ${
-                            isMine ? 'items-end' : 'items-start'
-                          }`}
-                        >
-                          <div
-                            className={`rounded-2xl px-4 py-2.5 text-sm space-y-2 ${
-                              isMine
-                                ? 'bg-[var(--accent)] text-[var(--accent-foreground)] rounded-br-md'
-                                : 'bg-[#F7F8FA] dark:bg-[#22252B] text-[#17191C] dark:text-[#F5F5F5] rounded-bl-md'
-                            }`}
-                          >
-                            {/* Quoted Reply Context */}
-                            {msg.replyToId && msg.replyToText && (
-                              <button
-                                type="button"
-                                onClick={() => jumpToMessage(msg.replyToId!)}
-                                className={`w-full text-left rounded-xl px-2.5 py-1.5 text-xs transition-opacity hover:opacity-90 ${
-                                  isMine
-                                    ? 'bg-black/15 text-current'
-                                    : 'bg-white dark:bg-[#191B20] border border-[#E9EBEF] dark:border-[#30333A]'
-                                }`}
-                              >
-                                <div className="flex items-center gap-1 font-semibold text-[11px] opacity-85">
-                                  <Reply className="w-3 h-3 shrink-0" />
-                                  <span className="truncate">{msg.replyToSender || 'Replied message'}</span>
-                                </div>
-                                <p className="truncate opacity-80 mt-0.5">{msg.replyToText}</p>
-                              </button>
-                            )}
-
-                            {/* Linked Order Reference Card */}
-                            {msg.orderNumber && (
-                              <div
-                                className={`text-[11px] font-mono-num flex flex-wrap items-center gap-1.5 ${
-                                  isMine ? 'opacity-90' : 'text-[var(--accent)]'
-                                }`}
-                              >
-                                <span className="font-semibold">Ref: {msg.orderNumber}</span>
-                                {linkedOrderObj && (
-                                  <>
-                                    <span aria-hidden="true">·</span>
-                                    <span>{linkedOrderObj.status}</span>
-                                    <span aria-hidden="true">·</span>
-                                    <span>
-                                      {formatCurrency(linkedOrderObj.grandTotal, settings.currencySymbol)}
-                                    </span>
-                                  </>
-                                )}
-                              </div>
-                            )}
-
-                            {/* Inline Image Attachment */}
-                            {msg.attachmentUrl && msg.attachmentType === 'image' && (
-                              <button
-                                type="button"
-                                onClick={() =>
-                                  setLightboxImage({
-                                    url: msg.attachmentUrl!,
-                                    name: msg.attachmentName || 'Shared image',
-                                  })
-                                }
-                                className="block rounded-xl overflow-hidden border border-black/10 max-w-[260px] hover:opacity-95 transition-opacity"
-                                aria-label={`Preview image ${msg.attachmentName || 'attachment'}`}
-                              >
-                                <img
-                                  src={msg.attachmentUrl}
-                                  alt={msg.attachmentName || 'Shared image'}
-                                  referrerPolicy="no-referrer"
-                                  className="w-full max-h-52 object-cover"
-                                />
-                              </button>
-                            )}
-
-                            <p className="leading-relaxed whitespace-pre-wrap break-words">{msg.text}</p>
-
-                            {/* Non-image / filename meta */}
-                            {msg.attachmentName && !msg.attachmentUrl && (
-                              <div
-                                className={`flex items-center gap-1.5 text-xs pt-0.5 ${
-                                  isMine ? 'opacity-90' : 'text-[#858B95]'
-                                }`}
-                              >
-                                {msg.attachmentType === 'pdf' ? (
-                                  <FileText className="w-3.5 h-3.5" />
-                                ) : (
-                                  <ImageIcon className="w-3.5 h-3.5" />
-                                )}
-                                <span className="truncate">{msg.attachmentName}</span>
-                              </div>
-                            )}
-                          </div>
-
-                          {/* Active Emoji Reactions */}
-                          {reactionsEntries.length > 0 && (
-                            <div className="flex flex-wrap items-center gap-1 mt-1 px-0.5">
-                              {reactionsEntries.map(([emoji, uids]) => {
-                                const reacted = Boolean(currentUser && uids.includes(currentUser.uid));
-                                return (
-                                  <button
-                                    key={emoji}
-                                    type="button"
-                                    onClick={() => void toggleReactChatMessage(activeShopId, msg.id, emoji)}
-                                    className={`inline-flex items-center gap-1 px-2 py-0.5 text-xs rounded-lg border transition-colors ${
-                                      reacted
-                                        ? 'border-[var(--accent)] bg-[var(--accent-soft)] text-[var(--accent)] font-semibold'
-                                        : 'border-[#E9EBEF] dark:border-[#30333A] bg-white dark:bg-[#191B20] text-[#17191C] dark:text-[#F5F5F5]'
-                                    }`}
-                                  >
-                                    <span>{emoji}</span>
-                                    <span className="text-[11px] font-mono-num">{uids.length}</span>
-                                  </button>
-                                );
-                              })}
-                            </div>
-                          )}
-
-                          {/* Reaction Picker Popover */}
-                          {reactionPickerMsgId === msg.id && (
-                            <div className="mt-1 inline-flex items-center gap-1 px-2 py-1 rounded-xl border border-[#E9EBEF] dark:border-[#30333A] bg-white dark:bg-[#191B20] shadow-md">
-                              {QUICK_REACTION_EMOJIS.map((emoji) => (
-                                <button
-                                  key={emoji}
-                                  type="button"
-                                  onClick={() => {
-                                    void toggleReactChatMessage(activeShopId, msg.id, emoji);
-                                    setReactionPickerMsgId(null);
-                                  }}
-                                  aria-label={`React with ${emoji}`}
-                                  className="w-7 h-7 rounded-lg hover:bg-[#F7F8FA] dark:hover:bg-[#22252B] flex items-center justify-center text-sm"
-                                >
-                                  {emoji}
-                                </button>
-                              ))}
-                            </div>
-                          )}
-
-                          {/* Footer: Metadata + Action Controls */}
-                          <div className="flex flex-wrap items-center gap-1.5 text-[11px] text-[#858B95] mt-1 px-1">
-                            <span>{senderDisplayName}</span>
-                            <span aria-hidden="true">·</span>
-                            <span className="font-mono-num">
-                              {new Date(msg.createdAt).toLocaleTimeString([], {
-                                hour: '2-digit',
-                                minute: '2-digit',
-                              })}
-                            </span>
-                            {msg.editedAt && (
-                              <>
-                                <span aria-hidden="true">·</span>
-                                <span>Edited</span>
-                              </>
-                            )}
-                            {msg.pinned && (
-                              <>
-                                <span aria-hidden="true">·</span>
-                                <span className="text-[var(--accent)] font-medium">Pinned</span>
-                              </>
-                            )}
-                            {isMine &&
-                              (msg.read ? (
-                                <CheckCheck className="w-3.5 h-3.5 text-[var(--accent)]" />
-                              ) : (
-                                <Check className="w-3.5 h-3.5" />
-                              ))}
-
-                            <span aria-hidden="true">·</span>
-
-                            <button
-                              type="button"
-                              onClick={() => {
-                                setReplyingTo(msg);
-                                composerRef.current?.focus();
-                              }}
-                              aria-label="Reply to message"
-                              title="Reply"
-                              className="p-0.5 rounded hover:text-[var(--accent)] transition-colors"
-                            >
-                              <Reply className="w-3 h-3" />
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() =>
-                                setReactionPickerMsgId((cur) => (cur === msg.id ? null : msg.id))
-                              }
-                              aria-label="React to message"
-                              title="Add reaction"
-                              className="p-0.5 rounded hover:text-[var(--accent)] transition-colors"
-                            >
-                              <Smile className="w-3 h-3" />
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() =>
-                                void togglePinChatMessage(activeShopId, msg.id, !msg.pinned)
-                              }
-                              aria-label={msg.pinned ? 'Unpin message' : 'Pin message'}
-                              title={msg.pinned ? 'Unpin message' : 'Pin message'}
-                              className={`p-0.5 rounded transition-colors ${
-                                msg.pinned ? 'text-[var(--accent)]' : 'hover:text-[var(--accent)]'
-                              }`}
-                            >
-                              {msg.pinned ? <PinOff className="w-3 h-3" /> : <Pin className="w-3 h-3" />}
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => void handleCopyText(msg.text)}
-                              aria-label="Copy message"
-                              title="Copy text"
-                              className="p-0.5 rounded hover:text-[#17191C] dark:hover:text-white transition-colors"
-                            >
-                              <Copy className="w-3 h-3" />
-                            </button>
-                            {isMine && (
-                              <button
-                                type="button"
-                                onClick={() => openEditMessage(msg)}
-                                aria-label="Edit message"
-                                title="Edit message"
-                                className="p-0.5 rounded hover:text-[var(--accent)] transition-colors"
-                              >
-                                <Edit3 className="w-3 h-3" />
-                              </button>
-                            )}
-                            {(isMine || isSuperAdmin) && (
-                              <button
-                                type="button"
-                                onClick={() => setDeletingMsg(msg)}
-                                aria-label="Delete message"
-                                title="Delete message"
-                                className="p-0.5 rounded hover:text-red-500 transition-colors"
-                              >
-                                <Trash2 className="w-3 h-3" />
-                              </button>
-                            )}
-                          </div>
-                        </div>
+                      );
+                    }
+                    return (
+                      <div className="w-12 h-12 rounded-2xl bg-[#F7F8FA] dark:bg-[#22252B] border border-[#E9EBEF] dark:border-[#30333A] flex items-center justify-center text-[#858B95] shrink-0">
+                        <Package className="w-5 h-5" />
                       </div>
                     );
-                  })}
-                </div>
-              ))
-            )}
-            <div ref={streamEndRef} />
-          </div>
-
-          {/* Composer */}
-          <form
-            onSubmit={handleSend}
-            className="p-4 border-t border-[#E9EBEF] dark:border-[#30333A] space-y-2.5 bg-[#F7F8FA]/60 dark:bg-[#101114]/40"
-          >
-            {/* Active Reply Preview Bar */}
-            {replyingTo && (
-              <div className="flex items-center justify-between gap-2 px-3 py-2 rounded-xl bg-white dark:bg-[#191B20] border border-[#E9EBEF] dark:border-[#30333A] text-xs">
-                <div className="min-w-0">
-                  <div className="font-semibold text-[var(--accent)] flex items-center gap-1">
-                    <Reply className="w-3.5 h-3.5 shrink-0" />
-                    <span>
-                      Replying to{' '}
-                      {replyingTo.senderRole === 'super_admin' ? adminDisplayName : shopDisplayName}
-                    </span>
+                  })()}
+                  <div className="min-w-0 flex-1">
+                    <div className="text-xs sm:text-sm font-medium text-[#17191C] dark:text-[#F5F5F5] truncate">
+                      Order {latestActiveOrder.orderNumber} · {latestActiveOrder.status}
+                    </div>
+                    <div className="text-sm font-semibold font-mono-num text-[#17191C] dark:text-[#F5F5F5] mt-0.5">
+                      {formatCurrency(latestActiveOrder.grandTotal, settings.currencySymbol)}
+                    </div>
+                    <div className="text-[11px] text-[#858B95] font-mono-num">
+                      {formatChatBubbleTimestamp(latestActiveOrder.createdAt)}
+                    </div>
                   </div>
-                  <p className="text-[#858B95] truncate mt-0.5">{replyingTo.text}</p>
-                </div>
+                </button>
                 <button
                   type="button"
-                  onClick={() => setReplyingTo(null)}
-                  aria-label="Cancel reply"
-                  className="p-1 rounded-lg text-[#858B95] hover:text-[#17191C] dark:hover:text-white shrink-0"
+                  onClick={() => setContextCardDismissed(true)}
+                  aria-label="Hide order card"
+                  className="p-2 text-[#858B95] hover:text-[#17191C] dark:hover:text-white shrink-0"
                 >
                   <X className="w-3.5 h-3.5" />
                 </button>
               </div>
-            )}
+            )
+          )}
 
-            {/* Quick Replies Drawer */}
-            {showQuickReplies && (
-              <div className="flex flex-wrap gap-1.5">
-                {quickReplies.map((tpl) => (
-                  <button
-                    key={tpl}
-                    type="button"
-                    onClick={() => {
-                      setDraft((prev) => (prev.trim() ? `${prev.trim()} ${tpl}` : tpl));
-                      setShowQuickReplies(false);
-                      composerRef.current?.focus();
-                    }}
-                    className="px-2.5 py-1.5 text-xs text-left rounded-xl border border-[#E9EBEF] dark:border-[#30333A] bg-white dark:bg-[#191B20] hover:border-[var(--accent)] transition-colors"
-                  >
-                    {tpl}
-                  </button>
-                ))}
-              </div>
-            )}
-
-            {/* Pending Attachment Preview */}
-            {attachment && (
-              <div className="flex items-center justify-between gap-3 px-3 py-2 rounded-xl bg-white dark:bg-[#191B20] border border-[#E9EBEF] dark:border-[#30333A]">
-                <div className="flex items-center gap-2.5 min-w-0">
-                  {attachment.url && attachment.type === 'image' ? (
-                    <img
-                      src={attachment.url}
-                      alt={attachment.name}
-                      className="w-10 h-10 rounded-lg object-cover border border-[#E9EBEF] dark:border-[#30333A] shrink-0"
-                    />
-                  ) : (
-                    <div className="w-9 h-9 rounded-lg bg-[var(--accent-soft)] text-[var(--accent)] flex items-center justify-center shrink-0">
-                      <FileText className="w-4 h-4" />
-                    </div>
-                  )}
-                  <div className="min-w-0">
-                    <div className="text-xs font-medium truncate">{attachment.name}</div>
-                    <div className="text-[11px] text-[#858B95]">
-                      {attachment.type === 'image' ? 'Image ready to send' : 'Document reference'}
-                    </div>
-                  </div>
+          {/* Conversation Stream */}
+          {filteredMessages.length === 0 ? (
+            <div className="flex flex-col items-center justify-center text-center py-14 text-[#858B95] gap-2.5">
+              <UserAvatar
+                src={adminAvatarUrl}
+                name={adminDisplayName}
+                fallbackName={settings.brandName}
+                size="lg"
+                tone="accent"
+              />
+              <p className="text-sm font-medium text-[#17191C] dark:text-[#F5F5F5]">
+                {rawMessages.length > 0
+                  ? 'No messages match this filter'
+                  : `Direct line to ${adminDisplayName}`}
+              </p>
+              <p className="text-xs text-[#858B95] max-w-xs">
+                {rawMessages.length > 0
+                  ? 'Try clearing your search or switching back to All messages.'
+                  : 'Ask about order dispatch, stock availability, or share an invoice photo below.'}
+              </p>
+            </div>
+          ) : (
+            groupedMessages.map((group) => (
+              <div key={group.dateKey} className="space-y-3.5">
+                <div className="flex items-center justify-center">
+                  <span className="text-[11px] font-medium text-[#858B95] select-none px-2.5 py-0.5">
+                    {group.label}
+                  </span>
                 </div>
-                <button
-                  type="button"
-                  onClick={() => setAttachment(null)}
-                  aria-label="Remove attachment"
-                  className="p-1.5 rounded-lg text-[#858B95] hover:text-red-500"
-                >
-                  <X className="w-3.5 h-3.5" />
-                </button>
-              </div>
-            )}
 
-            {attachmentError && (
-              <div
-                role="alert"
-                className="px-3 py-2 rounded-xl bg-red-50 dark:bg-red-950/30 border border-red-200 dark:border-red-900/50 text-xs text-red-700 dark:text-red-300"
+                {group.messages.map((msg) => {
+                  const isMine = msg.senderUid === currentUser?.uid;
+                  const linkedOrderObj = msg.orderNumber ? ordersByNumber[msg.orderNumber] : undefined;
+                  const reactionsEntries = Object.entries(msg.reactions || {}).filter(
+                    ([, uids]) => Array.isArray(uids) && uids.length > 0
+                  );
+                  const isHighlighted = highlightedMsgId === msg.id;
+                  const bubbleTime = formatChatBubbleTimestamp(msg.createdAt);
+
+                  return (
+                    <div
+                      id={`chat-msg-${msg.id}`}
+                      key={msg.id}
+                      className={`flex flex-col transition-colors ${
+                        isMine ? 'items-end' : 'items-start'
+                      } ${isHighlighted ? 'bg-[var(--accent-soft)] p-2 -mx-2 rounded-2xl' : ''}`}
+                    >
+                      <div
+                        className={`max-w-[85%] sm:max-w-[72%] rounded-[20px] px-4 py-3 text-[14px] space-y-2 ${
+                          isMine
+                            ? 'bg-[#211E1C] dark:bg-[var(--accent)] text-white dark:text-[var(--accent-foreground)] rounded-br-[6px] shadow-[0_2px_10px_rgba(16,17,20,0.08)]'
+                            : 'bg-white dark:bg-[#191B20] text-[#17191C] dark:text-[#F5F5F5] border border-[#EAECEF] dark:border-[#30333A] rounded-bl-[6px] shadow-[0_2px_10px_rgba(16,17,20,0.04)]'
+                        }`}
+                      >
+                        {/* Quoted Reply Context */}
+                        {msg.replyToId && msg.replyToText && (
+                          <button
+                            type="button"
+                            onClick={() => jumpToMessage(msg.replyToId!)}
+                            className={`w-full text-left rounded-xl px-2.5 py-1.5 text-xs transition-opacity hover:opacity-90 ${
+                              isMine
+                                ? 'bg-white/10 text-current'
+                                : 'bg-[#F7F8FA] dark:bg-[#22252B] border border-[#E9EBEF] dark:border-[#30333A]'
+                            }`}
+                          >
+                            <div className="flex items-center gap-1 font-semibold text-[11px] opacity-85">
+                              <Reply className="w-3 h-3 shrink-0" />
+                              <span className="truncate">{msg.replyToSender || 'Replied message'}</span>
+                            </div>
+                            <p className="truncate opacity-80 mt-0.5">{msg.replyToText}</p>
+                          </button>
+                        )}
+
+                        {/* Linked Order Reference Card */}
+                        {msg.orderNumber && (
+                          <div
+                            className={`text-[11px] font-mono-num flex flex-wrap items-center gap-1.5 rounded-xl px-2.5 py-1.5 ${
+                              isMine
+                                ? 'bg-white/10 text-white/95'
+                                : 'bg-[#F7F8FA] dark:bg-[#22252B] text-[var(--accent)]'
+                            }`}
+                          >
+                            <Package className="w-3 h-3 shrink-0" />
+                            <span className="font-semibold">Ref: {msg.orderNumber}</span>
+                            {linkedOrderObj && (
+                              <>
+                                <span aria-hidden="true">·</span>
+                                <span>{linkedOrderObj.status}</span>
+                                <span aria-hidden="true">·</span>
+                                <span>
+                                  {formatCurrency(linkedOrderObj.grandTotal, settings.currencySymbol)}
+                                </span>
+                              </>
+                            )}
+                          </div>
+                        )}
+
+                        {/* Inline Image Attachment */}
+                        {msg.attachmentUrl && msg.attachmentType === 'image' && (
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setLightboxImage({
+                                url: msg.attachmentUrl!,
+                                name: msg.attachmentName || 'Shared image',
+                              })
+                            }
+                            className="block rounded-xl overflow-hidden border border-black/10 max-w-[260px] hover:opacity-95 transition-opacity"
+                            aria-label={`Preview image ${msg.attachmentName || 'attachment'}`}
+                          >
+                            <img
+                              src={msg.attachmentUrl}
+                              alt={msg.attachmentName || 'Shared image'}
+                              referrerPolicy="no-referrer"
+                              className="w-full max-h-52 object-cover"
+                            />
+                          </button>
+                        )}
+
+                        <p className="leading-relaxed whitespace-pre-wrap break-words">{msg.text}</p>
+
+                        {/* Non-image / filename meta */}
+                        {msg.attachmentName && !msg.attachmentUrl && (
+                          <div
+                            className={`flex items-center gap-1.5 text-xs pt-0.5 ${
+                              isMine ? 'opacity-85' : 'text-[#858B95]'
+                            }`}
+                          >
+                            {msg.attachmentType === 'pdf' ? (
+                              <FileText className="w-3.5 h-3.5" />
+                            ) : (
+                              <ImageIcon className="w-3.5 h-3.5" />
+                            )}
+                            <span className="truncate">{msg.attachmentName}</span>
+                          </div>
+                        )}
+
+                        {/* Inline Muted Timestamp Inside Bubble (matching reference) */}
+                        <div
+                          className={`flex items-center gap-1.5 text-[11px] font-mono-num pt-0.5 ${
+                            isMine
+                              ? 'justify-between text-white/60 dark:text-[var(--accent-foreground)]/70'
+                              : 'justify-start text-[#858B95] dark:text-[#A1A5AE]'
+                          }`}
+                        >
+                          <span>
+                            {bubbleTime}
+                            {msg.editedAt ? ' · edited' : ''}
+                            {msg.pinned ? ' · pinned' : ''}
+                          </span>
+                          {isMine &&
+                            (msg.read ? (
+                              <CheckCheck className="w-3.5 h-3.5 shrink-0" aria-label="Read" />
+                            ) : (
+                              <Check className="w-3.5 h-3.5 shrink-0" aria-label="Sent" />
+                            ))}
+                        </div>
+                      </div>
+
+                      {/* Active Emoji Reactions */}
+                      {reactionsEntries.length > 0 && (
+                        <div className="flex flex-wrap items-center gap-1 mt-1 px-1">
+                          {reactionsEntries.map(([emoji, uids]) => {
+                            const reacted = Boolean(currentUser && uids.includes(currentUser.uid));
+                            return (
+                              <button
+                                key={emoji}
+                                type="button"
+                                onClick={() => void toggleReactChatMessage(activeShopId, msg.id, emoji)}
+                                className={`inline-flex items-center gap-1 px-2 py-0.5 text-xs rounded-lg border transition-colors ${
+                                  reacted
+                                    ? 'border-[var(--accent)] bg-[var(--accent-soft)] text-[var(--accent)] font-semibold'
+                                    : 'border-[#E9EBEF] dark:border-[#30333A] bg-white dark:bg-[#191B20] text-[#17191C] dark:text-[#F5F5F5]'
+                                }`}
+                              >
+                                <span>{emoji}</span>
+                                <span className="text-[11px] font-mono-num">{uids.length}</span>
+                              </button>
+                            );
+                          })}
+                        </div>
+                      )}
+
+                      {/* Reaction Picker Popover */}
+                      {reactionPickerMsgId === msg.id && (
+                        <div className="mt-1 inline-flex items-center gap-1 px-2 py-1 rounded-xl border border-[#E9EBEF] dark:border-[#30333A] bg-white dark:bg-[#191B20] shadow-md">
+                          {QUICK_REACTION_EMOJIS.map((emoji) => (
+                            <button
+                              key={emoji}
+                              type="button"
+                              onClick={() => {
+                                void toggleReactChatMessage(activeShopId, msg.id, emoji);
+                                setReactionPickerMsgId(null);
+                              }}
+                              aria-label={`React with ${emoji}`}
+                              className="w-7 h-7 rounded-lg hover:bg-[#F7F8FA] dark:hover:bg-[#22252B] flex items-center justify-center text-sm"
+                            >
+                              {emoji}
+                            </button>
+                          ))}
+                        </div>
+                      )}
+
+                      {/* Subtle Bubble Action Strip */}
+                      <div className="flex items-center gap-1 text-[#858B95] mt-1 px-1.5">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setReplyingTo(msg);
+                            composerRef.current?.focus();
+                          }}
+                          aria-label="Reply to message"
+                          title="Reply"
+                          className="p-1 rounded hover:text-[var(--accent)] transition-colors"
+                        >
+                          <Reply className="w-3 h-3" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setReactionPickerMsgId((cur) => (cur === msg.id ? null : msg.id))
+                          }
+                          aria-label="React to message"
+                          title="Add reaction"
+                          className="p-1 rounded hover:text-[var(--accent)] transition-colors"
+                        >
+                          <Smile className="w-3 h-3" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            void togglePinChatMessage(activeShopId, msg.id, !msg.pinned)
+                          }
+                          aria-label={msg.pinned ? 'Unpin message' : 'Pin message'}
+                          title={msg.pinned ? 'Unpin message' : 'Pin message'}
+                          className={`p-1 rounded transition-colors ${
+                            msg.pinned ? 'text-[var(--accent)]' : 'hover:text-[var(--accent)]'
+                          }`}
+                        >
+                          {msg.pinned ? <PinOff className="w-3 h-3" /> : <Pin className="w-3 h-3" />}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => void handleCopyText(msg.text)}
+                          aria-label="Copy message"
+                          title="Copy text"
+                          className="p-1 rounded hover:text-[#17191C] dark:hover:text-white transition-colors"
+                        >
+                          <Copy className="w-3 h-3" />
+                        </button>
+                        {isMine && (
+                          <button
+                            type="button"
+                            onClick={() => openEditMessage(msg)}
+                            aria-label="Edit message"
+                            title="Edit message"
+                            className="p-1 rounded hover:text-[var(--accent)] transition-colors"
+                          >
+                            <Edit3 className="w-3 h-3" />
+                          </button>
+                        )}
+                        {isMine && (
+                          <button
+                            type="button"
+                            onClick={() => setDeletingMsg(msg)}
+                            aria-label="Delete message"
+                            title="Delete message"
+                            className="p-1 rounded hover:text-red-500 transition-colors"
+                          >
+                            <Trash2 className="w-3 h-3" />
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            ))
+          )}
+          <div ref={streamEndRef} />
+        </div>
+      </div>
+
+      {/* Bottom Floating Composer matching reference image (accessible, clear of any nav) */}
+      <form
+        onSubmit={handleSend}
+        className="shrink-0 px-3 sm:px-6 pt-1.5 pb-[max(0.75rem,env(safe-area-inset-bottom,0px))] bg-gradient-to-t from-[#F7F8FA] via-[#F7F8FA] to-[#F7F8FA]/80 dark:from-[#101114] dark:via-[#101114] dark:to-[#101114]/80"
+      >
+        <div className="max-w-3xl mx-auto w-full space-y-2">
+          {/* Active Reply Preview Bar */}
+          {replyingTo && (
+            <div className="flex items-center justify-between gap-2 px-3.5 py-2 rounded-2xl bg-white dark:bg-[#191B20] border border-[#E9EBEF] dark:border-[#30333A] text-xs shadow-xs">
+              <div className="min-w-0">
+                <div className="font-semibold text-[var(--accent)] flex items-center gap-1">
+                  <Reply className="w-3.5 h-3.5 shrink-0" />
+                  <span>
+                    Replying to{' '}
+                    {replyingTo.senderRole === 'super_admin' ? adminDisplayName : shopDisplayName}
+                  </span>
+                </div>
+                <p className="text-[#858B95] truncate mt-0.5">{replyingTo.text}</p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setReplyingTo(null)}
+                aria-label="Cancel reply"
+                className="p-1 rounded-lg text-[#858B95] hover:text-[#17191C] dark:hover:text-white shrink-0"
               >
-                {attachmentError}
-              </div>
-            )}
+                <X className="w-3.5 h-3.5" />
+              </button>
+            </div>
+          )}
 
-            {/* Toolbar Row */}
-            <div className="flex flex-wrap items-center gap-2">
+          {/* Linked Order Pill + Quick Replies / Order Link Drawer */}
+          {linkedOrder && (
+            <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-xl bg-white dark:bg-[#191B20] border border-[var(--accent)]/40 text-[var(--accent)] text-xs font-medium">
+              <Package className="w-3.5 h-3.5" />
+              <span className="font-mono-num">Order Ref: {linkedOrder}</span>
+              <button
+                type="button"
+                onClick={() => setLinkedOrder('')}
+                aria-label="Remove linked order"
+                className="p-0.5 hover:opacity-75"
+              >
+                <X className="w-3 h-3" />
+              </button>
+            </div>
+          )}
+
+          {showComposerTools && (
+            <div className="rounded-2xl bg-white dark:bg-[#191B20] border border-[#E9EBEF] dark:border-[#30333A] p-3 shadow-lg space-y-2.5">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-xs font-semibold text-[#17191C] dark:text-[#F5F5F5] flex items-center gap-1.5">
+                  <Sparkles className="w-3.5 h-3.5 text-[var(--accent)]" />
+                  <span>Quick Replies & Order Link</span>
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setShowComposerTools(false)}
+                  aria-label="Close quick tools"
+                  className="p-1 text-[#858B95] hover:text-[#17191C] dark:hover:text-white"
+                >
+                  <X className="w-3.5 h-3.5" />
+                </button>
+              </div>
+
               <select
                 value={linkedOrder}
                 onChange={(e) => setLinkedOrder(e.target.value)}
                 aria-label="Link order to message"
-                className="px-3 py-1.5 text-xs rounded-xl border border-[#E9EBEF] dark:border-[#30333A] bg-white dark:bg-[#191B20]"
+                className="w-full px-3 py-2 text-xs rounded-xl border border-[#E9EBEF] dark:border-[#30333A] bg-[#F7F8FA] dark:bg-[#101114]"
               >
-                <option value="">Link order (optional)</option>
+                <option value="">Link order reference (optional)</option>
                 {relevantOrders.map((o) => (
                   <option key={o.id} value={o.orderNumber}>
                     {o.orderNumber} ({o.status})
@@ -1138,67 +979,133 @@ function ShopMessagesViewInner({ initialShopId }: { initialShopId?: string | nul
                 ))}
               </select>
 
-              <label className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs rounded-xl border border-[#E9EBEF] dark:border-[#30333A] bg-white dark:bg-[#191B20] cursor-pointer hover:border-[var(--accent)] whitespace-nowrap">
-                <Paperclip className="w-3.5 h-3.5" />
-                <span>Photo / PDF</span>
-                <input
-                  type="file"
-                  accept="image/*,.pdf"
-                  onChange={(e) => void handleFilePick(e)}
-                  className="hidden"
-                />
-              </label>
-
-              <button
-                type="button"
-                onClick={() => setShowQuickReplies((v) => !v)}
-                className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-xs rounded-xl border transition-colors whitespace-nowrap ${
-                  showQuickReplies
-                    ? 'border-[var(--accent)] bg-[var(--accent-soft)] text-[var(--accent)] font-medium'
-                    : 'border-[#E9EBEF] dark:border-[#30333A] bg-white dark:bg-[#191B20] hover:border-[var(--accent)]'
-                }`}
-              >
-                <Sparkles className="w-3.5 h-3.5" />
-                <span>Quick Replies</span>
-              </button>
+              <div className="flex flex-wrap gap-1.5">
+                {SHOP_QUICK_REPLIES.map((tpl) => (
+                  <button
+                    key={tpl}
+                    type="button"
+                    onClick={() => {
+                      setDraft((prev) => (prev.trim() ? `${prev.trim()} ${tpl}` : tpl));
+                      setShowComposerTools(false);
+                      composerRef.current?.focus();
+                    }}
+                    className="px-2.5 py-1.5 text-xs text-left rounded-xl border border-[#E9EBEF] dark:border-[#30333A] bg-[#F7F8FA] dark:bg-[#101114] hover:border-[var(--accent)] transition-colors"
+                  >
+                    {tpl}
+                  </button>
+                ))}
+              </div>
             </div>
+          )}
 
-            {/* Textarea + Send */}
-            <div className="flex items-end gap-2">
-              <div className="flex-1 relative">
-                <textarea
-                  ref={composerRef}
-                  rows={1}
-                  value={draft}
-                  onChange={(e) => setDraft(e.target.value.slice(0, 2000))}
-                  onKeyDown={(e) => {
-                    if (e.key === 'Enter' && !e.shiftKey) {
-                      e.preventDefault();
-                      void submitMessage();
-                    }
-                  }}
-                  placeholder="Write a message... (Enter to send, Shift+Enter for new line)"
-                  aria-label="Message text"
-                  className="w-full px-4 py-2.5 text-sm rounded-xl border border-[#E9EBEF] dark:border-[#30333A] bg-white dark:bg-[#191B20] resize-none min-h-[44px] max-h-32"
-                />
-                {draft.length > 1600 && (
-                  <span className="absolute right-2.5 bottom-1.5 text-[10px] font-mono-num text-[#858B95]">
-                    {draft.length}/2000
-                  </span>
+          {/* Pending Attachment Preview */}
+          {attachment && (
+            <div className="flex items-center justify-between gap-3 px-3 py-2 rounded-2xl bg-white dark:bg-[#191B20] border border-[#E9EBEF] dark:border-[#30333A]">
+              <div className="flex items-center gap-2.5 min-w-0">
+                {attachment.url && attachment.type === 'image' ? (
+                  <img
+                    src={attachment.url}
+                    alt={attachment.name}
+                    className="w-10 h-10 rounded-lg object-cover border border-[#E9EBEF] dark:border-[#30333A] shrink-0"
+                  />
+                ) : (
+                  <div className="w-9 h-9 rounded-lg bg-[var(--accent-soft)] text-[var(--accent)] flex items-center justify-center shrink-0">
+                    <FileText className="w-4 h-4" />
+                  </div>
                 )}
+                <div className="min-w-0">
+                  <div className="text-xs font-medium truncate">{attachment.name}</div>
+                  <div className="text-[11px] text-[#858B95]">
+                    {attachment.type === 'image' ? 'Image ready to send' : 'Document reference'}
+                  </div>
+                </div>
               </div>
               <button
-                type="submit"
-                disabled={sending || (!draft.trim() && !attachment)}
-                className="px-4 py-2.5 min-h-[44px] rounded-xl text-sm font-semibold text-[var(--accent-foreground)] bg-[var(--accent)] hover:opacity-95 disabled:opacity-50 inline-flex items-center gap-2 whitespace-nowrap shrink-0"
+                type="button"
+                onClick={() => setAttachment(null)}
+                aria-label="Remove attachment"
+                className="p-1.5 rounded-lg text-[#858B95] hover:text-red-500"
               >
-                <Send className="w-4 h-4" />
-                <span>Send</span>
+                <X className="w-3.5 h-3.5" />
               </button>
             </div>
-          </form>
+          )}
+
+          {attachmentError && (
+            <div
+              role="alert"
+              className="px-3 py-2 rounded-xl bg-red-50 dark:bg-red-950/30 border border-red-200 dark:border-red-900/50 text-xs text-red-700 dark:text-red-300"
+            >
+              {attachmentError}
+            </div>
+          )}
+
+          {/* Primary Rounded Composer Pill matching mockup */}
+          <div className="flex items-end gap-1.5 bg-white dark:bg-[#191B20] border border-[#E6E8EC] dark:border-[#30333A] rounded-[26px] px-2 py-1.5 shadow-[0_4px_20px_rgba(16,17,20,0.06)]">
+            <label
+              title="Attach photo or PDF"
+              aria-label="Attach photo or PDF"
+              className="w-10 h-10 rounded-full flex items-center justify-center text-[#858B95] hover:text-[#17191C] dark:hover:text-white hover:bg-[#F7F8FA] dark:hover:bg-[#22252B] cursor-pointer shrink-0 transition-colors"
+            >
+              <Paperclip className="w-[18px] h-[18px]" />
+              <input
+                type="file"
+                accept="image/*,.pdf"
+                onChange={(e) => void handleFilePick(e)}
+                className="hidden"
+              />
+            </label>
+
+            <button
+              type="button"
+              onClick={() => setShowComposerTools((v) => !v)}
+              aria-label="Quick replies and link order"
+              aria-expanded={showComposerTools}
+              title="Quick replies & link order"
+              className={`w-9 h-10 rounded-full flex items-center justify-center shrink-0 transition-colors ${
+                showComposerTools || linkedOrder
+                  ? 'text-[var(--accent)] bg-[var(--accent-soft)]'
+                  : 'text-[#858B95] hover:text-[#17191C] dark:hover:text-white hover:bg-[#F7F8FA] dark:hover:bg-[#22252B]'
+              }`}
+            >
+              <Plus className="w-[18px] h-[18px]" />
+            </button>
+
+            <div className="flex-1 min-w-0 relative flex items-center">
+              <textarea
+                ref={composerRef}
+                rows={1}
+                value={draft}
+                onChange={(e) => setDraft(e.target.value.slice(0, 2000))}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter' && !e.shiftKey) {
+                    e.preventDefault();
+                    void submitMessage();
+                  }
+                }}
+                placeholder="Write a message..."
+                aria-label="Message text"
+                className="w-full bg-transparent border-0 px-1.5 py-2 text-base sm:text-sm text-[#17191C] dark:text-[#F5F5F5] placeholder:text-[#9AA0AA] resize-none min-h-[40px] max-h-28 focus:outline-none"
+              />
+              {draft.length > 1600 && (
+                <span className="absolute right-1.5 bottom-0.5 text-[10px] font-mono-num text-[#858B95]">
+                  {draft.length}/2000
+                </span>
+              )}
+            </div>
+
+            <button
+              type="submit"
+              aria-label="Send message"
+              title="Send message"
+              disabled={sending || (!draft.trim() && !attachment)}
+              className="w-10 h-10 rounded-full bg-[#211E1C] dark:bg-[var(--accent)] text-white dark:text-[var(--accent-foreground)] hover:opacity-90 disabled:opacity-35 flex items-center justify-center shrink-0 transition-opacity"
+            >
+              <ArrowUp className="w-[18px] h-[18px]" strokeWidth={2.25} />
+            </button>
+          </div>
         </div>
-      </div>
+      </form>
 
       {/* Image Preview Lightbox */}
       <Modal
@@ -1235,7 +1142,7 @@ function ShopMessagesViewInner({ initialShopId }: { initialShopId?: string | nul
               value={editingMsgText}
               onChange={(e) => setEditingMsgText(e.target.value)}
               aria-label="Edit message text"
-              className="w-full px-3.5 py-2.5 text-sm rounded-xl border border-[#E9EBEF] dark:border-[#30333A] bg-white dark:bg-[#101114]"
+              className="w-full px-3.5 py-2.5 text-base sm:text-sm rounded-xl border border-[#E9EBEF] dark:border-[#30333A] bg-white dark:bg-[#101114]"
             />
             <div className="flex justify-end gap-2">
               <button
@@ -1255,112 +1162,6 @@ function ShopMessagesViewInner({ initialShopId }: { initialShopId?: string | nul
             </div>
           </form>
         )}
-      </Modal>
-
-      {/* Admin Broadcast Modal */}
-      <Modal
-        open={broadcastOpen}
-        onClose={() => setBroadcastOpen(false)}
-        title="Broadcast Message to Shops"
-        subtitle="Send an update, price notice, or dispatch schedule directly to multiple shop threads at once."
-        maxWidth="max-w-lg"
-      >
-        <form onSubmit={handleSendBroadcast} className="space-y-4">
-          <div className="space-y-2">
-            <div className="flex items-center justify-between text-xs">
-              <span className="font-medium text-[#858B95]">
-                Recipients ({broadcastShopIds.length}/{shops.length} selected)
-              </span>
-              <div className="flex items-center gap-2">
-                <button
-                  type="button"
-                  onClick={() => setBroadcastShopIds(shops.map((s) => s.uid))}
-                  className="text-[var(--accent)] hover:underline"
-                >
-                  Select All
-                </button>
-                <span aria-hidden="true" className="text-[#858B95]">·</span>
-                <button
-                  type="button"
-                  onClick={() => setBroadcastShopIds([])}
-                  className="text-[#858B95] hover:text-[#17191C] dark:hover:text-white"
-                >
-                  Clear
-                </button>
-              </div>
-            </div>
-            <div className="max-h-40 overflow-y-auto space-y-1.5 pr-1">
-              {shops.map((shop) => {
-                const checked = broadcastShopIds.includes(shop.uid);
-                return (
-                  <label
-                    key={shop.uid}
-                    className={`flex items-center justify-between gap-2 px-3 py-2 rounded-xl border text-xs cursor-pointer transition-colors ${
-                      checked
-                        ? 'border-[var(--accent)] bg-[var(--accent-soft)]'
-                        : 'border-[#E9EBEF] dark:border-[#30333A]'
-                    }`}
-                  >
-                    <div className="flex items-center gap-2 min-w-0">
-                      <input
-                        type="checkbox"
-                        checked={checked}
-                        onChange={() =>
-                          setBroadcastShopIds((prev) =>
-                            prev.includes(shop.uid)
-                              ? prev.filter((id) => id !== shop.uid)
-                              : [...prev, shop.uid]
-                          )
-                        }
-                        className="rounded"
-                      />
-                      <span className="font-medium truncate">{shop.shopName || shop.fullName}</span>
-                    </div>
-                    <span className="text-[11px] text-[#858B95] capitalize shrink-0">
-                      {shop.accountStatus}
-                    </span>
-                  </label>
-                );
-              })}
-            </div>
-          </div>
-
-          <div>
-            <label className="block text-xs font-medium text-[#858B95] mb-1">
-              Broadcast Message
-            </label>
-            <textarea
-              rows={4}
-              required
-              value={broadcastText}
-              onChange={(e) => setBroadcastText(e.target.value.slice(0, 2000))}
-              placeholder="e.g. Fresh stock of spices and edible oils has arrived. Place orders before 4 PM for tomorrow morning dispatch."
-              className="w-full px-3.5 py-2.5 text-sm rounded-xl border border-[#E9EBEF] dark:border-[#30333A] bg-white dark:bg-[#101114]"
-            />
-          </div>
-
-          <div className="flex justify-end gap-2 pt-1">
-            <button
-              type="button"
-              onClick={() => setBroadcastOpen(false)}
-              className="px-4 py-2 text-xs font-medium rounded-xl border border-[#E9EBEF] dark:border-[#30333A]"
-            >
-              Cancel
-            </button>
-            <button
-              type="submit"
-              disabled={sendingBroadcast || !broadcastText.trim() || broadcastShopIds.length === 0}
-              className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold rounded-xl bg-[var(--accent)] text-[var(--accent-foreground)] disabled:opacity-50"
-            >
-              <Megaphone className="w-3.5 h-3.5" />
-              <span>
-                {sendingBroadcast
-                  ? 'Sending...'
-                  : `Send to ${broadcastShopIds.length} Shop${broadcastShopIds.length === 1 ? '' : 's'}`}
-              </span>
-            </button>
-          </div>
-        </form>
       </Modal>
 
       {/* Delete Message Confirmation */}

@@ -61,6 +61,18 @@ export function Modal({
     };
   }, [open, placement]);
 
+  useEffect(() => {
+    if (!open || typeof window === 'undefined') return;
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        e.stopPropagation();
+        onClose();
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [open, onClose]);
+
   const isTop = placement === 'top';
   const topModalMaxHeight =
     isTop && viewportMetrics ? Math.max(220, viewportMetrics.height - 24) : undefined;
@@ -85,10 +97,10 @@ export function Modal({
                 }
               : undefined
           }
-          className={`fixed left-0 right-0 z-50 flex justify-center bg-black/45 backdrop-blur-sm ${
+          className={`fixed left-0 right-0 z-[60] flex justify-center bg-black/45 backdrop-blur-sm ${
             isTop
               ? 'top-0 items-start pt-3 px-2.5 pb-3 sm:pt-12 sm:px-4'
-              : 'inset-0 items-end sm:items-center p-2.5 sm:p-4'
+              : 'inset-0 items-end sm:items-center p-2.5 sm:p-4 pb-[max(0.75rem,env(safe-area-inset-bottom,0px))] sm:pb-4'
           }`}
           role="dialog"
           aria-modal="true"
@@ -122,7 +134,7 @@ export function Modal({
             </div>
             <div
               data-lenis-prevent
-              className={`p-3.5 sm:p-6 ${
+              className={`p-3.5 sm:p-6 pb-[max(1rem,env(safe-area-inset-bottom,0px))] sm:pb-6 ${
                 isTop ? 'flex flex-col flex-1 min-h-0 overflow-hidden' : 'overflow-y-auto'
               }`}
             >

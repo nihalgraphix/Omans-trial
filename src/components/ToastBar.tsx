@@ -18,7 +18,7 @@ export function ToastBar({
   return (
     <div
       aria-live="polite"
-      className="fixed bottom-5 right-5 z-50 flex flex-col gap-2.5 max-w-sm w-full pointer-events-none px-4 sm:px-0"
+      className="fixed bottom-[calc(4.75rem+env(safe-area-inset-bottom,0px))] md:bottom-5 left-3 right-3 sm:left-auto sm:right-5 z-[70] sm:max-w-sm sm:w-full pointer-events-none flex flex-col gap-2.5"
     >
       <AnimatePresence>
         {toasts.map((toast) => (

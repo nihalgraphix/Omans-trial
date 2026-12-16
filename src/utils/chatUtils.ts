@@ -140,6 +140,31 @@ export function formatMessageFooterTime(isoDate?: string): string {
   });
 }
 
+export function formatChatBubbleTimestamp(
+  isoDate?: string,
+  referenceNow: Date = new Date()
+): string {
+  if (!isoDate) return '';
+  const d = new Date(isoDate);
+  if (Number.isNaN(d.getTime())) return '';
+  const timePart = d.toLocaleTimeString([], {
+    hour: '2-digit',
+    minute: '2-digit',
+    hour12: false,
+  });
+  const dayStart = new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
+  const todayStart = new Date(
+    referenceNow.getFullYear(),
+    referenceNow.getMonth(),
+    referenceNow.getDate()
+  ).getTime();
+  const diffDays = Math.round((todayStart - dayStart) / 86_400_000);
+  if (diffDays === 0) return `today, ${timePart}`;
+  if (diffDays === 1) return `yesterday, ${timePart}`;
+  const datePart = d.toLocaleDateString('en-IN', { day: '2-digit', month: 'short' });
+  return `${datePart}, ${timePart}`;
+}
+
 export function formatRelativeContactTime(
   isoDate?: string,
   referenceNow: Date = new Date()

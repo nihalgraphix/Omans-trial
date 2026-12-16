@@ -6,6 +6,7 @@ import {
   computeAdminThreadFilterCounts,
   filterAndSortAdminConversations,
   filterChatMessages,
+  formatChatBubbleTimestamp,
   formatChatDateLabel,
   formatCompactChatTime,
   formatRelativeContactTime,
@@ -176,6 +177,9 @@ test('Chat utilities', async (t) => {
     assert.equal(formatRelativeContactTime('2026-12-12T11:00:00.000Z', refNow), '1 hr ago');
     assert.equal(formatRelativeContactTime('2026-12-03T12:00:00.000Z', refNow), '9 Days ago');
     assert.equal(formatCompactChatTime('2026-12-11T10:00:00.000Z', refNow), 'Yesterday');
+    assert.match(formatChatBubbleTimestamp('2026-12-12T10:15:00.000Z', refNow), /^today, \d{2}:\d{2}$/);
+    assert.match(formatChatBubbleTimestamp('2026-12-11T10:15:00.000Z', refNow), /^yesterday, \d{2}:\d{2}$/);
+    assert.equal(formatChatBubbleTimestamp('invalid-date', refNow), '');
   });
 
   await t.test('tokenizes URLs and emails inside message bodies cleanly', () => {

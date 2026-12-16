@@ -175,22 +175,25 @@ export function LiquidScrollProgress() {
 /**
  * Frosted liquid-glass back-to-top button that springs in smoothly after scrolling.
  */
-export function LiquidBackToTop() {
+export function LiquidBackToTop({ hidden = false }: { hidden?: boolean } = {}) {
   const [show, setShow] = useState(false);
 
   useEffect(() => {
-    if (typeof window === 'undefined') return;
+    if (typeof window === 'undefined' || hidden) {
+      setShow(false);
+      return;
+    }
     const onScroll = () => {
       setShow(window.scrollY > 420);
     };
     onScroll();
     window.addEventListener('scroll', onScroll, { passive: true });
     return () => window.removeEventListener('scroll', onScroll);
-  }, []);
+  }, [hidden]);
 
   return (
     <AnimatePresence>
-      {show && (
+      {show && !hidden && (
         <motion.button
           type="button"
           aria-label="Scroll back to top"
@@ -202,7 +205,7 @@ export function LiquidBackToTop() {
           whileHover={{ scale: 1.07, y: -2 }}
           whileTap={{ scale: 0.94 }}
           transition={LIQUID_SPRING}
-          className="fixed right-4 sm:right-6 bottom-20 md:bottom-6 z-30 w-10 h-10 rounded-full liquid-glass-dock text-[#17191C] dark:text-white hover:text-[var(--accent)] flex items-center justify-center shadow-lg cursor-pointer"
+          className="fixed right-4 sm:right-6 bottom-[calc(4.75rem+env(safe-area-inset-bottom,0px))] md:bottom-6 z-30 w-10 h-10 rounded-full liquid-glass-dock text-[#17191C] dark:text-white hover:text-[var(--accent)] flex items-center justify-center shadow-lg cursor-pointer"
         >
           <ArrowUp className="w-4 h-4" strokeWidth={2.2} />
         </motion.button>
