@@ -43,6 +43,7 @@ import {
 } from '../../utils/productImage';
 import { summarizeOrderItems } from '../../utils/productCatalog';
 import { DeliveryLocationPicker } from '../../components/maps/GoogleMapsWidgets';
+import { ProductShareButtons } from '../../components/shop/ProductShareButtons';
 import {
   CategoryIcon,
   EmptyState,
@@ -1915,7 +1916,10 @@ export function AdminProductsView() {
                       </div>
                     </div>
                   </div>
-                  <div className="flex items-center justify-end gap-2">
+                  <div className="flex flex-wrap items-center justify-end gap-2">
+                    {!p.archived && p.enabled && (
+                      <ProductShareButtons product={p} variant="inline" />
+                    )}
                     <button
                       type="button"
                       onClick={() => openEditorForProduct(p)}
@@ -2021,6 +2025,9 @@ export function AdminProductsView() {
                       </td>
                       <td className="py-3 px-4 text-right">
                         <div className="inline-flex items-center gap-1.5">
+                          {!p.archived && p.enabled && (
+                            <ProductShareButtons product={p} variant="inline" />
+                          )}
                           <button
                             type="button"
                             onClick={() => openEditorForProduct(p)}
@@ -2111,6 +2118,9 @@ export function AdminProductsView() {
                 <div className="flex items-center justify-between pt-2 border-t border-[#E9EBEF] dark:border-[#30333A]">
                   <span className="text-xs text-[#858B95]">Per {p.unitType}</span>
                   <div className="flex items-center gap-1.5">
+                    {!p.archived && p.enabled && (
+                      <ProductShareButtons product={p} variant="inline" />
+                    )}
                     <button
                       type="button"
                       onClick={() => openEditorForProduct(p)}

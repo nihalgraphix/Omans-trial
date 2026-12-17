@@ -184,7 +184,7 @@ export function ShopAccountGate({
           <button
             type="button"
             onClick={onBackToCatalog}
-            className="inline-flex items-center gap-2 px-4 py-2.5 text-sm font-medium rounded-xl border border-[#E9EBEF] dark:border-[#30333A] bg-white dark:bg-[#191B20] hover:bg-[#F7F8FA] dark:hover:bg-[#22252B] transition-colors"
+            className="inline-flex items-center gap-2 px-4 py-2.5 text-sm font-medium rounded-xl border border-[#E9EBEF] dark:border-[#30333A] bg-white dark:bg-[#191B20] hover:border-[var(--accent)] transition-colors"
           >
             <ArrowLeft className="w-4 h-4" />
             <span>Back to Products</span>

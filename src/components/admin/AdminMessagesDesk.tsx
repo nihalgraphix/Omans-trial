@@ -794,7 +794,7 @@ export function AdminMessagesDesk({
               }
               aria-label="Copy shop contact"
               title={activeShop.phone ? `Copy ${activeShop.phone}` : 'Copy email'}
-              className="w-9 h-9 rounded-xl border border-[#E5E7EB] dark:border-[#2E323C] bg-white dark:bg-[#1A1D24] hover:border-[var(--accent)] flex items-center justify-center text-emerald-600 dark:text-emerald-400 shrink-0 transition-colors"
+              className="w-9 h-9 rounded-xl border border-[#E6E8EC] dark:border-[#2E323C] bg-[#F8F9FB] dark:bg-[#1E2128] hover:border-[var(--accent)] flex items-center justify-center text-emerald-600 dark:text-emerald-400 shrink-0 transition-colors"
             >
               <Phone className="w-4 h-4" />
             </button>
@@ -807,10 +807,10 @@ export function AdminMessagesDesk({
               }}
               aria-label="Edit internal shop note"
               title="Edit internal admin note"
-              className={`w-9 h-9 rounded-xl border flex items-center justify-center shrink-0 transition-colors ${
+              className={`w-9 h-9 rounded-xl flex items-center justify-center shrink-0 transition-colors ${
                 editingNote || activeConversation?.adminNote
-                  ? 'border-[var(--accent)] bg-[var(--accent-soft)] text-[var(--accent)]'
-                  : 'border-[#E5E7EB] dark:border-[#2E323C] bg-white dark:bg-[#1A1D24] text-[#525866] dark:text-[#9CA3AF] hover:border-[var(--accent)]'
+                  ? 'border border-[var(--accent)] bg-[var(--accent-soft)] text-[var(--accent)]'
+                  : 'border border-[#E6E8EC] dark:border-[#2E323C] bg-[#F8F9FB] dark:bg-[#1E2128] hover:border-[var(--accent)] text-[#525866] dark:text-[#9CA3AF]'
               }`}
             >
               <Pencil className="w-4 h-4" />
@@ -825,7 +825,7 @@ export function AdminMessagesDesk({
                   void handleToggleMute();
                 }
               }}
-              className="flex-1 h-9 px-3 rounded-xl text-xs font-semibold bg-[var(--accent)] text-[var(--accent-foreground)] hover:opacity-95 transition-opacity whitespace-nowrap"
+              className="flex-1 h-9 px-3.5 rounded-xl text-xs font-semibold bg-[var(--accent)] text-[var(--accent-foreground)] hover:opacity-95 transition-opacity whitespace-nowrap"
             >
               {onOpenLedger
                 ? 'View Payments'
@@ -1184,7 +1184,7 @@ export function AdminMessagesDesk({
                   type="button"
                   onClick={onBack}
                   aria-label="Back to dashboard"
-                  className="md:hidden w-9 h-9 rounded-full border border-[#E9EBEF] dark:border-[#30333A] bg-[#F7F8FA] dark:bg-[#1E2128] flex items-center justify-center text-[#17191C] dark:text-[#F5F6F8] shrink-0"
+                  className="md:hidden w-9 h-9 rounded-xl border border-[#E6E8EC] dark:border-[#2E323C] bg-[#F8F9FB] dark:bg-[#1E2128] flex items-center justify-center text-[#17191C] dark:text-[#F5F6F8] shrink-0"
                 >
                   <ArrowLeft className="w-4 h-4" />
                 </button>
@@ -1209,7 +1209,7 @@ export function AdminMessagesDesk({
                     className="fixed inset-0 z-20"
                     onClick={() => setFilterDropdownOpen(false)}
                   />
-                  <div className="absolute left-0 top-full mt-1.5 w-48 rounded-xl border border-[#E6E8EC] dark:border-[#2E323C] bg-white dark:bg-[#1A1D24] shadow-lg py-1.5 z-30">
+                  <div className="absolute left-0 top-full mt-1.5 w-48 rounded-xl bg-white dark:bg-[#1B1E26] border border-[#E6E8EC] dark:border-[#2E323C] shadow-xl py-1.5 z-30">
                     {THREAD_FILTER_OPTIONS.map((opt) => {
                       const active = threadFilter === opt.key;
                       return (
@@ -1244,7 +1244,7 @@ export function AdminMessagesDesk({
                 onClick={() => openBroadcastModal()}
                 title="Broadcast to multiple shops"
                 aria-label="Broadcast message to shops"
-                className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-[11px] font-semibold bg-[var(--accent-soft)] text-[var(--accent)] hover:opacity-90 transition-opacity whitespace-nowrap"
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-[11px] font-semibold bg-[var(--accent-soft)] text-[var(--accent)] hover:opacity-90 transition-opacity whitespace-nowrap"
               >
                 <Megaphone className="w-3.5 h-3.5" />
                 <span>Broadcast</span>
@@ -1409,7 +1409,7 @@ export function AdminMessagesDesk({
                 type="button"
                 onClick={() => setMobilePane('list')}
                 aria-label="Back to conversations"
-                className="lg:hidden w-9 h-9 rounded-full border border-[#E9EBEF] dark:border-[#30333A] bg-[#F7F8FA] dark:bg-[#1E2128] flex items-center justify-center text-[#17191C] dark:text-[#F5F6F8] shrink-0"
+                className="lg:hidden w-9 h-9 rounded-xl border border-[#E6E8EC] dark:border-[#2E323C] bg-[#F8F9FB] dark:bg-[#1E2128] flex items-center justify-center text-[#17191C] dark:text-[#F5F6F8] shrink-0"
               >
                 <ArrowLeft className="w-4 h-4" />
               </button>
@@ -1504,7 +1504,7 @@ export function AdminMessagesDesk({
                   onClick={() => setInspectorOpenMobile(true)}
                   aria-label="Open shop details panel"
                   title="Shop details & settings"
-                  className="xl:hidden inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-full border border-[#E6E8EC] dark:border-[#2E323C] bg-[#F7F8FA] dark:bg-[#1E2128] text-xs font-semibold text-[#17191C] dark:text-[#F5F6F8] hover:border-[var(--accent)] hover:text-[var(--accent)] transition-colors whitespace-nowrap"
+                  className="xl:hidden inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-[#E6E8EC] dark:border-[#2E323C] bg-[#F8F9FB] dark:bg-[#1E2128] text-xs font-semibold text-[#17191C] dark:text-[#F5F6F8] hover:border-[var(--accent)] hover:text-[var(--accent)] transition-colors whitespace-nowrap"
                 >
                   <Info className="w-3.5 h-3.5" />
                   <span>Details</span>
@@ -1559,7 +1559,7 @@ export function AdminMessagesDesk({
                         className="fixed inset-0 z-20"
                         onClick={() => setAssigneeMenuOpen(false)}
                       />
-                      <div className="absolute right-0 top-full mt-1.5 w-48 rounded-xl border border-[#E6E8EC] dark:border-[#2E323C] bg-white dark:bg-[#1A1D24] shadow-lg py-1.5 z-30">
+                      <div className="absolute right-0 top-full mt-1.5 w-48 rounded-xl bg-white dark:bg-[#1B1E26] border border-[#E6E8EC] dark:border-[#2E323C] shadow-xl py-1.5 z-30">
                         <div className="px-3 py-1 text-[10px] font-semibold uppercase tracking-wider text-[#8B919C]">
                           Assign Thread
                         </div>
@@ -2113,7 +2113,7 @@ export function AdminMessagesDesk({
                     className="fixed inset-0 z-20"
                     onClick={() => setPlusMenuOpen(false)}
                   />
-                  <div className="absolute bottom-full left-0 right-0 sm:right-auto sm:w-[440px] mb-2 rounded-2xl border border-[#E6E8EC] dark:border-[#2E323C] bg-white dark:bg-[#1A1D24] shadow-xl p-3.5 z-30 space-y-3">
+                  <div className="absolute bottom-full left-0 right-0 sm:right-auto sm:w-[440px] mb-2 rounded-2xl bg-white dark:bg-[#1B1E26] border border-[#E6E8EC] dark:border-[#2E323C] shadow-2xl p-3.5 z-30 space-y-3">
                     <div className="flex items-center justify-between gap-2">
                       <span className="text-xs font-semibold text-[#17191C] dark:text-[#F5F6F8] flex items-center gap-1.5">
                         <Sparkles className="w-3.5 h-3.5 text-[var(--accent)]" />
@@ -2232,15 +2232,15 @@ export function AdminMessagesDesk({
                 title="Attachments, quick replies & order link"
                 className={`w-11 h-11 rounded-full flex items-center justify-center shrink-0 transition-colors disabled:opacity-40 ${
                   plusMenuOpen || linkedOrder || attachment
-                    ? 'bg-[var(--accent-soft)] text-[var(--accent)]'
-                    : 'bg-[#F0F1F4] dark:bg-[#22252B] text-[#17191C] dark:text-[#F5F6F8] hover:bg-[#E6E8EE] dark:hover:bg-[#2C303A]'
+                    ? 'bg-[var(--accent-soft)] border border-[var(--accent)] text-[var(--accent)]'
+                    : 'bg-[#F4F5F7] dark:bg-[#22252B] border border-[#E6E8EC] dark:border-[#2E323C] text-[#17191C] dark:text-[#F5F6F8] hover:border-[var(--accent)]'
                 }`}
               >
                 <Plus className="w-5 h-5" strokeWidth={2} />
               </button>
 
               {/* Center Rounded Message Pill + Inline Voice Mic */}
-              <div className="flex-1 min-w-0 flex items-center gap-1 rounded-full bg-[#F0F1F4] dark:bg-[#22252B] pl-4 pr-1.5 py-0.5 min-h-[44px] border border-transparent focus-within:border-[#D4D8E0] dark:focus-within:border-[#3A3F4B] transition-colors">
+              <div className="flex-1 min-w-0 flex items-center gap-1 rounded-full bg-[#F4F5F7] dark:bg-[#22252B] border border-[#E6E8EC] dark:border-[#2E323C] pl-4 pr-1.5 py-0.5 min-h-[44px] focus-within:border-[var(--accent)] focus-within:bg-white dark:focus-within:bg-[#191B20] transition-colors">
                 <textarea
                   ref={composerRef}
                   rows={1}
@@ -2259,7 +2259,7 @@ export function AdminMessagesDesk({
                       : 'Message...'
                   }
                   aria-label="Type your message"
-                  className="flex-1 min-w-0 w-full py-2 text-base sm:text-sm bg-transparent text-[#17191C] dark:text-[#F5F6F8] placeholder:text-[#8E939E] resize-none min-h-[40px] max-h-24 outline-none disabled:opacity-50 leading-snug"
+                  className="flex-1 min-w-0 w-full py-2 text-base sm:text-sm bg-transparent border-0 text-[#17191C] dark:text-[#F5F6F8] placeholder:text-[#8E939E] resize-none min-h-[40px] max-h-24 outline-none disabled:opacity-50 leading-snug"
                 />
 
                 <button

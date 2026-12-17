@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { motion } from 'motion/react';
-import { computeStaggerDelay, LIQUID_EASE, LIQUID_SPRING } from '../../utils/liquidMotion';
+import { buildCartQuantitySignature, computeStaggerDelay, LIQUID_EASE, LIQUID_SPRING } from '../../utils/liquidMotion';
 import {
   Area,
   AreaChart,
@@ -51,6 +51,7 @@ import { ConfirmDeleteModal } from '../../components/ui/ConfirmDeleteModal';
 import { HeroSlider } from '../../components/shop/HeroSlider';
 import { StockWarningBadge } from '../../components/admin/LowStockAlertControls';
 import { evaluateProductStockStatus, normalizeLowStockConfig } from '../../utils/lowStockAlerts';
+import { ProductShareButtons } from '../../components/shop/ProductShareButtons';
 
 const ORDER_PROGRESS_STEPS: { status: OrderStatus; label: string }[] = [
   { status: 'Pending', label: 'Submitted' },
@@ -446,6 +447,7 @@ export function ShopCatalogView({
   }, [products, enforceStock, settings.showOutOfStock, categoryId, sortBy, currentUser]);
 
   const cartItemCount = cart.reduce((s, i) => s + i.quantity, 0);
+  const cartSignature = useMemo(() => buildCartQuantitySignature(cart), [cart]);
 
   return (
     <div className="space-y-6">
@@ -454,6 +456,7 @@ export function ShopCatalogView({
         settings={settings}
         isSignedIn={isSignedIn}
         cartItemCount={cartItemCount}
+        cartSignature={cartSignature}
         onOpenCart={onOpenCart}
         onOpenCategories={onOpenCategories}
         onRequireSignIn={onRequireSignIn}
@@ -592,35 +595,43 @@ export function ShopCatalogView({
                 }}
                 className="card-shell liquid-card-hover p-2.5 sm:p-4 rounded-2xl flex flex-col justify-between gap-2.5 sm:gap-4 hover:border-[var(--accent)]/60 group"
               >
-                <button
-                  type="button"
-                  onClick={() => onSelectProduct?.(prod.id)}
-                  aria-label={`View ${prod.name}`}
-                  className="text-left space-y-1.5 sm:space-y-3 rounded-lg sm:rounded-xl"
-                >
-                  <ProductImage
-                    src={prod.imageUrl}
-                    alt={prod.name}
-                    className="w-full aspect-square sm:aspect-auto sm:h-44 rounded-lg sm:rounded-2xl [&_img]:transition-transform [&_img]:duration-500 [&_img]:ease-[cubic-bezier(0.22,1,0.36,1)] group-hover:[&_img]:scale-[1.045]"
+                <div className="relative">
+                  <ProductShareButtons
+                    product={prod}
+                    unitPrice={unitPrice}
+                    variant="compact"
+                    className="absolute top-1.5 right-1.5 sm:top-2 sm:right-2 z-10"
                   />
-                  <div className="space-y-0.5 sm:space-y-1 px-0.5 sm:px-0">
-                    <div className="hidden sm:flex items-center justify-between text-[11px] text-[#858B95]">
-                      <span className="truncate">{prod.categoryName}</span>
-                      <span className="font-mono-num shrink-0">{prod.sku}</span>
-                    </div>
-                    <h3 className="text-[11px] sm:text-sm font-semibold leading-tight sm:leading-snug line-clamp-2 group-hover:text-[var(--accent)] transition-colors">
-                      {prod.name}
-                    </h3>
-                    {prod.description && (
-                      <p className="hidden sm:block text-xs text-[#858B95] line-clamp-2">{prod.description}</p>
-                    )}
-                    {stockEval.isAlert && (
-                      <div className="pt-1">
-                        <StockWarningBadge evaluation={stockEval} compact />
+                  <button
+                    type="button"
+                    onClick={() => onSelectProduct?.(prod.id)}
+                    aria-label={`View ${prod.name}`}
+                    className="w-full text-left space-y-1.5 sm:space-y-3 rounded-lg sm:rounded-xl"
+                  >
+                    <ProductImage
+                      src={prod.imageUrl}
+                      alt={prod.name}
+                      className="w-full aspect-square sm:aspect-auto sm:h-44 rounded-lg sm:rounded-2xl [&_img]:transition-transform [&_img]:duration-500 [&_img]:ease-[cubic-bezier(0.22,1,0.36,1)] group-hover:[&_img]:scale-[1.045]"
+                    />
+                    <div className="space-y-0.5 sm:space-y-1 px-0.5 sm:px-0">
+                      <div className="hidden sm:flex items-center justify-between text-[11px] text-[#858B95]">
+                        <span className="truncate">{prod.categoryName}</span>
+                        <span className="font-mono-num shrink-0">{prod.sku}</span>
                       </div>
-                    )}
-                  </div>
-                </button>
+                      <h3 className="text-[11px] sm:text-sm font-semibold leading-tight sm:leading-snug line-clamp-2 group-hover:text-[var(--accent)] transition-colors">
+                        {prod.name}
+                      </h3>
+                      {prod.description && (
+                        <p className="hidden sm:block text-xs text-[#858B95] line-clamp-2">{prod.description}</p>
+                      )}
+                      {stockEval.isAlert && (
+                        <div className="pt-1">
+                          <StockWarningBadge evaluation={stockEval} compact />
+                        </div>
+                      )}
+                    </div>
+                  </button>
+                </div>
 
                 <div className="space-y-1.5 sm:space-y-3 pt-1.5 sm:pt-2 border-t border-[#E9EBEF] dark:border-[#30333A] px-0.5 sm:px-0">
                   <div className="flex items-end justify-between gap-1">

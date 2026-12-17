@@ -3,11 +3,13 @@ import { AnimatePresence, motion } from 'motion/react';
 import { ArrowRight, ChevronLeft, ChevronRight, Lock, ShoppingCart } from 'lucide-react';
 import type { HeroSlideCtaAction, SiteSettings } from '../../types';
 import { getActiveHeroSlides, getNextSlideIndex, getPrevSlideIndex } from '../../utils/heroSlides';
+import { AnimatedCartBadge } from './AnimatedCartBadge';
 
 interface HeroSliderProps {
   settings: SiteSettings;
   isSignedIn: boolean;
   cartItemCount: number;
+  cartSignature?: string;
   onOpenCart: () => void;
   onOpenCategories?: () => void;
   onRequireSignIn?: () => void;
@@ -18,6 +20,7 @@ export function HeroSlider({
   settings,
   isSignedIn,
   cartItemCount,
+  cartSignature,
   onOpenCart,
   onOpenCategories,
   onRequireSignIn,
@@ -86,7 +89,7 @@ export function HeroSlider({
         if (e.key === 'ArrowRight') goNext();
         if (e.key === 'ArrowLeft') goPrev();
       }}
-      className="relative w-full aspect-[8/3] rounded-[16px] sm:rounded-[24px] overflow-hidden border border-[#E9EBEF] dark:border-[#30333A] bg-[#14171D]"
+      className="relative w-full aspect-[8/3] rounded-2xl overflow-hidden border border-[#E9EBEF] dark:border-[#30333A] bg-[#14171D] shadow-sm"
     >
       {/* Animated Slide Backdrop */}
       <AnimatePresence mode="wait">
@@ -121,12 +124,12 @@ export function HeroSlider({
             {String(activeIndex + 1).padStart(2, '0')} / {String(slides.length).padStart(2, '0')}
           </div>
           {slides.length > 1 && (
-            <div className="flex items-center gap-1 sm:gap-1.5">
+            <div className="flex items-center gap-1.5 sm:gap-2">
               <button
                 type="button"
                 onClick={goPrev}
                 aria-label="Previous hero slide"
-                className="w-7 h-7 sm:w-9 sm:h-9 rounded-lg sm:rounded-xl bg-black/40 hover:bg-black/60 border border-white/20 text-white flex items-center justify-center backdrop-blur-xs transition-colors"
+                className="w-8 h-8 sm:w-9 sm:h-9 rounded-full bg-black/35 hover:bg-black/55 border border-white/25 text-white flex items-center justify-center backdrop-blur-md transition-all"
               >
                 <ChevronLeft className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
               </button>
@@ -134,7 +137,7 @@ export function HeroSlider({
                 type="button"
                 onClick={goNext}
                 aria-label="Next hero slide"
-                className="w-7 h-7 sm:w-9 sm:h-9 rounded-lg sm:rounded-xl bg-black/40 hover:bg-black/60 border border-white/20 text-white flex items-center justify-center backdrop-blur-xs transition-colors"
+                className="w-8 h-8 sm:w-9 sm:h-9 rounded-full bg-black/35 hover:bg-black/55 border border-white/25 text-white flex items-center justify-center backdrop-blur-md transition-all"
               >
                 <ChevronRight className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
               </button>
@@ -170,12 +173,12 @@ export function HeroSlider({
               </motion.div>
             </AnimatePresence>
 
-            <div className="flex flex-wrap items-center gap-1.5 sm:gap-2 shrink-0">
+            <div className="flex flex-wrap items-center gap-1.5 sm:gap-2.5 shrink-0">
               {currentSlide.ctaLabel && currentSlide.ctaAction !== 'quick-order' && (
                 <button
                   type="button"
                   onClick={() => handleSlideCta(currentSlide.ctaAction)}
-                  className="inline-flex items-center justify-center gap-1.5 px-2.5 sm:px-4 py-1.5 sm:py-2.5 sm:min-h-[40px] text-[11px] sm:text-sm font-medium rounded-lg sm:rounded-xl bg-white text-[#17191C] hover:bg-white/90 shadow-md whitespace-nowrap transition-colors"
+                  className="inline-flex items-center justify-center gap-1.5 px-3 sm:px-4 py-1.5 sm:py-2.5 sm:min-h-[40px] text-[11px] sm:text-sm font-medium rounded-xl bg-white text-[#17191C] hover:bg-white/95 shadow-sm whitespace-nowrap transition-colors"
                 >
                   <span>{currentSlide.ctaLabel}</span>
                   <ArrowRight className="w-3 h-3 sm:w-4 sm:h-4" />
@@ -185,7 +188,7 @@ export function HeroSlider({
                 <button
                   type="button"
                   onClick={onRequireSignIn}
-                  className="hidden sm:inline-flex items-center justify-center gap-2 px-3.5 sm:px-4 py-2 sm:py-2.5 min-h-[40px] text-xs sm:text-sm font-medium rounded-xl bg-[var(--accent)] text-[var(--accent-foreground)] shadow-lg whitespace-nowrap hover:opacity-95 transition-opacity"
+                  className="hidden sm:inline-flex items-center justify-center gap-2 px-4 py-2 sm:py-2.5 min-h-[40px] text-xs sm:text-sm font-medium rounded-xl bg-[var(--accent)] text-[var(--accent-foreground)] whitespace-nowrap hover:opacity-95 transition-opacity"
                 >
                   <Lock className="w-4 h-4" />
                   <span>Sign In to Order</span>
@@ -195,10 +198,16 @@ export function HeroSlider({
                 <button
                   type="button"
                   onClick={onOpenCart}
-                  className="hidden sm:inline-flex items-center justify-center gap-2 px-3.5 sm:px-4 py-2 sm:py-2.5 min-h-[40px] text-xs sm:text-sm font-medium rounded-xl bg-white text-[#17191C] shadow-lg whitespace-nowrap"
+                  className="hidden sm:inline-flex items-center justify-center gap-2 px-4 py-2 sm:py-2.5 min-h-[40px] text-xs sm:text-sm font-medium rounded-xl bg-white text-[#17191C] hover:bg-white/95 shadow-sm whitespace-nowrap"
                 >
                   <ShoppingCart className="w-4 h-4" />
-                  <span>Cart ({cartItemCount})</span>
+                  <span>Cart</span>
+                  <AnimatedCartBadge
+                    count={cartItemCount}
+                    signature={cartSignature || String(cartItemCount)}
+                    wrapperClassName="inline-flex shrink-0"
+                    badgeClassName="min-w-[20px] h-[20px] px-1.5 rounded-full bg-[var(--accent)] text-[var(--accent-foreground)] text-[11px] font-mono-num font-semibold inline-flex items-center justify-center"
+                  />
                 </button>
               )}
             </div>

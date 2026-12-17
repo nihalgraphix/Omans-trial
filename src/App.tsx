@@ -48,7 +48,8 @@ import {
   LiquidScrollProgress,
   LiquidSmoothScroll,
 } from './components/ui/LiquidSmoothScroll';
-import { LIQUID_EASE, LIQUID_SPRING, PAGE_TRANSITION } from './utils/liquidMotion';
+import { buildCartQuantitySignature, LIQUID_EASE, LIQUID_SPRING, PAGE_TRANSITION } from './utils/liquidMotion';
+import { AnimatedCartBadge } from './components/shop/AnimatedCartBadge';
 import { EmailVerificationScreen, SignInScreen, ShopProfileSetupScreen } from './pages/auth/AuthScreens';
 import {
   AdminOverview,
@@ -327,6 +328,7 @@ function AppShell() {
   );
 
   const cartCount = useMemo(() => cart.reduce((s, i) => s + i.quantity, 0), [cart]);
+  const cartSignature = useMemo(() => buildCartQuantitySignature(cart), [cart]);
 
   const adminNavGroups: NavGroup[] = useMemo(
     () => [
@@ -604,7 +606,7 @@ function AppShell() {
           <button
             type="button"
             onClick={() => void logout()}
-            className="w-full py-2.5 rounded-xl bg-[#17191C] text-white dark:bg-[#F5F5F5] dark:text-[#101114] text-sm font-semibold"
+            className="w-full py-2.5 rounded-xl bg-[#17191C] text-white dark:bg-[#F5F5F5] dark:text-[#101114] text-sm font-semibold shadow-sm"
           >
             Sign Out
           </button>
@@ -913,7 +915,7 @@ function AppShell() {
               type="button"
               onClick={() => setMobileNavOpen(false)}
               aria-label="Close navigation menu"
-              className="lg:hidden min-h-[40px] min-w-[40px] flex items-center justify-center rounded-xl text-[#858B95] hover:bg-[#F7F8FA] dark:hover:bg-[#22252B]"
+              className="lg:hidden min-h-[38px] min-w-[38px] flex items-center justify-center rounded-xl border border-[#E9EBEF] dark:border-[#30333A] bg-white dark:bg-[#191B20] text-[#858B95] hover:text-[#17191C] dark:hover:text-white"
             >
               <X className="w-4 h-4" />
             </button>
@@ -922,7 +924,7 @@ function AppShell() {
             type="button"
             onClick={() => setSidebarCollapsed((c) => !c)}
             aria-label={compact ? 'Expand sidebar' : 'Collapse sidebar'}
-            className="hidden lg:flex p-1.5 rounded-xl text-[#858B95] hover:bg-[#F7F8FA] dark:hover:bg-[#22252B] transition-colors active:scale-95"
+            className="hidden lg:flex w-8 h-8 items-center justify-center rounded-lg border border-[#E9EBEF] dark:border-[#30333A] bg-white dark:bg-[#191B20] text-[#858B95] hover:text-[#17191C] dark:hover:text-white hover:border-[var(--accent)] transition-colors"
           >
             {compact ? <ChevronRight className="w-4 h-4" /> : <ChevronLeft className="w-4 h-4" />}
           </button>
@@ -930,16 +932,16 @@ function AppShell() {
       </div>
 
       {!compact && (
-        <div className="px-3 pt-3">
+        <div className="px-3.5 pt-3">
           <div className="relative">
-            <Search className="w-3.5 h-3.5 text-[#858B95] absolute left-3 top-1/2 -translate-y-1/2" />
+            <Search className="w-3.5 h-3.5 text-[#858B95] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
             <input
               type="text"
               value={sidebarFilter}
               onChange={(e) => setSidebarFilter(e.target.value)}
               placeholder="Filter menu..."
               aria-label="Filter navigation menu"
-              className="w-full pl-8 pr-3 py-1.5 text-xs rounded-xl border border-[#E9EBEF] dark:border-[#30333A] bg-[#F7F8FA] dark:bg-[#101114]"
+              className="w-full pl-8 pr-3 py-2 text-xs rounded-xl border border-[#E9EBEF] dark:border-[#30333A] bg-[#F7F8FA] dark:bg-[#101114]"
             />
           </div>
         </div>
@@ -949,7 +951,7 @@ function AppShell() {
         {filteredNavGroups.map((group) => (
           <div key={group.group} className="space-y-1">
             {!compact && (
-              <div className="px-2.5 text-[10px] font-semibold tracking-wider text-[#858B95] uppercase">
+              <div className="px-3 text-[10px] font-semibold tracking-wider text-[#858B95] uppercase">
                 {group.group}
               </div>
             )}
@@ -964,7 +966,7 @@ function AppShell() {
                   type="button"
                   onClick={() => handleNavigate(item.id)}
                   title={compact ? item.label : undefined}
-                  className={`relative w-full flex items-center justify-between gap-2.5 px-2.5 py-2 rounded-xl text-xs font-medium transition-colors duration-200 active:scale-[0.98] ${
+                  className={`relative w-full flex items-center justify-between gap-2.5 px-3 py-2 rounded-xl text-xs font-medium transition-colors duration-200 ${
                     active
                       ? 'text-[var(--accent-foreground)]'
                       : 'text-[#525866] dark:text-[#A1A5AE] hover:bg-[#F7F8FA] dark:hover:bg-[#22252B] hover:text-[#17191C] dark:hover:text-white'
@@ -975,23 +977,38 @@ function AppShell() {
                       layoutId={`sidebar-active-pill-${layoutScope}`}
                       transition={LIQUID_SPRING}
                       aria-hidden="true"
-                      className="pointer-events-none absolute inset-0 rounded-xl bg-[var(--accent)] shadow-sm"
+                      className="pointer-events-none absolute inset-0 rounded-xl bg-[var(--accent)]"
                     />
                   )}
                   <div className="relative z-10 flex items-center gap-2.5 min-w-0">
                     <Icon className="w-4 h-4 shrink-0" />
                     {!compact && <span className="truncate">{item.label}</span>}
                   </div>
-                  {!compact && typeof item.badge === 'number' && item.badge > 0 && (
-                    <span
-                      className={`relative z-10 text-[10px] font-mono-num font-semibold px-1.5 py-0.5 rounded-md ${
+                  {!compact && item.id === 'shop-cart' ? (
+                    <AnimatedCartBadge
+                      count={item.badge || 0}
+                      signature={cartSignature}
+                      wrapperClassName="relative z-10 inline-flex shrink-0"
+                      badgeClassName={`text-[10px] font-mono-num font-semibold px-2 py-0.5 rounded-full inline-flex items-center justify-center ${
                         active
                           ? 'bg-black/15 text-[var(--accent-foreground)]'
                           : 'bg-[var(--accent-soft)] text-[var(--accent)]'
                       }`}
-                    >
-                      {item.badge}
-                    </span>
+                    />
+                  ) : (
+                    !compact &&
+                    typeof item.badge === 'number' &&
+                    item.badge > 0 && (
+                      <span
+                        className={`relative z-10 text-[10px] font-mono-num font-semibold px-2 py-0.5 rounded-full ${
+                          active
+                            ? 'bg-black/15 text-[var(--accent-foreground)]'
+                            : 'bg-[var(--accent-soft)] text-[var(--accent)]'
+                        }`}
+                      >
+                        {item.badge}
+                      </span>
+                    )
                   )}
                 </button>
               );
@@ -1019,7 +1036,7 @@ function AppShell() {
                 name={currentUser?.fullName}
                 fallbackName={currentUser?.shopName || currentUser?.email}
                 size="sm"
-                shape="squircle"
+                shape="circle"
                 tone="accent"
               />
               {!compact && (
@@ -1039,7 +1056,7 @@ function AppShell() {
               <button
                 type="button"
                 onClick={toggleTheme}
-                className="w-full flex items-center justify-between gap-2.5 px-2.5 py-2 min-h-[42px] rounded-xl text-xs font-medium text-[#525866] dark:text-[#A1A5AE] hover:bg-[#F7F8FA] dark:hover:bg-[#22252B]"
+                className="w-full flex items-center justify-between gap-2.5 px-3 py-2 min-h-[42px] rounded-xl text-xs font-medium text-[#525866] dark:text-[#A1A5AE] hover:bg-[#F7F8FA] dark:hover:bg-[#22252B]"
               >
                 <span className="inline-flex items-center gap-2.5">
                   {theme === 'light' ? <Moon className="w-4 h-4" /> : <Sun className="w-4 h-4" />}
@@ -1051,7 +1068,7 @@ function AppShell() {
             <button
               type="button"
               onClick={() => void logout()}
-              className="w-full flex items-center gap-2.5 px-2.5 py-2 min-h-[42px] rounded-xl text-xs font-medium text-[#858B95] hover:text-red-600 hover:bg-red-50/70 dark:hover:bg-red-950/25 transition-colors"
+              className="w-full flex items-center gap-2.5 px-3 py-2 min-h-[42px] rounded-xl text-xs font-medium text-[#858B95] hover:text-red-600 hover:bg-red-50 dark:hover:bg-red-950/30 transition-colors"
             >
               <LogOut className="w-4 h-4 shrink-0" />
               {!compact && <span>Sign Out</span>}
@@ -1063,7 +1080,7 @@ function AppShell() {
               <button
                 type="button"
                 onClick={toggleTheme}
-                className="w-full flex items-center justify-between gap-2.5 px-2.5 py-2 min-h-[42px] rounded-xl text-xs font-medium text-[#525866] dark:text-[#A1A5AE] hover:bg-[#F7F8FA] dark:hover:bg-[#22252B]"
+                className="w-full flex items-center justify-between gap-2.5 px-3 py-2 min-h-[42px] rounded-xl text-xs font-medium text-[#525866] dark:text-[#A1A5AE] hover:bg-[#F7F8FA] dark:hover:bg-[#22252B]"
               >
                 <span className="inline-flex items-center gap-2.5">
                   {theme === 'light' ? <Moon className="w-4 h-4" /> : <Sun className="w-4 h-4" />}
@@ -1077,7 +1094,7 @@ function AppShell() {
                 setMobileNavOpen(false);
                 setShowAuthScreen(true);
               }}
-              className="w-full flex items-center justify-center gap-2 px-2.5 py-2.5 min-h-[42px] rounded-xl text-xs font-semibold text-[var(--accent-foreground)] bg-[var(--accent)] hover:opacity-95 transition-opacity"
+              className="w-full flex items-center justify-center gap-2 px-3 py-2.5 min-h-[42px] rounded-xl text-xs font-semibold text-[var(--accent-foreground)] bg-[var(--accent)] hover:opacity-95 transition-opacity"
             >
               <LogIn className="w-4 h-4 shrink-0" />
               {!compact && <span>Sign In / Register</span>}
@@ -1103,10 +1120,12 @@ function AppShell() {
       }
     >
       <LiquidSmoothScroll scrollKey={`${isSuperAdmin ? 'admin' : 'shop'}-${activeTab}`} />
-      {/* Desktop Sidebar */}
+      {/* Docked Desktop Sidebar */}
       <aside
-        className={`hidden lg:flex flex-col shrink-0 sticky top-0 h-screen bg-white dark:bg-[#191B20] border-r border-[#E9EBEF] dark:border-[#30333A] transition-[width] duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] ${
-          sidebarCollapsed ? 'w-[72px]' : 'w-[256px]'
+        className={`hidden lg:flex flex-col shrink-0 sticky top-0 ${
+          isMessagesView ? 'h-[100dvh]' : 'h-screen'
+        } bg-white dark:bg-[#191B20] border-r border-[#E9EBEF] dark:border-[#30333A] transition-[width] duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] ${
+          sidebarCollapsed ? 'w-[72px]' : 'w-[264px]'
         }`}
       >
         <SidebarContent compact={sidebarCollapsed} layoutScope="desktop" />
@@ -1121,7 +1140,7 @@ function AppShell() {
               animate={{ opacity: 1 }}
               exit={{ opacity: 0 }}
               transition={{ duration: 0.2, ease: LIQUID_EASE }}
-              className="fixed inset-0 bg-black/40 backdrop-blur-sm"
+              className="fixed inset-0 bg-black/50 backdrop-blur-xs"
               onClick={() => setMobileNavOpen(false)}
             />
             <motion.aside
@@ -1130,7 +1149,7 @@ function AppShell() {
               animate={{ x: 0 }}
               exit={{ x: -290 }}
               transition={LIQUID_SPRING}
-              className="relative z-10 w-[272px] max-w-[85vw] h-full bg-white dark:bg-[#191B20] border-r border-[#E9EBEF] dark:border-[#30333A] shadow-2xl"
+              className="relative z-10 w-[276px] max-w-[85vw] h-full bg-white dark:bg-[#191B20] border-r border-[#E9EBEF] dark:border-[#30333A] shadow-2xl"
             >
               <SidebarContent compact={false} layoutScope="mobile" />
             </motion.aside>
@@ -1140,14 +1159,18 @@ function AppShell() {
 
       {/* Main Column */}
       <div className="flex-1 min-w-0 min-h-0 flex flex-col">
-        <header className="flex sticky top-0 z-30 glass-surface border-b border-[#E9EBEF] dark:border-[#30333A] px-3 sm:px-6 h-[52px] sm:h-16 items-center justify-between gap-2 sm:gap-3 shrink-0">
+        <header
+          className={`flex sticky top-0 z-30 bg-white/95 dark:bg-[#191B20]/95 backdrop-blur-sm border-b border-[#E9EBEF] dark:border-[#30333A] px-3 sm:px-6 ${
+            isMessagesView && isSuperAdmin ? 'h-[52px] md:h-16' : 'h-14 sm:h-16'
+          } items-center justify-between gap-2 sm:gap-3 shrink-0`}
+        >
           <LiquidScrollProgress />
           <div className="flex items-center gap-2 sm:gap-3 min-w-0 flex-1">
             <button
               type="button"
               onClick={() => setMobileNavOpen(true)}
               aria-label="Open navigation menu"
-              className="hidden md:flex lg:hidden min-h-[40px] min-w-[40px] items-center justify-center rounded-xl border border-[#E9EBEF] dark:border-[#30333A] bg-white dark:bg-[#191B20] shrink-0"
+              className="hidden md:flex lg:hidden min-h-[40px] min-w-[40px] items-center justify-center rounded-xl border border-[#E9EBEF] dark:border-[#30333A] bg-white dark:bg-[#191B20] hover:border-[var(--accent)] shrink-0"
             >
               <Menu className="w-4 h-4" />
             </button>
@@ -1174,11 +1197,13 @@ function AppShell() {
               type="button"
               onClick={() => setSearchOpen(true)}
               aria-label="Global search"
-              className="inline-flex items-center justify-center gap-2 px-2.5 sm:px-3 min-h-[40px] min-w-[40px] text-xs text-[#858B95] rounded-xl border border-[#E9EBEF] dark:border-[#30333A] bg-white dark:bg-[#191B20] hover:text-[#17191C] dark:hover:text-white"
+              className="inline-flex items-center justify-center gap-2 px-3 min-h-[40px] min-w-[40px] text-xs text-[#858B95] rounded-xl border border-[#E9EBEF] dark:border-[#30333A] bg-white dark:bg-[#191B20] hover:border-[var(--accent)] whitespace-nowrap hover:text-[#17191C] dark:hover:text-white transition-colors"
             >
-              <Search className="w-3.5 h-3.5" />
+              <Search className="w-3.5 h-3.5 shrink-0" />
               <span className="hidden sm:inline">Search...</span>
-              <kbd className="hidden md:inline text-[10px] font-mono-num opacity-70">⌘K</kbd>
+              <kbd className="hidden md:inline-flex items-center px-1.5 py-0.5 rounded-md bg-[#F7F8FA] dark:bg-[#22252B] border border-[#E9EBEF] dark:border-[#30333A] text-[10px] font-sans font-medium leading-none tracking-normal text-[#858B95] whitespace-nowrap shrink-0">
+                Ctrl K
+              </kbd>
             </button>
 
             {isSuperAdmin && (
@@ -1204,12 +1229,12 @@ function AppShell() {
                         onClick={() => setAccentMenuOpen(false)}
                       />
                       <motion.div
-                        initial={{ opacity: 0, scale: 0.94, y: -6 }}
+                        initial={{ opacity: 0, scale: 0.95, y: -6 }}
                         animate={{ opacity: 1, scale: 1, y: 0 }}
-                        exit={{ opacity: 0, scale: 0.95, y: -4 }}
+                        exit={{ opacity: 0, scale: 0.96, y: -4 }}
                         transition={LIQUID_SPRING}
                         style={{ transformOrigin: 'top right' }}
-                        className="absolute right-0 mt-2 w-64 z-50 card-shell p-3.5 space-y-3 shadow-xl"
+                        className="absolute right-0 mt-2.5 w-64 z-50 bg-white dark:bg-[#191B20] border border-[#E9EBEF] dark:border-[#30333A] shadow-xl rounded-2xl p-4 space-y-3"
                       >
                         <div className="flex items-center justify-between">
                           <span className="text-xs font-semibold">Platform Accent Color</span>
@@ -1230,7 +1255,7 @@ function AppShell() {
                                   void updateSiteSettings({ accentColor: preset.hex });
                                   setAccentMenuOpen(false);
                                 }}
-                                className={`h-8 rounded-xl border-2 transition-transform ${
+                                className={`h-8 rounded-lg border-2 transition-transform ${
                                   active
                                     ? 'scale-105 border-[#17191C] dark:border-white'
                                     : 'border-transparent hover:scale-105'
@@ -1273,7 +1298,7 @@ function AppShell() {
                                   setApplyingHeaderAccent(false);
                                 }
                               }}
-                              className="px-2.5 py-1 rounded-lg text-xs font-semibold bg-[var(--accent)] text-[var(--accent-foreground)] hover:opacity-95 disabled:opacity-45 transition-opacity"
+                              className="px-3 py-1 rounded-lg text-xs font-semibold bg-[var(--accent)] text-[var(--accent-foreground)] hover:opacity-95 disabled:opacity-45 transition-opacity"
                             >
                               {applyingHeaderAccent ? 'Applying...' : 'Apply'}
                             </button>
@@ -1303,14 +1328,10 @@ function AppShell() {
                 type="button"
                 onClick={() => handleNavigate('shop-cart')}
                 aria-label="Open shopping cart"
-                className="hidden md:flex relative min-h-[40px] min-w-[40px] items-center justify-center rounded-xl border border-[#E9EBEF] dark:border-[#30333A] bg-white dark:bg-[#191B20]"
+                className="hidden md:flex relative min-h-[40px] min-w-[40px] items-center justify-center rounded-xl border border-[#E9EBEF] dark:border-[#30333A] bg-white dark:bg-[#191B20] hover:border-[var(--accent)] transition-colors"
               >
                 <ShoppingCart className="w-4 h-4" />
-                {cartCount > 0 && (
-                  <span className="absolute -top-1 -right-1 min-w-[18px] h-[18px] px-1 rounded-full bg-[var(--accent)] text-[var(--accent-foreground)] text-[10px] font-mono-num font-semibold flex items-center justify-center">
-                    {cartCount}
-                  </span>
-                )}
+                <AnimatedCartBadge count={cartCount} signature={cartSignature} />
               </button>
             )}
 
@@ -1327,7 +1348,7 @@ function AppShell() {
               type="button"
               onClick={toggleTheme}
               aria-label={`Switch to ${theme === 'light' ? 'dark' : 'light'} mode`}
-              className="hidden sm:flex min-h-[40px] min-w-[40px] items-center justify-center rounded-xl border border-[#E9EBEF] dark:border-[#30333A] bg-white dark:bg-[#191B20]"
+              className="hidden sm:flex min-h-[40px] min-w-[40px] items-center justify-center rounded-xl border border-[#E9EBEF] dark:border-[#30333A] bg-white dark:bg-[#191B20] hover:border-[var(--accent)] transition-colors"
             >
               {theme === 'light' ? <Moon className="w-4 h-4" /> : <Sun className="w-4 h-4" />}
             </button>
@@ -1349,7 +1370,7 @@ function AppShell() {
               <button
                 type="button"
                 onClick={() => setShowAuthScreen(true)}
-                className="inline-flex items-center gap-1.5 px-3 sm:px-3.5 min-h-[40px] rounded-xl text-xs font-semibold text-[var(--accent-foreground)] bg-[var(--accent)] hover:opacity-95 whitespace-nowrap shrink-0"
+                className="inline-flex items-center gap-1.5 px-3.5 sm:px-4 min-h-[40px] rounded-xl text-xs font-semibold text-[var(--accent-foreground)] bg-[var(--accent)] hover:opacity-95 whitespace-nowrap shrink-0 transition-opacity"
               >
                 <LogIn className="w-3.5 h-3.5" />
                 <span>Sign In</span>
@@ -1391,81 +1412,75 @@ function AppShell() {
         <LiquidBackToTop hidden={isMessagesView} />
         <OfflineIndicator />
 
-        {/* Mobile Floating Translucent Liquid Glass Bottom Dock (icon-only, rounded sides) */}
-        <div className="md:hidden fixed bottom-2 inset-x-0 z-40 px-3 pb-safe pointer-events-none flex justify-center">
-          <nav
-            aria-label="Mobile quick navigation"
-            className="pointer-events-auto w-full max-w-[420px] rounded-full liquid-glass-dock px-2 py-1 relative overflow-hidden"
-          >
-            {/* Subtle top glass specular sheen */}
-            <span
-              aria-hidden="true"
-              className="pointer-events-none absolute inset-x-9 top-0 h-[1px] bg-gradient-to-r from-transparent via-white/90 dark:via-white/45 to-transparent"
-            />
-            <div className="grid grid-cols-5 h-[46px] items-center gap-0.5 relative">
-              {(isSuperAdmin
-                ? [
-                    { id: 'overview', label: 'Overview', icon: LayoutDashboard, badge: 0 },
-                    { id: 'orders', label: 'Orders', icon: ShoppingBag, badge: pendingOrdersCount },
-                    { id: 'products', label: 'Products', icon: Package, badge: 0 },
-                    { id: 'payments', label: 'Payments', icon: Banknote, badge: 0 },
-                  ]
-                : [
-                    { id: 'shop-products', label: 'Catalog', icon: Package, badge: 0 },
-                    { id: 'shop-categories', label: 'Categories', icon: FolderKanban, badge: 0 },
-                    { id: 'shop-cart', label: 'Cart', icon: ShoppingCart, badge: cartCount },
-                    { id: 'shop-dues', label: 'Due', icon: Wallet, badge: 0 },
-                  ]
-              ).map((item) => {
-                const Icon = item.icon;
-                const isActive =
-                  activeTab === item.id ||
-                  (activeTab === 'shop-product-detail' && item.id === 'shop-products');
-                return (
-                  <button
-                    key={item.id}
-                    type="button"
-                    aria-label={item.label}
-                    title={item.label}
-                    aria-current={isActive ? 'page' : undefined}
-                    onClick={() => handleNavigate(item.id)}
-                    className={`relative flex items-center justify-center min-h-[44px] px-1 rounded-full transition-colors duration-150 active:scale-95 ${
-                      isActive
-                        ? 'text-[var(--accent)] dark:text-white'
-                        : 'text-[#5A6170] dark:text-[#A8B0BE] hover:text-[var(--accent)] dark:hover:text-white'
-                    }`}
-                  >
-                    {isActive && (
-                      <motion.span
-                        layoutId="mobile-dock-active-lens"
-                        transition={{ type: 'spring', stiffness: 420, damping: 32 }}
-                        aria-hidden="true"
-                        className="pointer-events-none absolute inset-0.5 rounded-full liquid-glass-lens"
+        {/* Mobile Docked Bottom Navigation (icon-only quick bar) */}
+        <nav
+          aria-label="Mobile quick navigation"
+          className="md:hidden fixed bottom-0 inset-x-0 z-40 bg-white dark:bg-[#191B20] border-t border-[#E9EBEF] dark:border-[#30333A] pb-safe"
+        >
+          <div className="grid grid-cols-5 h-16 items-center px-1">
+            {(isSuperAdmin
+              ? [
+                  { id: 'overview', label: 'Overview', icon: LayoutDashboard, badge: 0 },
+                  { id: 'orders', label: 'Orders', icon: ShoppingBag, badge: pendingOrdersCount },
+                  { id: 'products', label: 'Products', icon: Package, badge: 0 },
+                  { id: 'payments', label: 'Payments', icon: Banknote, badge: 0 },
+                ]
+              : [
+                  { id: 'shop-products', label: 'Catalog', icon: Package, badge: 0 },
+                  { id: 'shop-categories', label: 'Categories', icon: FolderKanban, badge: 0 },
+                  { id: 'shop-cart', label: 'Cart', icon: ShoppingCart, badge: cartCount },
+                  { id: 'shop-dues', label: 'Due', icon: Wallet, badge: 0 },
+                ]
+            ).map((item) => {
+              const Icon = item.icon;
+              const isActive =
+                activeTab === item.id ||
+                (activeTab === 'shop-product-detail' && item.id === 'shop-products');
+              return (
+                <button
+                  key={item.id}
+                  type="button"
+                  aria-label={item.label}
+                  title={item.label}
+                  aria-current={isActive ? 'page' : undefined}
+                  onClick={() => handleNavigate(item.id)}
+                  className={`relative flex items-center justify-center min-h-[44px] mx-1 rounded-xl transition-colors duration-150 ${
+                    isActive
+                      ? 'bg-[var(--accent-soft)] text-[var(--accent)]'
+                      : 'text-[#5A6170] dark:text-[#A8B0BE] hover:text-[var(--accent)] dark:hover:text-white'
+                  }`}
+                >
+                  <span className="relative z-10 flex items-center justify-center">
+                    <Icon className="w-5 h-5" strokeWidth={isActive ? 2.25 : 1.9} />
+                    {item.id === 'shop-cart' ? (
+                      <AnimatedCartBadge
+                        count={item.badge}
+                        signature={cartSignature}
+                        wrapperClassName="absolute -top-1.5 -right-2.5 pointer-events-none"
+                        badgeClassName="min-w-[15px] h-[15px] px-1 rounded-full bg-[var(--accent)] text-[var(--accent-foreground)] text-[9px] font-mono-num font-semibold flex items-center justify-center shadow-xs"
                       />
-                    )}
-                    <span className="relative z-10 flex items-center justify-center">
-                      <Icon className="w-5 h-5" strokeWidth={isActive ? 2.25 : 1.9} />
-                      {item.badge > 0 && (
+                    ) : (
+                      item.badge > 0 && (
                         <span className="absolute -top-1.5 -right-2.5 min-w-[15px] h-[15px] px-1 rounded-full bg-[var(--accent)] text-[var(--accent-foreground)] text-[9px] font-mono-num font-semibold flex items-center justify-center shadow-xs">
                           {item.badge}
                         </span>
-                      )}
-                    </span>
-                  </button>
-                );
-              })}
-              <button
-                type="button"
-                aria-label="Menu"
-                title="Menu"
-                onClick={() => setMobileNavOpen(true)}
-                className="relative flex items-center justify-center min-h-[44px] px-1 rounded-full text-[#5A6170] dark:text-[#A8B0BE] hover:text-[#111318] dark:hover:text-white transition-colors duration-150 active:scale-95"
-              >
-                <Menu className="w-5 h-5" strokeWidth={1.9} />
-              </button>
-            </div>
-          </nav>
-        </div>
+                      )
+                    )}
+                  </span>
+                </button>
+              );
+            })}
+            <button
+              type="button"
+              aria-label="Menu"
+              title="Menu"
+              onClick={() => setMobileNavOpen(true)}
+              className="relative flex items-center justify-center min-h-[44px] mx-1 rounded-xl text-[#5A6170] dark:text-[#A8B0BE] hover:text-[#111318] dark:hover:text-white transition-colors duration-150"
+            >
+              <Menu className="w-5 h-5" strokeWidth={1.9} />
+            </button>
+          </div>
+        </nav>
       </div>
 
       {/* Global Search & Command Palette */}
@@ -1513,7 +1528,7 @@ function AppShell() {
                 type="button"
                 onClick={() => setGlobalQuery('')}
                 aria-label="Clear search query"
-                className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1 rounded-lg text-[#858B95] hover:text-[#17191C] dark:hover:text-white"
+                className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1 rounded-full text-[#858B95] hover:text-[#17191C] dark:hover:text-white"
               >
                 <X className="w-3.5 h-3.5" />
               </button>

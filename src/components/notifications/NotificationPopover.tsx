@@ -249,15 +249,15 @@ export function NotificationPopover({
         aria-label="Notifications"
         aria-expanded={open}
         aria-haspopup="dialog"
-        className={`relative min-h-[40px] min-w-[40px] flex items-center justify-center rounded-xl border transition-colors ${
+        className={`relative w-10 h-10 min-h-[40px] min-w-[40px] flex items-center justify-center rounded-xl border border-[#E9EBEF] dark:border-[#30333A] bg-white dark:bg-[#191B20] hover:border-[var(--accent)] transition-colors ${
           open
-            ? 'bg-[#EFEFF2] dark:bg-[#262931] border-[#D7DBE3] dark:border-[#3D414C] text-[#17191C] dark:text-white'
-            : 'border-[#E9EBEF] dark:border-[#30333A] bg-white dark:bg-[#191B20] hover:border-[#D3D7DF] dark:hover:border-[#3D414C]'
+            ? 'border-[var(--accent)] ring-2 ring-[var(--accent-soft)] text-[var(--accent)]'
+            : ''
         }`}
       >
         <Bell className="w-4 h-4" />
         {partitioned.unreadCount > 0 && (
-          <span className="absolute -top-1 -right-1 min-w-[18px] h-[18px] px-1 rounded-full bg-[var(--accent)] text-[var(--accent-foreground)] text-[10px] font-mono-num font-semibold flex items-center justify-center">
+          <span className="absolute -top-1 -right-1 min-w-[18px] h-[18px] px-1 rounded-full bg-[var(--accent)] text-[var(--accent-foreground)] text-[10px] font-mono-num font-semibold flex items-center justify-center shadow-xs">
             {partitioned.unreadCount > 99 ? '99+' : partitioned.unreadCount}
           </span>
         )}
@@ -274,16 +274,10 @@ export function NotificationPopover({
             exit={{ opacity: 0, scale: 0.96, y: -6 }}
             transition={LIQUID_SPRING}
             style={{ transformOrigin: 'top right' }}
-            className="fixed left-3 right-3 top-[60px] sm:absolute sm:left-auto sm:right-0 sm:top-full sm:mt-3 sm:w-[416px] sm:max-w-[416px] z-50"
+            className="fixed left-3 right-3 top-[64px] sm:absolute sm:left-auto sm:right-0 sm:top-full sm:mt-3 sm:w-[416px] sm:max-w-[416px] z-50"
           >
-          {/* Upward caret pointer anchored under the bell button on tablet/desktop */}
-          <div
-            aria-hidden="true"
-            className="hidden sm:block absolute -top-[6px] right-[14px] w-3 h-3 rotate-45 bg-white dark:bg-[#191B20] border-l border-t border-[#E6E8EE] dark:border-[#30333A] z-10"
-          />
-
-          {/* Floating card container */}
-          <div className="relative max-h-[calc(100dvh-8.25rem)] sm:max-h-[82vh] flex flex-col rounded-2xl bg-white dark:bg-[#191B20] border border-[#E6E8EE] dark:border-[#30333A] shadow-[0_20px_54px_-12px_rgba(16,17,20,0.18)] dark:shadow-[0_24px_60px_-12px_rgba(0,0,0,0.65)] overflow-hidden">
+          {/* Notification popover container */}
+          <div className="relative max-h-[calc(100dvh-8.25rem)] sm:max-h-[82vh] flex flex-col rounded-2xl bg-white dark:bg-[#191B20] border border-[#E9EBEF] dark:border-[#30333A] shadow-2xl overflow-hidden">
             {/* Header */}
             <div className="px-5 pt-4 pb-3 flex items-center justify-between gap-3">
               <h2 className="text-[15px] font-semibold tracking-[-0.01em] text-[#17191C] dark:text-[#F5F5F5]">
@@ -741,7 +735,7 @@ export function NotificationPopover({
                                 onClick={() =>
                                   void handleOrderDecision(notif, matchedOrder.id, 'Rejected')
                                 }
-                                className="px-3 py-1.5 rounded-lg text-xs font-medium border border-[#E2E5EC] dark:border-[#343842] bg-white dark:bg-[#191B20] text-[#17191C] dark:text-[#F5F5F5] hover:border-red-400 hover:text-red-600 dark:hover:text-red-400 disabled:opacity-50 transition-colors"
+                                className="px-3.5 py-1.5 rounded-lg text-xs font-medium border border-[#E9EBEF] dark:border-[#30333A] bg-white dark:bg-[#191B20] text-[#17191C] dark:text-[#F5F5F5] hover:border-red-400 hover:text-red-600 dark:hover:text-red-400 disabled:opacity-50 transition-colors"
                               >
                                 Decline
                               </button>
@@ -751,7 +745,7 @@ export function NotificationPopover({
                                 onClick={() =>
                                   void handleOrderDecision(notif, matchedOrder.id, 'Approved')
                                 }
-                                className="px-3.5 py-1.5 rounded-lg text-xs font-semibold bg-[var(--accent)] text-[var(--accent-foreground)] hover:opacity-95 disabled:opacity-50 transition-opacity"
+                                className="px-4 py-1.5 rounded-lg text-xs font-semibold bg-[var(--accent)] text-[var(--accent-foreground)] hover:opacity-95 disabled:opacity-50 transition-opacity"
                               >
                                 Approve
                               </button>
@@ -766,7 +760,7 @@ export function NotificationPopover({
                                 onClick={() =>
                                   void handleShopDecision(notif, matchedShop.uid, 'suspended')
                                 }
-                                className="px-3 py-1.5 rounded-lg text-xs font-medium border border-[#E2E5EC] dark:border-[#343842] bg-white dark:bg-[#191B20] text-[#17191C] dark:text-[#F5F5F5] hover:border-red-400 hover:text-red-600 dark:hover:text-red-400 disabled:opacity-50 transition-colors"
+                                className="px-3.5 py-1.5 rounded-lg text-xs font-medium border border-[#E9EBEF] dark:border-[#30333A] bg-white dark:bg-[#191B20] text-[#17191C] dark:text-[#F5F5F5] hover:border-red-400 hover:text-red-600 dark:hover:text-red-400 disabled:opacity-50 transition-colors"
                               >
                                 Decline
                               </button>
@@ -776,7 +770,7 @@ export function NotificationPopover({
                                 onClick={() =>
                                   void handleShopDecision(notif, matchedShop.uid, 'active')
                                 }
-                                className="px-3.5 py-1.5 rounded-lg text-xs font-semibold bg-[var(--accent)] text-[var(--accent-foreground)] hover:opacity-95 disabled:opacity-50 transition-opacity"
+                                className="px-4 py-1.5 rounded-lg text-xs font-semibold bg-[var(--accent)] text-[var(--accent-foreground)] hover:opacity-95 disabled:opacity-50 transition-opacity"
                               >
                                 Accept
                               </button>

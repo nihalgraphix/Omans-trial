@@ -26,6 +26,8 @@ import {
 import { LIQUID_EASE } from '../../utils/liquidMotion';
 import { StockWarningBadge } from '../../components/admin/LowStockAlertControls';
 import { evaluateProductStockStatus } from '../../utils/lowStockAlerts';
+import { ProductShareButtons } from '../../components/shop/ProductShareButtons';
+import { AnimatedCartBadge } from '../../components/shop/AnimatedCartBadge';
 
 interface ProductDetailViewProps {
   productId: string | null;
@@ -159,17 +161,26 @@ export function ProductDetailView({
           </span>
         </div>
 
-        {inCartQty > 0 && (
-          <button
-            type="button"
-            onClick={onOpenCart}
-            className="inline-flex items-center gap-2 px-3 py-1.5 rounded-xl border border-[#E9EBEF] dark:border-[#30333A] bg-white dark:bg-[#191B20] text-xs font-medium hover:border-[var(--accent)] transition-colors whitespace-nowrap shrink-0"
-          >
-            <ShoppingCart className="w-3.5 h-3.5 text-[var(--accent)]" />
-            <span className="font-mono-num">{inCartQty} in cart</span>
-            <span className="text-[var(--accent)] font-semibold">View</span>
-          </button>
-        )}
+        <div className="flex flex-wrap items-center gap-2 shrink-0">
+          <ProductShareButtons product={product} unitPrice={unitPrice} variant="pill" />
+          {inCartQty > 0 && (
+            <button
+              type="button"
+              onClick={onOpenCart}
+              className="inline-flex items-center gap-2 px-3 py-1.5 min-h-[36px] rounded-xl border border-[#E9EBEF] dark:border-[#30333A] bg-white dark:bg-[#191B20] text-xs font-medium hover:border-[var(--accent)] transition-colors whitespace-nowrap shrink-0"
+            >
+              <ShoppingCart className="w-3.5 h-3.5 text-[var(--accent)]" />
+              <AnimatedCartBadge
+                count={inCartQty}
+                signature={`${product.id}:${inCartQty}`}
+                wrapperClassName="inline-flex shrink-0"
+                badgeClassName="font-mono-num font-semibold"
+                label={`${inCartQty} in cart`}
+              />
+              <span className="text-[var(--accent)] font-semibold">View</span>
+            </button>
+          )}
+        </div>
       </div>
 
       {/* Main Two-Column Contiguous Product Detail Module */}

@@ -18,7 +18,7 @@ export const PWAInstallButton: React.FC<{ compact?: boolean }> = ({ compact = fa
         aria-label="Install Oman's App"
         title="Install App"
         className={`inline-flex items-center justify-center gap-1.5 rounded-xl bg-[var(--accent)] text-[var(--accent-foreground)] text-xs font-semibold hover:opacity-95 transition-opacity shrink-0 ${
-          compact ? 'min-h-[40px] px-2.5 sm:px-3' : 'px-3.5 py-2'
+          compact ? 'min-h-[40px] px-3 sm:px-3.5' : 'px-4 py-2'
         }`}
       >
         <Download className="w-3.5 h-3.5 shrink-0" />
@@ -35,8 +35,8 @@ export const PWAInstallButton: React.FC<{ compact?: boolean }> = ({ compact = fa
           onClick={() => setShowIOSGuide(true)}
           aria-label="Install on iOS"
           title="Install on iOS"
-          className={`inline-flex items-center justify-center gap-1.5 rounded-xl border border-[#E9EBEF] dark:border-[#30333A] bg-white dark:bg-[#191B20] text-xs font-semibold hover:border-[var(--accent)] transition-colors shrink-0 ${
-            compact ? 'min-h-[40px] px-2.5 sm:px-3' : 'px-3 py-1.5'
+          className={`inline-flex items-center justify-center gap-1.5 rounded-xl border border-[#E9EBEF] dark:border-[#30333A] bg-white dark:bg-[#191B20] hover:border-[var(--accent)] text-xs font-semibold transition-colors shrink-0 ${
+            compact ? 'min-h-[40px] px-3 sm:px-3.5' : 'px-3.5 py-1.5'
           }`}
         >
           <Download className="w-3.5 h-3.5 text-[var(--accent)] shrink-0" />
@@ -45,14 +45,14 @@ export const PWAInstallButton: React.FC<{ compact?: boolean }> = ({ compact = fa
 
         {showIOSGuide && (
           <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4 backdrop-blur-xs">
-            <div className="w-full max-w-sm rounded-2xl bg-white dark:bg-[#191B20] border border-[#E9EBEF] dark:border-[#30333A] p-6 shadow-2xl space-y-4">
+            <div className="w-full max-w-sm rounded-2xl bg-white dark:bg-[#191B20] border border-[#E9EBEF] dark:border-[#30333A] shadow-2xl p-6 space-y-4">
               <div className="flex items-start justify-between gap-2">
                 <h3 className="text-base font-semibold">Install Oman&apos;s on iPhone / iPad</h3>
                 <button
                   type="button"
                   onClick={() => setShowIOSGuide(false)}
                   aria-label="Close install instructions"
-                  className="p-1 rounded-lg text-[#858B95] hover:text-[#17191C] dark:hover:text-white"
+                  className="w-8 h-8 rounded-lg border border-[#E9EBEF] dark:border-[#30333A] flex items-center justify-center text-[#858B95] hover:text-[#17191C] dark:hover:text-white"
                 >
                   <X className="w-4 h-4" />
                 </button>

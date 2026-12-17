@@ -28,7 +28,7 @@ export function ToastBar({
             animate={{ opacity: 1, y: 0, scale: 1 }}
             exit={{ opacity: 0, y: 8, scale: 0.98 }}
             transition={{ duration: 0.18 }}
-            className="pointer-events-auto glass-surface border border-[#E9EBEF] dark:border-[#30333A] rounded-2xl px-4 py-3 shadow-lg flex items-start gap-3"
+            className="pointer-events-auto bg-white dark:bg-[#191B20] border border-[#E9EBEF] dark:border-[#30333A] rounded-2xl px-4 py-3 shadow-lg flex items-start gap-3"
           >
             {toast.type === 'success' && (
               <CheckCircle2 className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0 mt-0.5" />

@@ -1,4 +1,5 @@
 import React, { useEffect, useId, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { AnimatePresence, motion } from 'motion/react';
 import { FolderKanban, Package, X } from 'lucide-react';
 import type { DateRangePreset } from '../../types';
@@ -77,7 +78,7 @@ export function Modal({
   const topModalMaxHeight =
     isTop && viewportMetrics ? Math.max(220, viewportMetrics.height - 24) : undefined;
 
-  return (
+  const modalNode = (
     <AnimatePresence>
       {open && (
         <motion.div
@@ -85,7 +86,7 @@ export function Modal({
           initial={{ opacity: 0 }}
           animate={{ opacity: 1 }}
           exit={{ opacity: 0 }}
-          transition={{ duration: 0.18, ease: LIQUID_EASE }}
+          transition={{ duration: 0.2, ease: LIQUID_EASE }}
           onClick={(e) => {
             if (e.target === e.currentTarget) onClose();
           }}
@@ -97,7 +98,7 @@ export function Modal({
                 }
               : undefined
           }
-          className={`fixed left-0 right-0 z-[60] flex justify-center bg-black/45 backdrop-blur-sm ${
+          className={`fixed left-0 right-0 z-[60] flex justify-center bg-black/45 dark:bg-black/65 backdrop-blur-xs ${
             isTop
               ? 'top-0 items-start pt-3 px-2.5 pb-3 sm:pt-12 sm:px-4'
               : 'inset-0 items-end sm:items-center p-2.5 sm:p-4 pb-[max(0.75rem,env(safe-area-inset-bottom,0px))] sm:pb-4'
@@ -114,7 +115,7 @@ export function Modal({
             style={topModalMaxHeight ? { maxHeight: `${topModalMaxHeight}px` } : undefined}
             className={`w-full ${maxWidth} ${
               isTop ? 'max-h-[calc(100dvh-24px)]' : 'max-h-[92dvh]'
-            } flex flex-col bg-white dark:bg-[#191B20] border border-[#E9EBEF] dark:border-[#30333A] rounded-[20px] sm:rounded-[24px] shadow-2xl overflow-hidden`}
+            } flex flex-col bg-white dark:bg-[#191B20] border border-[#E9EBEF] dark:border-[#30333A] shadow-2xl rounded-2xl overflow-hidden`}
           >
             <div className="flex items-start justify-between gap-3 px-4 sm:px-6 py-3.5 sm:py-5 border-b border-[#E9EBEF] dark:border-[#30333A] shrink-0">
               <div className="min-w-0">
@@ -127,7 +128,7 @@ export function Modal({
                 type="button"
                 onClick={onClose}
                 aria-label={`Close ${title}`}
-                className="p-2 min-h-[40px] min-w-[40px] flex items-center justify-center rounded-xl text-[#858B95] hover:text-[#17191C] dark:hover:text-white hover:bg-[#F7F8FA] dark:hover:bg-[#22252B] transition-colors shrink-0 active:scale-95"
+                className="w-9 h-9 min-h-[36px] min-w-[36px] flex items-center justify-center rounded-xl border border-[#E9EBEF] dark:border-[#30333A] bg-[#F7F8FA] dark:bg-[#22252B] text-[#858B95] hover:text-[#17191C] dark:hover:text-white transition-colors shrink-0 active:scale-95"
               >
                 <X className="w-4 h-4" />
               </button>
@@ -145,6 +146,11 @@ export function Modal({
       )}
     </AnimatePresence>
   );
+
+  if (typeof document !== 'undefined') {
+    return createPortal(modalNode, document.body);
+  }
+  return modalNode;
 }
 
 export function StatCard({
@@ -178,10 +184,10 @@ export function StatCard({
         <span className="text-xs font-medium text-[#858B95] dark:text-[#A1A5AE] truncate">{label}</span>
         {icon && (
           <div
-            className={`w-8 h-8 rounded-xl flex items-center justify-center shrink-0 ${
+            className={`w-9 h-9 rounded-xl flex items-center justify-center shrink-0 ${
               tone === 'accent'
-                ? 'bg-[var(--accent-soft)] text-[var(--accent)]'
-                : 'bg-[#F7F8FA] dark:bg-[#22252B] text-[#858B95] dark:text-[#A1A5AE]'
+                ? 'bg-[var(--accent-soft)] text-[var(--accent)] border border-[var(--accent-border)]'
+                : 'bg-[#F7F8FA] dark:bg-[#22252B] border border-[#E9EBEF] dark:border-[#30333A] text-[#858B95] dark:text-[#A1A5AE]'
             }`}
           >
             {icon}
@@ -254,7 +260,7 @@ export function DateFilterBar({
   return (
     <div className="flex flex-col sm:flex-row sm:flex-wrap sm:items-center gap-2 max-w-full">
       <div className="max-w-full overflow-x-auto pb-0.5 sm:pb-0">
-        <div className="inline-flex flex-nowrap sm:flex-wrap items-center gap-1 p-1 rounded-xl bg-white dark:bg-[#191B20] border border-[#E9EBEF] dark:border-[#30333A]">
+        <div className="inline-flex flex-nowrap sm:flex-wrap items-center gap-1 p-1 rounded-xl border border-[#E9EBEF] dark:border-[#30333A] bg-[#F7F8FA] dark:bg-[#101114]">
           {DATE_PRESETS.map((item) => {
             const active = preset === item.key;
             return (
@@ -273,7 +279,7 @@ export function DateFilterBar({
                     layoutId={`date-preset-pill-${layoutGroupId}`}
                     transition={LIQUID_SPRING}
                     aria-hidden="true"
-                    className="pointer-events-none absolute inset-0 rounded-lg bg-[var(--accent)] shadow-xs"
+                    className="pointer-events-none absolute inset-0 rounded-lg bg-[var(--accent)]"
                   />
                 )}
                 <span className="relative z-10">{item.label}</span>
@@ -339,7 +345,7 @@ export function EmptyState({
       transition={{ duration: 0.24, ease: LIQUID_EASE }}
       className="card-shell p-6 sm:p-10 text-center flex flex-col items-center justify-center gap-3"
     >
-      <div className="w-11 h-11 rounded-2xl bg-[#F7F8FA] dark:bg-[#22252B] text-[#858B95] flex items-center justify-center">
+      <div className="w-12 h-12 rounded-2xl border border-[#E9EBEF] dark:border-[#30333A] bg-[#F7F8FA] dark:bg-[#22252B] text-[#858B95] flex items-center justify-center">
         <Package className="w-5 h-5" />
       </div>
       <h3 className="text-base font-semibold">{title}</h3>

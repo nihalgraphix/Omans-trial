@@ -177,3 +177,29 @@ export function shouldPreventSmoothScrollNode(node: ScrollPreventNodeLike | null
   }
   return false;
 }
+
+export const CART_BADGE_BOUNCE_KEYFRAMES = {
+  scale: [1, 1.34, 0.9, 1.1, 1],
+  y: [0, -4, 1, -1.5, 0],
+};
+
+export const CART_BADGE_BOUNCE_TRANSITION = {
+  duration: 0.46,
+  times: [0, 0.28, 0.56, 0.78, 1],
+  ease: LIQUID_EASE,
+};
+
+/**
+ * Produces a deterministic order-independent signature of cart product quantities
+ * so UI badges bounce on every add, increment, decrement, or removal.
+ */
+export function buildCartQuantitySignature(
+  items: ReadonlyArray<{ productId: string; quantity: number }> | undefined | null
+): string {
+  if (!Array.isArray(items) || items.length === 0) return '';
+  return items
+    .filter((item) => Boolean(item && item.productId) && Number(item.quantity) > 0)
+    .map((item) => `${item.productId}:${Math.floor(Number(item.quantity))}`)
+    .sort()
+    .join('|');
+}

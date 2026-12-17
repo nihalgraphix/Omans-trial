@@ -919,6 +919,13 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       onSnapshot(
         catQuery,
         (snap) => {
+          if (
+            snap.empty &&
+            snap.metadata.fromCache &&
+            publicCatalogRef.current.categories.length > 0
+          ) {
+            return;
+          }
           const nextCategories = snap.docs.map((d) => d.data() as Category);
           setCategories(nextCategories);
           publicCatalogRef.current.categories = nextCategories;
@@ -936,6 +943,14 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       onSnapshot(
         prodQuery,
         (snap) => {
+          if (
+            snap.empty &&
+            snap.metadata.fromCache &&
+            publicCatalogRef.current.products.length > 0
+          ) {
+            setCatalogReady(true);
+            return;
+          }
           const nextProducts = snap.docs.map((d) => d.data() as Product);
           setProducts(nextProducts);
           setCatalogReady(true);

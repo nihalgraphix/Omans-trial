@@ -418,11 +418,11 @@ function ShopMessagesViewInner({ onBack }: { onBack?: () => void }) {
   return (
     <div
       data-lenis-prevent
-      className="w-full max-w-4xl mx-auto h-[calc(100dvh-11.25rem)] max-h-[550px] md:h-[calc(100dvh-9rem)] md:max-h-[660px] min-h-[360px] flex flex-col bg-[#F7F8FA] dark:bg-[#101114] rounded-[22px] sm:rounded-[24px] border border-[#E6E8EC] dark:border-[#2C2F37] shadow-[0_8px_28px_rgba(16,17,20,0.06)] overflow-hidden"
+      className="w-full max-w-4xl mx-auto h-[calc(100dvh-11.25rem)] max-h-[550px] md:h-[calc(100dvh-9rem)] md:max-h-[660px] min-h-[360px] flex flex-col bg-[#F7F8FA] dark:bg-[#101114] rounded-2xl border border-[#E9EBEF] dark:border-[#30333A] shadow-sm overflow-hidden"
     >
       {/* Top Chat Bar matching clean centered mobile chat aesthetic */}
-      <div className="shrink-0 bg-white dark:bg-[#191B20] border-b border-[#E9EBEF] dark:border-[#2C2F37]">
-        <div className="h-[52px] sm:h-14 px-3 sm:px-5 flex items-center justify-between gap-2.5 w-full">
+      <div className="shrink-0 bg-white dark:bg-[#191B20] border-b border-[#E9EBEF] dark:border-[#30333A]">
+        <div className="h-[54px] sm:h-14 px-3 sm:px-5 flex items-center justify-between gap-2.5 w-full">
           {/* Left slot: back button on mobile (< md) + single contact avatar */}
           <div className="flex items-center gap-2.5 shrink-0">
             {onBack && (
@@ -430,7 +430,7 @@ function ShopMessagesViewInner({ onBack }: { onBack?: () => void }) {
                 type="button"
                 onClick={onBack}
                 aria-label="Back to shop"
-                className="md:hidden w-10 h-10 rounded-full bg-[#F7F8FA] dark:bg-[#22252B] border border-[#E9EBEF] dark:border-[#30333A] flex items-center justify-center text-[#17191C] dark:text-[#F5F5F5] hover:border-[var(--accent)] transition-colors"
+                className="md:hidden w-10 h-10 rounded-xl border border-[#E9EBEF] dark:border-[#30333A] bg-[#F7F8FA] dark:bg-[#22252B] flex items-center justify-center text-[#17191C] dark:text-[#F5F5F5] transition-colors"
               >
                 <ArrowLeft className="w-[18px] h-[18px]" />
               </button>
@@ -468,10 +468,10 @@ function ShopMessagesViewInner({ onBack }: { onBack?: () => void }) {
               aria-label={toolsExpanded ? 'Close message filters' : 'Search or filter messages'}
               aria-expanded={toolsExpanded}
               title="Search & filter messages"
-              className={`w-10 h-10 rounded-full border flex items-center justify-center transition-colors ${
+              className={`w-10 h-10 rounded-xl flex items-center justify-center transition-colors ${
                 toolsExpanded
-                  ? 'border-[var(--accent)] bg-[var(--accent-soft)] text-[var(--accent)]'
-                  : 'border-[#E9EBEF] dark:border-[#30333A] bg-[#F7F8FA] dark:bg-[#22252B] text-[#525866] dark:text-[#A1A5AE] hover:text-[#17191C] dark:hover:text-white'
+                  ? 'border border-[var(--accent)] bg-[var(--accent-soft)] text-[var(--accent)]'
+                  : 'border border-[#E9EBEF] dark:border-[#30333A] bg-[#F7F8FA] dark:bg-[#22252B] text-[#525866] dark:text-[#A1A5AE] hover:text-[#17191C] dark:hover:text-white'
               }`}
             >
               {toolsExpanded ? <X className="w-4 h-4" /> : <Search className="w-4 h-4" />}
@@ -506,7 +506,7 @@ function ShopMessagesViewInner({ onBack }: { onBack?: () => void }) {
               </div>
 
               <div className="flex items-center justify-between sm:justify-end gap-2">
-                <div className="inline-flex items-center gap-1 p-1 rounded-xl bg-[#F7F8FA] dark:bg-[#101114] border border-[#E9EBEF] dark:border-[#30333A] overflow-x-auto max-w-full">
+                <div className="inline-flex items-center gap-1 p-1 rounded-xl border border-[#E9EBEF] dark:border-[#30333A] bg-[#F7F8FA] dark:bg-[#101114] overflow-x-auto max-w-full">
                   {(
                     [
                       { key: 'all', label: `All (${rawMessages.length})` },
@@ -519,9 +519,9 @@ function ShopMessagesViewInner({ onBack }: { onBack?: () => void }) {
                       key={tab.key}
                       type="button"
                       onClick={() => setThreadFilter(tab.key)}
-                      className={`px-2.5 py-1 text-[11px] font-medium rounded-lg transition-colors whitespace-nowrap ${
+                      className={`px-3 py-1 text-[11px] font-medium rounded-lg transition-colors whitespace-nowrap ${
                         threadFilter === tab.key
-                          ? 'bg-white dark:bg-[#191B20] text-[#17191C] dark:text-white shadow-xs'
+                          ? 'bg-[var(--accent)] text-[var(--accent-foreground)]'
                           : 'text-[#858B95] hover:text-[#17191C] dark:hover:text-white'
                       }`}
                     >
@@ -994,7 +994,7 @@ function ShopMessagesViewInner({ onBack }: { onBack?: () => void }) {
                 className="fixed inset-0 z-20"
                 onClick={() => setShowComposerTools(false)}
               />
-              <div className="relative z-30 rounded-2xl bg-white dark:bg-[#191B20] border border-[#E9EBEF] dark:border-[#30333A] p-3 shadow-lg space-y-2.5">
+              <div className="relative z-30 rounded-2xl bg-white dark:bg-[#191B20] border border-[#E9EBEF] dark:border-[#30333A] shadow-xl p-3.5 space-y-2.5">
                 <div className="flex items-center justify-between gap-2">
                   <span className="text-xs font-semibold text-[#17191C] dark:text-[#F5F5F5] flex items-center gap-1.5">
                     <Sparkles className="w-3.5 h-3.5 text-[var(--accent)]" />
@@ -1120,14 +1120,14 @@ function ShopMessagesViewInner({ onBack }: { onBack?: () => void }) {
               title="Attach file, quick replies & link order"
               className={`w-11 h-11 rounded-full flex items-center justify-center shrink-0 transition-colors ${
                 showComposerTools || linkedOrder || attachment
-                  ? 'bg-[var(--accent-soft)] text-[var(--accent)]'
-                  : 'bg-[#F0F1F4] dark:bg-[#22252B] text-[#17191C] dark:text-[#F5F5F5] hover:bg-[#E6E8EE] dark:hover:bg-[#2C303A]'
+                  ? 'bg-[var(--accent-soft)] border border-[var(--accent)] text-[var(--accent)]'
+                  : 'border border-[#E9EBEF] dark:border-[#30333A] bg-white dark:bg-[#191B20] text-[#17191C] dark:text-[#F5F5F5] hover:border-[var(--accent)]'
               }`}
             >
               <Plus className="w-5 h-5" strokeWidth={2} />
             </button>
 
-            <div className="flex-1 min-w-0 flex items-center gap-1 rounded-full bg-[#F0F1F4] dark:bg-[#22252B] pl-4 pr-1.5 py-0.5 min-h-[44px] border border-transparent focus-within:border-[#D4D8E0] dark:focus-within:border-[#3A3F4B] transition-colors">
+            <div className="flex-1 min-w-0 flex items-center gap-1 rounded-full border border-[#E9EBEF] dark:border-[#30333A] bg-white dark:bg-[#191B20] pl-4 pr-1.5 py-0.5 min-h-[44px] focus-within:border-[var(--accent)] transition-colors">
               <div className="flex-1 min-w-0 relative flex items-center">
                 <textarea
                   ref={composerRef}
@@ -1324,11 +1324,11 @@ export function NotificationsView({
         description={`${unreadCount} unread notifications synced in real time.`}
         actions={
           <div className="flex flex-wrap items-center gap-2">
-            <div className="inline-flex p-1 rounded-xl bg-white dark:bg-[#191B20] border border-[#E9EBEF] dark:border-[#30333A]">
+            <div className="inline-flex p-1 rounded-xl border border-[#E9EBEF] dark:border-[#30333A] bg-[#F7F8FA] dark:bg-[#101114]">
               <button
                 type="button"
                 onClick={() => setFilter('inbox')}
-                className={`px-3 py-1.5 text-xs font-medium rounded-lg ${
+                className={`px-3.5 py-1.5 text-xs font-medium rounded-lg transition-colors ${
                   filter === 'inbox' ? 'bg-[var(--accent)] text-[var(--accent-foreground)]' : 'text-[#858B95]'
                 }`}
               >
@@ -1337,7 +1337,7 @@ export function NotificationsView({
               <button
                 type="button"
                 onClick={() => setFilter('general')}
-                className={`px-3 py-1.5 text-xs font-medium rounded-lg ${
+                className={`px-3.5 py-1.5 text-xs font-medium rounded-lg transition-colors ${
                   filter === 'general' ? 'bg-[var(--accent)] text-[var(--accent-foreground)]' : 'text-[#858B95]'
                 }`}
               >
@@ -1346,7 +1346,7 @@ export function NotificationsView({
               <button
                 type="button"
                 onClick={() => setFilter('unread')}
-                className={`px-3 py-1.5 text-xs font-medium rounded-lg ${
+                className={`px-3.5 py-1.5 text-xs font-medium rounded-lg transition-colors ${
                   filter === 'unread' ? 'bg-[var(--accent)] text-[var(--accent-foreground)]' : 'text-[#858B95]'
                 }`}
               >
@@ -1355,7 +1355,7 @@ export function NotificationsView({
               <button
                 type="button"
                 onClick={() => setFilter('archived')}
-                className={`px-3 py-1.5 text-xs font-medium rounded-lg ${
+                className={`px-3.5 py-1.5 text-xs font-medium rounded-lg transition-colors ${
                   filter === 'archived' ? 'bg-[var(--accent)] text-[var(--accent-foreground)]' : 'text-[#858B95]'
                 }`}
               >
@@ -1366,7 +1366,7 @@ export function NotificationsView({
               <button
                 type="button"
                 onClick={() => void markAllNotificationsRead()}
-                className="px-3.5 py-2 rounded-xl text-xs font-semibold border border-[#E9EBEF] dark:border-[#30333A] bg-white dark:bg-[#191B20] hover:border-[var(--accent)]"
+                className="px-4 py-2 rounded-xl text-xs font-semibold border border-[#E9EBEF] dark:border-[#30333A] bg-white dark:bg-[#191B20] hover:border-[var(--accent)] transition-colors"
               >
                 Mark all as read
               </button>

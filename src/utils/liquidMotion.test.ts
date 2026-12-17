@@ -1,6 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  buildCartQuantitySignature,
+  CART_BADGE_BOUNCE_KEYFRAMES,
+  CART_BADGE_BOUNCE_TRANSITION,
   computeSectionStaggerMs,
   computeStaggerDelay,
   getLiquidTransitionPreset,
@@ -94,5 +97,31 @@ test('Liquid Motion & Smooth Scroll utilities', async (t) => {
       }),
       false
     );
+  });
+
+  await t.test('buildCartQuantitySignature detects quantity updates regardless of item order', () => {
+    assert.equal(buildCartQuantitySignature([]), '');
+    assert.equal(buildCartQuantitySignature([{ productId: 'a', quantity: 0 }]), '');
+
+    const s1 = buildCartQuantitySignature([
+      { productId: 'b', quantity: 2 },
+      { productId: 'a', quantity: 1 },
+    ]);
+    const s2 = buildCartQuantitySignature([
+      { productId: 'a', quantity: 1 },
+      { productId: 'b', quantity: 2 },
+    ]);
+    const s3 = buildCartQuantitySignature([
+      { productId: 'a', quantity: 2 },
+      { productId: 'b', quantity: 1 },
+    ]);
+
+    assert.equal(s1, 'a:1|b:2');
+    assert.equal(s1, s2);
+    assert.notEqual(s1, s3);
+
+    assert.equal(CART_BADGE_BOUNCE_KEYFRAMES.scale[0], 1);
+    assert.equal(CART_BADGE_BOUNCE_KEYFRAMES.scale[CART_BADGE_BOUNCE_KEYFRAMES.scale.length - 1], 1);
+    assert.ok(CART_BADGE_BOUNCE_TRANSITION.duration > 0 && CART_BADGE_BOUNCE_TRANSITION.duration <= 0.6);
   });
 });

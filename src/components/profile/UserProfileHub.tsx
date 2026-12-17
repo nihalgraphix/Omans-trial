@@ -398,7 +398,7 @@ export function UserProfileHub({
               <button
                 type="button"
                 onClick={() => setActiveTab(completion.missing.includes('Pinned Map Coordinates') ? 'map' : 'edit')}
-                className="text-xs font-medium text-[#17191C] dark:text-[#F5F5F5] bg-white/75 dark:bg-[#191B20]/75 backdrop-blur-md px-3 py-1.5 rounded-full border border-white/80 dark:border-white/15 hover:border-[var(--accent)] transition-colors tabular-nums"
+                className="text-xs font-medium text-[#17191C] dark:text-[#F5F5F5] bg-white/95 dark:bg-[#191B20]/95 px-3 py-1.5 rounded-xl border border-[#E9EBEF] dark:border-[#30333A] hover:border-[var(--accent)] transition-colors tabular-nums"
               >
                 Profile {completion.percent}% Complete
               </button>
@@ -413,7 +413,7 @@ export function UserProfileHub({
             <div className="flex flex-col sm:flex-row sm:items-end gap-4 sm:gap-6 min-w-0">
               {/* Squircle Portrait Avatar (matches reference) */}
               <div className="relative -mt-14 sm:-mt-20 shrink-0 self-start">
-                <div className="w-24 h-24 sm:w-36 sm:h-36 rounded-[26px] sm:rounded-[30px] overflow-hidden ring-[5px] ring-white dark:ring-[#191B20] shadow-lg bg-[#F0F2F6] dark:bg-[#22252B] flex items-center justify-center">
+                <div className="w-24 h-24 sm:w-36 sm:h-36 rounded-2xl overflow-hidden ring-[5px] ring-white dark:ring-[#191B20] shadow-lg bg-[#F0F2F6] dark:bg-[#22252B] flex items-center justify-center">
                   {displayAvatar && !avatarLoadFailed ? (
                     <img
                       src={displayAvatar}
@@ -434,7 +434,7 @@ export function UserProfileHub({
                   onClick={() => fileInputRef.current?.click()}
                   aria-label="Change profile picture"
                   title="Upload new profile picture"
-                  className="absolute -bottom-1.5 -right-1.5 w-9 h-9 sm:w-10 sm:h-10 rounded-2xl bg-[var(--accent)] text-[var(--accent-foreground)] ring-[3px] ring-white dark:ring-[#191B20] shadow-md flex items-center justify-center hover:scale-105 active:scale-95 transition-transform disabled:opacity-60"
+                  className="absolute -bottom-1.5 -right-1.5 w-9 h-9 sm:w-10 sm:h-10 rounded-full bg-[var(--accent)] text-[var(--accent-foreground)] ring-[3px] ring-white dark:ring-[#191B20] shadow-md flex items-center justify-center hover:scale-105 active:scale-95 transition-transform disabled:opacity-60"
                 >
                   {uploadingPhoto ? (
                     <RefreshCw className="w-4 h-4 animate-spin" />
@@ -535,7 +535,7 @@ export function UserProfileHub({
                   <button
                     type="button"
                     onClick={() => setActiveTab('edit')}
-                    className="inline-flex items-center gap-1.5 px-5 py-2.5 min-h-[42px] rounded-xl text-xs sm:text-sm font-semibold bg-[var(--accent)] text-[var(--accent-foreground)] hover:opacity-95 transition-opacity whitespace-nowrap"
+                    className="inline-flex items-center gap-1.5 px-4 py-2.5 min-h-[42px] rounded-xl text-xs sm:text-sm font-semibold bg-[var(--accent)] text-[var(--accent-foreground)] hover:opacity-95 transition-opacity whitespace-nowrap"
                   >
                     <Edit3 className="w-3.5 h-3.5" />
                     <span>Edit Profile</span>
@@ -1132,7 +1132,7 @@ export function UserProfileHub({
             </div>
 
             <div className="flex items-center gap-4">
-              <div className="w-20 h-20 rounded-[22px] overflow-hidden bg-[#F0F2F6] dark:bg-[#22252B] border border-[#E9EBEF] dark:border-[#30333A] flex items-center justify-center shrink-0">
+              <div className="w-20 h-20 rounded-2xl overflow-hidden bg-[#F0F2F6] dark:bg-[#22252B] border border-[#E9EBEF] dark:border-[#30333A] flex items-center justify-center shrink-0">
                 {displayAvatar && !avatarLoadFailed ? (
                   <img
                     src={displayAvatar}

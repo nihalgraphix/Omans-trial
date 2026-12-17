@@ -131,8 +131,8 @@ export function SignInScreen({ onBackToShop }: { onBackToShop?: () => void }) {
   };
 
   return (
-    <div className="min-h-screen bg-[#F7F8FA] dark:bg-[#101114] flex flex-col">
-      <header className="w-full max-w-7xl mx-auto px-4 sm:px-6 py-4 sm:py-5 flex items-center justify-between gap-3 sm:gap-8">
+    <div className="min-h-screen flex flex-col bg-[#F7F8FA] dark:bg-[#101114]">
+      <header className="w-full bg-white dark:bg-[#191B20] border-b border-[#E9EBEF] dark:border-[#30333A] px-4 sm:px-6 h-16 flex items-center justify-between gap-3 sm:gap-8">
         <div className="flex items-center gap-2.5 whitespace-nowrap shrink-0">
           <BrandLogo src={settings.logoUrl} brandName={settings.brandName} size="sm" />
           <span className="text-base sm:text-lg font-display font-bold tracking-tight">
@@ -151,7 +151,7 @@ export function SignInScreen({ onBackToShop }: { onBackToShop?: () => void }) {
             <button
               type="button"
               onClick={onBackToShop}
-              className="px-3 sm:px-3.5 py-2 min-h-[40px] rounded-xl text-xs font-semibold border border-[#E9EBEF] dark:border-[#30333A] bg-white dark:bg-[#191B20] hover:border-[var(--accent)] inline-flex items-center gap-1.5 whitespace-nowrap shrink-0"
+              className="px-3.5 sm:px-4 py-2 min-h-[40px] rounded-xl text-xs font-semibold border border-[#E9EBEF] dark:border-[#30333A] bg-white dark:bg-[#191B20] hover:border-[var(--accent)] inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-colors"
             >
               <ArrowLeft className="w-3.5 h-3.5" />
               <span className="hidden sm:inline">Back to Shopping</span>
@@ -161,7 +161,7 @@ export function SignInScreen({ onBackToShop }: { onBackToShop?: () => void }) {
           <button
             type="button"
             onClick={() => switchTab(tab === 'signup' ? 'signin' : 'signup')}
-            className="px-3.5 sm:px-4 py-2 min-h-[40px] rounded-xl text-xs font-semibold text-[var(--accent-foreground)] bg-[var(--accent)] hover:opacity-95 transition-opacity whitespace-nowrap shrink-0"
+            className="px-4 py-2 min-h-[40px] rounded-xl text-xs font-semibold text-[var(--accent-foreground)] bg-[var(--accent)] hover:opacity-95 transition-opacity whitespace-nowrap shrink-0"
           >
             {tab === 'signup' ? 'Sign In' : 'Register Shop'}
           </button>
@@ -199,7 +199,7 @@ export function SignInScreen({ onBackToShop }: { onBackToShop?: () => void }) {
                 <div
                   role="tablist"
                   aria-label="Authentication mode"
-                  className="grid grid-cols-2 p-1 rounded-xl bg-[#F7F8FA] dark:bg-[#22252B] border border-[#E9EBEF] dark:border-[#30333A]"
+                  className="grid grid-cols-2 p-1 rounded-xl border border-[#E9EBEF] dark:border-[#30333A] bg-[#F7F8FA] dark:bg-[#101114]"
                 >
                   <button
                     type="button"
@@ -208,7 +208,7 @@ export function SignInScreen({ onBackToShop }: { onBackToShop?: () => void }) {
                     onClick={() => switchTab('signin')}
                     className={`py-2 text-xs font-semibold rounded-lg transition-colors ${
                       tab === 'signin'
-                        ? 'bg-white dark:bg-[#191B20] text-[#17191C] dark:text-white shadow-xs'
+                        ? 'bg-[var(--accent)] text-[var(--accent-foreground)]'
                         : 'text-[#858B95] hover:text-[#17191C] dark:hover:text-white'
                     }`}
                   >
@@ -221,7 +221,7 @@ export function SignInScreen({ onBackToShop }: { onBackToShop?: () => void }) {
                     onClick={() => switchTab('signup')}
                     className={`py-2 text-xs font-semibold rounded-lg transition-colors ${
                       tab === 'signup'
-                        ? 'bg-white dark:bg-[#191B20] text-[#17191C] dark:text-white shadow-xs'
+                        ? 'bg-[var(--accent)] text-[var(--accent-foreground)]'
                         : 'text-[#858B95] hover:text-[#17191C] dark:hover:text-white'
                     }`}
                   >
@@ -233,7 +233,7 @@ export function SignInScreen({ onBackToShop }: { onBackToShop?: () => void }) {
                   type="button"
                   onClick={() => void handleGoogle()}
                   disabled={busyGoogle || busyEmail}
-                  className="w-full py-3 px-4 rounded-xl text-sm font-semibold border border-[#E9EBEF] dark:border-[#30333A] bg-white dark:bg-[#191B20] hover:border-[var(--accent)] transition-colors flex items-center justify-center gap-2.5 disabled:opacity-60"
+                  className="w-full py-3 px-4 rounded-xl text-sm font-semibold border border-[#E9EBEF] dark:border-[#30333A] bg-white dark:bg-[#191B20] hover:border-[var(--accent)] flex items-center justify-center gap-2.5 disabled:opacity-60 transition-colors"
                 >
                   <GoogleMark />
                   <span>{busyGoogle ? 'Connecting to Google...' : 'Continue with Google Account'}</span>
@@ -382,7 +382,7 @@ export function SignInScreen({ onBackToShop }: { onBackToShop?: () => void }) {
               <button
                 type="submit"
                 disabled={busyEmail || busyGoogle}
-                className="w-full py-3 px-5 rounded-xl text-sm font-semibold text-[var(--accent-foreground)] bg-[var(--accent)] hover:opacity-95 transition-opacity flex items-center justify-center gap-2 shadow-xs disabled:opacity-60"
+                className="w-full py-3 px-5 rounded-xl text-sm font-semibold text-[var(--accent-foreground)] bg-[var(--accent)] hover:opacity-95 transition-opacity flex items-center justify-center gap-2 disabled:opacity-60"
               >
                 <span>
                   {busyEmail
@@ -420,7 +420,7 @@ export function SignInScreen({ onBackToShop }: { onBackToShop?: () => void }) {
           initial={{ opacity: 0, y: 12 }}
           animate={{ opacity: 1, y: 0 }}
           transition={{ duration: 0.32, delay: 0.05 }}
-          className="lg:col-span-7 relative rounded-[24px] overflow-hidden border border-[#E9EBEF] dark:border-[#30333A] min-h-[380px] flex flex-col justify-end"
+          className="lg:col-span-7 relative rounded-2xl overflow-hidden border border-[#E9EBEF] dark:border-[#30333A] shadow-sm min-h-[380px] flex flex-col justify-end"
         >
           <img
             src={BRAND_HERO_IMAGE}
@@ -479,7 +479,7 @@ export function EmailVerificationScreen() {
   };
 
   return (
-    <div className="min-h-screen bg-[#F7F8FA] dark:bg-[#101114] flex items-center justify-center p-4">
+    <div className="min-h-screen flex items-center justify-center p-4">
       <div className="max-w-md w-full card-shell p-8 space-y-6 text-center">
         <div className="w-12 h-12 rounded-2xl bg-[var(--accent-soft)] text-[var(--accent)] flex items-center justify-center mx-auto">
           <Mail className="w-6 h-6" />
@@ -507,7 +507,7 @@ export function EmailVerificationScreen() {
             type="button"
             disabled={resending}
             onClick={() => void handleResend()}
-            className="w-full py-2.5 px-4 rounded-xl text-xs font-semibold border border-[#E9EBEF] dark:border-[#30333A] bg-white dark:bg-[#191B20] hover:border-[var(--accent)] disabled:opacity-60 inline-flex items-center justify-center gap-2"
+            className="w-full py-2.5 px-4 rounded-xl text-xs font-semibold border border-[#E9EBEF] dark:border-[#30333A] bg-white dark:bg-[#191B20] hover:border-[var(--accent)] disabled:opacity-60 inline-flex items-center justify-center gap-2 transition-colors"
           >
             <RefreshCw className="w-3.5 h-3.5" />
             <span>{resending ? 'Sending link...' : 'Resend Verification Email'}</span>
