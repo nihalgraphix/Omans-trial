@@ -26,6 +26,7 @@ import {
   deleteDoc,
   doc,
   getDoc,
+  getDocFromCache,
   getDocs,
   limit,
   onSnapshot,
@@ -750,7 +751,18 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
 
       try {
         const userRef = doc(db, 'users', fbUser.uid);
-        const snap = await getDoc(userRef);
+        let snap;
+        if (typeof navigator !== 'undefined' && !navigator.onLine) {
+          snap = await getDocFromCache(userRef).catch(() => getDoc(userRef));
+        } else {
+          try {
+            snap = await getDoc(userRef);
+          } catch (readErr) {
+            snap = await getDocFromCache(userRef).catch(() => {
+              throw readErr;
+            });
+          }
+        }
         const now = new Date().toISOString();
         const cachedPhoto = readCachedGooglePhotoUrl(fbUser.uid);
         let googlePhoto = extractGooglePhotoUrl(
@@ -759,6 +771,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         );
         if (
           !googlePhoto &&
+          typeof navigator !== 'undefined' &&
+          navigator.onLine &&
           fbUser.providerData?.some((p) => p?.providerId === 'google.com')
         ) {
           await fbUser.reload().catch(() => {});

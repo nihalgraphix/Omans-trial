@@ -34,6 +34,7 @@ export default defineConfig(() => {
           'pwa-512x512.png',
           'pwa-maskable-512x512.png',
           'sw-notifications.js',
+          'sw-offline.js',
         ],
         manifest: {
           id: '/',
@@ -68,12 +69,14 @@ export default defineConfig(() => {
           ],
         },
         workbox: {
-          importScripts: ['/sw-notifications.js'],
+          importScripts: ['/sw-notifications.js', '/sw-offline.js'],
           globPatterns: ['**/*.{js,css,html,ico,png,svg,woff,woff2}'],
           maximumFileSizeToCacheInBytes: 12 * 1024 * 1024,
           cleanupOutdatedCaches: true,
           clientsClaim: true,
           skipWaiting: true,
+          navigateFallback: 'index.html',
+          navigateFallbackDenylist: [/^\/api\//, /^\/__\//],
           runtimeCaching: [
             {
               urlPattern: /^https:\/\/fonts\.googleapis\.com\/.*/i,

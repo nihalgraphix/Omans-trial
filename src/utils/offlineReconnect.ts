@@ -1,4 +1,6 @@
 export const DEFAULT_RECONNECT_INTERVAL_SECONDS = 5;
+export const ONLINE_PROBE_PATH = '/manifest.webmanifest';
+export const ONLINE_PROBE_PARAM = '__online_probe';
 
 export interface ReconnectCountdownStep {
   nextSeconds: number;
@@ -27,4 +29,12 @@ export function stepReconnectCountdown(
 export function formatOfflineReconnectMessage(seconds: number): string {
   const safeSeconds = Math.max(0, Math.floor(seconds));
   return `You are offline, reconnecting (${safeSeconds}s)`;
+}
+
+/**
+ * Builds a cache-busting connectivity probe URL explicitly bypassed by the Service Worker.
+ */
+export function buildOnlineProbeUrl(timestamp = Date.now()): string {
+  const safeTs = Number.isFinite(timestamp) ? Math.floor(timestamp) : 0;
+  return `${ONLINE_PROBE_PATH}?${ONLINE_PROBE_PARAM}=${safeTs}`;
 }

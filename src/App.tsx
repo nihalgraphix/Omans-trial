@@ -1175,11 +1175,33 @@ function AppShell() {
               <Menu className="w-4 h-4" />
             </button>
             <BrandLogo src={settings.logoUrl} brandName={settings.brandName} size="sm" className="lg:hidden shrink-0" />
-            <div className="min-w-0 flex-1 md:hidden">
-              <div className="text-[13px] font-semibold truncate">{activeNavLabel}</div>
+            <div className="min-w-0 flex-1 md:hidden overflow-hidden">
+              <AnimatePresence mode="wait" initial={false}>
+                <motion.div
+                  key={activeNavLabel}
+                  initial={{ opacity: 0, y: 5 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  exit={{ opacity: 0, y: -5 }}
+                  transition={{ duration: 0.16, ease: LIQUID_EASE }}
+                  className="text-[13px] font-semibold truncate"
+                >
+                  {activeNavLabel}
+                </motion.div>
+              </AnimatePresence>
             </div>
             <div className="min-w-0 hidden md:block">
-              <div className="text-sm font-semibold truncate">{activeNavLabel}</div>
+              <AnimatePresence mode="wait" initial={false}>
+                <motion.div
+                  key={activeNavLabel}
+                  initial={{ opacity: 0, y: 5 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  exit={{ opacity: 0, y: -5 }}
+                  transition={{ duration: 0.16, ease: LIQUID_EASE }}
+                  className="text-sm font-semibold truncate"
+                >
+                  {activeNavLabel}
+                </motion.div>
+              </AnimatePresence>
               <div className="text-[11px] text-[#858B95] truncate">
                 {settings.brandName} ·{' '}
                 {isSuperAdmin
@@ -1344,14 +1366,26 @@ function AppShell() {
               onRequireSignIn={() => setShowAuthScreen(true)}
             />
 
-            <button
+            <motion.button
               type="button"
+              whileTap={{ scale: 0.92 }}
               onClick={toggleTheme}
               aria-label={`Switch to ${theme === 'light' ? 'dark' : 'light'} mode`}
-              className="hidden sm:flex min-h-[40px] min-w-[40px] items-center justify-center rounded-xl border border-[#E9EBEF] dark:border-[#30333A] bg-white dark:bg-[#191B20] hover:border-[var(--accent)] transition-colors"
+              className="hidden sm:flex min-h-[40px] min-w-[40px] items-center justify-center rounded-xl border border-[#E9EBEF] dark:border-[#30333A] bg-white dark:bg-[#191B20] hover:border-[var(--accent)] transition-colors overflow-hidden"
             >
-              {theme === 'light' ? <Moon className="w-4 h-4" /> : <Sun className="w-4 h-4" />}
-            </button>
+              <AnimatePresence mode="wait" initial={false}>
+                <motion.span
+                  key={theme}
+                  initial={{ opacity: 0, rotate: -30, scale: 0.7 }}
+                  animate={{ opacity: 1, rotate: 0, scale: 1 }}
+                  exit={{ opacity: 0, rotate: 30, scale: 0.7 }}
+                  transition={{ duration: 0.18, ease: LIQUID_EASE }}
+                  className="flex items-center justify-center"
+                >
+                  {theme === 'light' ? <Moon className="w-4 h-4" /> : <Sun className="w-4 h-4" />}
+                </motion.span>
+              </AnimatePresence>
+            </motion.button>
 
             {isSignedIn ? (
               <ProfilePopover
@@ -1410,7 +1444,6 @@ function AppShell() {
         </main>
 
         <LiquidBackToTop hidden={isMessagesView} />
-        <OfflineIndicator />
 
         {/* Mobile Docked Bottom Navigation (icon-only quick bar) */}
         <nav
@@ -1437,20 +1470,34 @@ function AppShell() {
                 activeTab === item.id ||
                 (activeTab === 'shop-product-detail' && item.id === 'shop-products');
               return (
-                <button
+                <motion.button
                   key={item.id}
                   type="button"
+                  whileTap={{ scale: 0.9 }}
+                  transition={LIQUID_SPRING}
                   aria-label={item.label}
                   title={item.label}
                   aria-current={isActive ? 'page' : undefined}
                   onClick={() => handleNavigate(item.id)}
-                  className={`relative flex items-center justify-center min-h-[44px] mx-1 rounded-xl transition-colors duration-150 ${
+                  className={`relative flex items-center justify-center min-h-[44px] mx-1 rounded-xl transition-colors duration-200 ${
                     isActive
-                      ? 'bg-[var(--accent-soft)] text-[var(--accent)]'
+                      ? 'text-[var(--accent)]'
                       : 'text-[#5A6170] dark:text-[#A8B0BE] hover:text-[var(--accent)] dark:hover:text-white'
                   }`}
                 >
-                  <span className="relative z-10 flex items-center justify-center">
+                  {isActive && (
+                    <motion.span
+                      layoutId="mobile-nav-active-pill"
+                      transition={LIQUID_SPRING}
+                      aria-hidden="true"
+                      className="pointer-events-none absolute inset-0 rounded-xl bg-[var(--accent-soft)]"
+                    />
+                  )}
+                  <motion.span
+                    animate={isActive ? { scale: 1.06, y: -1 } : { scale: 1, y: 0 }}
+                    transition={LIQUID_SPRING}
+                    className="relative z-10 flex items-center justify-center"
+                  >
                     <Icon className="w-5 h-5" strokeWidth={isActive ? 2.25 : 1.9} />
                     {item.id === 'shop-cart' ? (
                       <AnimatedCartBadge
@@ -1466,8 +1513,8 @@ function AppShell() {
                         </span>
                       )
                     )}
-                  </span>
-                </button>
+                  </motion.span>
+                </motion.button>
               );
             })}
             <button
@@ -1672,6 +1719,7 @@ export default function App() {
           <AppProvider>
             <MapsQuotaBanner />
             <AppShell />
+            <OfflineIndicator />
           </AppProvider>
         </MapsProviderWrapper>
       </MotionConfig>

@@ -1,11 +1,14 @@
 import React, { useEffect, useState } from 'react';
+import { AnimatePresence, motion } from 'motion/react';
 import { WifiOff } from 'lucide-react';
-import { useOnlineStatus } from '../../hooks/useOnlineStatus';
+import { CONNECTIVITY_ONLINE_EVENT, useOnlineStatus } from '../../hooks/useOnlineStatus';
 import {
+  buildOnlineProbeUrl,
   DEFAULT_RECONNECT_INTERVAL_SECONDS,
   formatOfflineReconnectMessage,
   stepReconnectCountdown,
 } from '../../utils/offlineReconnect';
+import { LIQUID_SPRING } from '../../utils/liquidMotion';
 
 export const OfflineIndicator: React.FC = () => {
   const isOnline = useOnlineStatus();
@@ -27,13 +30,13 @@ export const OfflineIndicator: React.FC = () => {
       const controller = new AbortController();
       const timeoutId = window.setTimeout(() => controller.abort(), 2000);
       try {
-        const res = await fetch('/manifest.webmanifest', {
+        const res = await fetch(buildOnlineProbeUrl(), {
           method: 'HEAD',
           cache: 'no-store',
           signal: controller.signal,
         });
         if (!cancelled && res.ok) {
-          window.dispatchEvent(new Event('online'));
+          window.dispatchEvent(new Event(CONNECTIVITY_ONLINE_EVENT));
         }
       } catch {
         // Still offline; timer will count down again.
@@ -61,17 +64,23 @@ export const OfflineIndicator: React.FC = () => {
     };
   }, [isOnline]);
 
-  if (isOnline) return null;
-
   return (
-    <div
-      role="status"
-      aria-live="polite"
-      data-offline-countdown={countdown}
-      className="fixed bottom-[calc(4.5rem+env(safe-area-inset-bottom,0px))] md:bottom-4 left-3 right-3 sm:left-4 sm:right-auto md:left-auto md:right-4 z-50 flex items-center justify-center sm:justify-start gap-2 rounded-xl bg-amber-500 px-3.5 py-2 text-xs font-semibold text-white shadow-lg"
-    >
-      <WifiOff className="w-3.5 h-3.5 shrink-0" />
-      <span>{formatOfflineReconnectMessage(countdown)}</span>
-    </div>
+    <AnimatePresence>
+      {!isOnline && (
+        <motion.div
+          role="status"
+          aria-live="polite"
+          data-offline-countdown={countdown}
+          initial={{ opacity: 0, y: 14, scale: 0.96 }}
+          animate={{ opacity: 1, y: 0, scale: 1 }}
+          exit={{ opacity: 0, y: 10, scale: 0.97 }}
+          transition={LIQUID_SPRING}
+          className="fixed bottom-[calc(4.5rem+env(safe-area-inset-bottom,0px))] md:bottom-4 left-3 right-3 sm:left-4 sm:right-auto md:left-auto md:right-4 z-[70] flex items-center justify-center sm:justify-start gap-2 rounded-xl bg-amber-500 px-3.5 py-2 text-xs font-semibold text-white shadow-lg"
+        >
+          <WifiOff className="w-3.5 h-3.5 shrink-0" />
+          <span className="tabular-nums">{formatOfflineReconnectMessage(countdown)}</span>
+        </motion.div>
+      )}
+    </AnimatePresence>
   );
 };

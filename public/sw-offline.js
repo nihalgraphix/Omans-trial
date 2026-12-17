@@ -1,0 +1,267 @@
+// Offline App-Shell & Runtime Module Caching Worker (Dev + Production PWA Support)
+// Imported via VitePWA workbox.importScripts so both dev-sw.js and dist/sw.js serve full offline loads.
+
+const OFFLINE_SHELL_CACHE = 'omans-offline-shell-v1';
+const OFFLINE_RUNTIME_CACHE = 'omans-offline-runtime-v1';
+const VALID_CACHES = new Set([OFFLINE_SHELL_CACHE, OFFLINE_RUNTIME_CACHE]);
+
+const CORE_SHELL_URLS = [
+  '/',
+  '/manifest.webmanifest',
+  '/pwa-192x192.png',
+  '/pwa-512x512.png',
+  '/apple-touch-icon.png',
+  '/assets/aistudio/Oman_s_Foods___Beverages_Logo-Photoroom_8919ecc3.png',
+];
+
+function isProbeOrBypassedUrl(url) {
+  if (url.searchParams.has('__online_probe')) return true;
+  if (url.pathname.startsWith('/api/') || url.pathname.startsWith('/__/')) return true;
+  if (
+    url.pathname === '/sw.js' ||
+    url.pathname === '/dev-sw.js' ||
+    url.pathname === '/sw-offline.js' ||
+    url.pathname === '/sw-notifications.js' ||
+    url.pathname.startsWith('/workbox-')
+  ) {
+    return true;
+  }
+  return false;
+}
+
+function isWarmableUrl(rawUrl) {
+  try {
+    const parsed = new URL(rawUrl, self.location.origin);
+    if (isProbeOrBypassedUrl(parsed)) return false;
+    if (parsed.origin === self.location.origin) return true;
+    if (
+      parsed.hostname === 'fonts.googleapis.com' ||
+      parsed.hostname === 'fonts.gstatic.com'
+    ) {
+      return true;
+    }
+    return false;
+  } catch {
+    return false;
+  }
+}
+
+async function safeCachePut(cacheName, key, response) {
+  if (!response || response.status === 206) return;
+  if (!response.ok && response.type !== 'opaque') return;
+  try {
+    const cache = await caches.open(cacheName);
+    await cache.put(key, response.clone());
+  } catch {
+    // Ignore quota or transient CacheStorage write errors
+  }
+}
+
+async function warmUrls(urls) {
+  if (!Array.isArray(urls) || urls.length === 0) return;
+  const uniqueUrls = Array.from(new Set(urls.filter(isWarmableUrl))).slice(0, 320);
+  const runtimeCache = await caches.open(OFFLINE_RUNTIME_CACHE);
+  const shellCache = await caches.open(OFFLINE_SHELL_CACHE);
+
+  const batchSize = 12;
+  for (let i = 0; i < uniqueUrls.length; i += batchSize) {
+    const slice = uniqueUrls.slice(i, i + batchSize);
+    await Promise.allSettled(
+      slice.map(async (targetUrl) => {
+        try {
+          const parsed = new URL(targetUrl, self.location.origin);
+          const isRootDoc =
+            parsed.origin === self.location.origin &&
+            (parsed.pathname === '/' || parsed.pathname === '/index.html') &&
+            !parsed.search;
+          const targetCache = isRootDoc ? shellCache : runtimeCache;
+          const existing = await targetCache.match(targetUrl, { ignoreVary: true });
+          if (existing) return;
+
+          const req = new Request(targetUrl, {
+            method: 'GET',
+            cache: 'force-cache',
+            mode: parsed.origin === self.location.origin ? 'same-origin' : 'cors',
+            credentials: parsed.origin === self.location.origin ? 'same-origin' : 'omit',
+          });
+          const res = await fetch(req);
+          if (res && (res.ok || res.type === 'opaque') && res.status !== 206) {
+            await targetCache.put(targetUrl, res.clone());
+            if (isRootDoc) {
+              await targetCache.put('/', res.clone());
+              await targetCache.put('/index.html', res.clone());
+            }
+          }
+        } catch {
+          // Skip individual asset errors during opportunistic offline warming
+        }
+      })
+    );
+  }
+}
+
+self.addEventListener('install', (event) => {
+  self.skipWaiting();
+  event.waitUntil(
+    (async () => {
+      const shellCache = await caches.open(OFFLINE_SHELL_CACHE);
+      await Promise.allSettled(
+        CORE_SHELL_URLS.map(async (url) => {
+          try {
+            const res = await fetch(url, { cache: 'reload' });
+            if (res && res.ok) {
+              await shellCache.put(url, res.clone());
+            }
+          } catch {
+            // Offline during install; ignore gracefully
+          }
+        })
+      );
+    })()
+  );
+});
+
+self.addEventListener('activate', (event) => {
+  event.waitUntil(
+    (async () => {
+      try {
+        const keys = await caches.keys();
+        await Promise.all(
+          keys
+            .filter((k) => k.startsWith('omans-offline-') && !VALID_CACHES.has(k))
+            .map((k) => caches.delete(k))
+        );
+      } catch {
+        // Ignore cleanup errors
+      }
+      await self.clients.claim();
+    })()
+  );
+});
+
+self.addEventListener('message', (event) => {
+  const data = event.data;
+  if (!data || typeof data !== 'object') return;
+  if (data.type === 'WARM_OFFLINE_CACHE' && Array.isArray(data.urls)) {
+    event.waitUntil(warmUrls(data.urls));
+  }
+});
+
+async function handleNavigationRequest(request) {
+  try {
+    const networkResponse = await fetch(request);
+    if (networkResponse && networkResponse.ok) {
+      await safeCachePut(OFFLINE_SHELL_CACHE, request, networkResponse);
+      await safeCachePut(OFFLINE_SHELL_CACHE, '/', networkResponse);
+      await safeCachePut(OFFLINE_SHELL_CACHE, '/index.html', networkResponse);
+    }
+    return networkResponse;
+  } catch {
+    const exactMatch = await caches.match(request, { ignoreVary: true });
+    if (exactMatch) return exactMatch;
+
+    const shellCache = await caches.open(OFFLINE_SHELL_CACHE);
+    const rootShell =
+      (await shellCache.match('/', { ignoreVary: true })) ||
+      (await shellCache.match('/index.html', { ignoreSearch: true, ignoreVary: true })) ||
+      (await shellCache.match(request, { ignoreSearch: true, ignoreVary: true }));
+    if (rootShell) return rootShell;
+
+    const anyIndex =
+      (await caches.match('/', { ignoreVary: true })) ||
+      (await caches.match('/index.html', { ignoreSearch: true, ignoreVary: true })) ||
+      (await caches.match(request, { ignoreSearch: true, ignoreVary: true }));
+    if (anyIndex) return anyIndex;
+
+    return new Response(
+      '<!doctype html><html><head><meta charset="utf-8"><title>Offline</title></head><body style="font-family:sans-serif;padding:24px;text-align:center"><h2>You are offline, reconnecting...</h2><p>Please check your internet connection and reload.</p></body></html>',
+      { status: 503, headers: { 'Content-Type': 'text/html; charset=utf-8' } }
+    );
+  }
+}
+
+async function handleSameOriginRuntime(request) {
+  try {
+    const networkResponse = await fetch(request);
+    if (networkResponse && (networkResponse.ok || networkResponse.type === 'opaque')) {
+      await safeCachePut(OFFLINE_RUNTIME_CACHE, request, networkResponse);
+    }
+    return networkResponse;
+  } catch {
+    const runtimeCache = await caches.open(OFFLINE_RUNTIME_CACHE);
+    const cachedExact =
+      (await runtimeCache.match(request, { ignoreVary: true })) ||
+      (await caches.match(request, { ignoreVary: true }));
+    if (cachedExact) return cachedExact;
+
+    const url = new URL(request.url);
+    const byPath =
+      (await runtimeCache.match(url.pathname, { ignoreVary: true })) ||
+      (await caches.match(url.pathname, { ignoreVary: true })) ||
+      (await runtimeCache.match(request, { ignoreSearch: true, ignoreVary: true })) ||
+      (await caches.match(request, { ignoreSearch: true, ignoreVary: true }));
+    if (byPath) return byPath;
+
+    return new Response('', { status: 504, statusText: 'Offline cache miss' });
+  }
+}
+
+async function handleFontAsset(request, url) {
+  const cached = await caches.match(request, { ignoreVary: true });
+  if (cached) {
+    fetch(request)
+      .then((res) => safeCachePut(OFFLINE_RUNTIME_CACHE, request, res))
+      .catch(() => {});
+    return cached;
+  }
+  try {
+    const netRes = await fetch(request);
+    if (netRes && (netRes.ok || netRes.type === 'opaque')) {
+      await safeCachePut(OFFLINE_RUNTIME_CACHE, request, netRes);
+    }
+    return netRes;
+  } catch {
+    if (url.hostname === 'fonts.googleapis.com') {
+      return new Response('', { status: 200, headers: { 'Content-Type': 'text/css' } });
+    }
+    return new Response('', { status: 504, statusText: 'Offline font cache miss' });
+  }
+}
+
+self.addEventListener('fetch', (event) => {
+  const { request } = event;
+  if (!request || request.method !== 'GET') return;
+
+  let url;
+  try {
+    url = new URL(request.url);
+  } catch {
+    return;
+  }
+
+  // Always send connectivity probes straight to network, bypassing SW and Workbox caches
+  if (url.searchParams.has('__online_probe')) {
+    event.respondWith(fetch(request));
+    return;
+  }
+
+  if (url.hostname === 'fonts.googleapis.com' || url.hostname === 'fonts.gstatic.com') {
+    event.respondWith(handleFontAsset(request, url));
+    return;
+  }
+
+  if (url.origin !== self.location.origin) {
+    return;
+  }
+
+  if (isProbeOrBypassedUrl(url)) {
+    return;
+  }
+
+  if (request.mode === 'navigate' || request.destination === 'document') {
+    event.respondWith(handleNavigationRequest(request));
+    return;
+  }
+
+  event.respondWith(handleSameOriginRuntime(request));
+});

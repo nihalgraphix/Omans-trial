@@ -69,7 +69,7 @@ if (!self.define) {
 }
 define(['./workbox-b1bafff1'], (function (workbox) { 'use strict';
 
-  importScripts("/sw-notifications.js");
+  importScripts("/sw-notifications.js", "/sw-offline.js");
   self.skipWaiting();
   workbox.clientsClaim();
   /**
@@ -79,11 +79,12 @@ define(['./workbox-b1bafff1'], (function (workbox) { 'use strict';
    */
   workbox.precacheAndRoute([{
     "url": "index.html",
-    "revision": "0.ddjf1ov4f9o"
+    "revision": "0.kmq0vd4olbg"
   }], {});
   workbox.cleanupOutdatedCaches();
   workbox.registerRoute(new workbox.NavigationRoute(workbox.createHandlerBoundToURL("index.html"), {
-    allowlist: [/^\/$/]
+    allowlist: [/^\/$/],
+    denylist: [/^\/api\//, /^\/__\//]
   }));
   workbox.registerRoute(/^https:\/\/fonts\.googleapis\.com\/.*/i, new workbox.CacheFirst({
     "cacheName": "google-fonts-cache",

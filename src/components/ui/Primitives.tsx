@@ -176,7 +176,10 @@ export function StatCard({
 
   return (
     <motion.div
-      whileHover={{ y: -2.5 }}
+      initial={{ opacity: 0, y: 8, scale: 0.985 }}
+      animate={{ opacity: 1, y: 0, scale: 1 }}
+      whileHover={{ y: -3 }}
+      whileTap={{ scale: 0.99 }}
       transition={LIQUID_SPRING}
       className="card-shell liquid-card-hover p-4 sm:p-5 flex flex-col justify-between gap-2.5 sm:gap-3 min-w-0"
     >
@@ -184,7 +187,7 @@ export function StatCard({
         <span className="text-xs font-medium text-[#858B95] dark:text-[#A1A5AE] truncate">{label}</span>
         {icon && (
           <div
-            className={`w-9 h-9 rounded-xl flex items-center justify-center shrink-0 ${
+            className={`w-9 h-9 rounded-xl flex items-center justify-center shrink-0 transition-transform duration-200 ${
               tone === 'accent'
                 ? 'bg-[var(--accent-soft)] text-[var(--accent)] border border-[var(--accent-border)]'
                 : 'bg-[#F7F8FA] dark:bg-[#22252B] border border-[#E9EBEF] dark:border-[#30333A] text-[#858B95] dark:text-[#A1A5AE]'
@@ -216,7 +219,12 @@ export function SectionHeader({
   actions?: React.ReactNode;
 }) {
   return (
-    <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-3 sm:gap-4 mb-5 sm:mb-6">
+    <motion.div
+      initial={{ opacity: 0, y: 8 }}
+      animate={{ opacity: 1, y: 0 }}
+      transition={{ duration: 0.24, ease: LIQUID_EASE }}
+      className="flex flex-col sm:flex-row sm:items-end justify-between gap-3 sm:gap-4 mb-5 sm:mb-6"
+    >
       <div className="min-w-0">
         <h1 className="text-xl sm:text-2xl font-semibold tracking-tight text-[#17191C] dark:text-[#F5F5F5]">
           {title}
@@ -226,7 +234,7 @@ export function SectionHeader({
         )}
       </div>
       {actions && <div className="flex flex-wrap items-center gap-2 shrink-0">{actions}</div>}
-    </div>
+    </motion.div>
   );
 }
 
@@ -288,25 +296,33 @@ export function DateFilterBar({
           })}
         </div>
       </div>
-      {preset === 'custom' && (
-        <div className="flex flex-wrap items-center gap-2">
-          <input
-            type="date"
-            aria-label="Start date"
-            value={customStart}
-            onChange={(e) => onCustomStartChange(e.target.value)}
-            className="px-3 py-1.5 text-xs rounded-xl border border-[#E9EBEF] dark:border-[#30333A] bg-white dark:bg-[#191B20]"
-          />
-          <span className="text-xs text-[#858B95]">to</span>
-          <input
-            type="date"
-            aria-label="End date"
-            value={customEnd}
-            onChange={(e) => onCustomEndChange(e.target.value)}
-            className="px-3 py-1.5 text-xs rounded-xl border border-[#E9EBEF] dark:border-[#30333A] bg-white dark:bg-[#191B20]"
-          />
-        </div>
-      )}
+      <AnimatePresence>
+        {preset === 'custom' && (
+          <motion.div
+            initial={{ opacity: 0, y: -4, scale: 0.98 }}
+            animate={{ opacity: 1, y: 0, scale: 1 }}
+            exit={{ opacity: 0, y: -4, scale: 0.98 }}
+            transition={{ duration: 0.2, ease: LIQUID_EASE }}
+            className="flex flex-wrap items-center gap-2"
+          >
+            <input
+              type="date"
+              aria-label="Start date"
+              value={customStart}
+              onChange={(e) => onCustomStartChange(e.target.value)}
+              className="px-3 py-1.5 text-xs rounded-xl border border-[#E9EBEF] dark:border-[#30333A] bg-white dark:bg-[#191B20]"
+            />
+            <span className="text-xs text-[#858B95]">to</span>
+            <input
+              type="date"
+              aria-label="End date"
+              value={customEnd}
+              onChange={(e) => onCustomEndChange(e.target.value)}
+              className="px-3 py-1.5 text-xs rounded-xl border border-[#E9EBEF] dark:border-[#30333A] bg-white dark:bg-[#191B20]"
+            />
+          </motion.div>
+        )}
+      </AnimatePresence>
     </div>
   );
 }
@@ -394,8 +410,8 @@ export function ProductImage({
       referrerPolicy="no-referrer"
       onLoad={() => setLoaded(true)}
       onError={() => setFailed(true)}
-      className={`${className} ${compact ? 'rounded-xl' : 'rounded-2xl'} object-cover bg-[#F7F8FA] dark:bg-[#22252B] transition-opacity duration-300 ${
-        loaded ? 'opacity-100' : 'opacity-80'
+      className={`${className} ${compact ? 'rounded-xl' : 'rounded-2xl'} object-cover bg-[#F7F8FA] dark:bg-[#22252B] transition-[opacity,transform] duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] ${
+        loaded ? 'opacity-100 scale-100' : 'opacity-75 scale-[1.015]'
       }`}
     />
   );

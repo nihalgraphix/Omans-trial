@@ -586,8 +586,9 @@ export function ShopCatalogView({
             return (
               <motion.article
                 key={prod.id}
-                initial={{ opacity: 0, y: 12 }}
-                animate={{ opacity: 1, y: 0 }}
+                initial={{ opacity: 0, y: 12, scale: 0.99 }}
+                animate={{ opacity: 1, y: 0, scale: 1 }}
+                whileHover={{ y: -3 }}
                 transition={{
                   duration: 0.28,
                   delay: computeStaggerDelay(idx),
@@ -753,25 +754,34 @@ export function ShopCategoriesView({
         />
       ) : (
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
-          {activeCategories.map((cat) => {
+          {activeCategories.map((cat, idx) => {
             const count = products.filter((p) => !p.archived && p.enabled && p.categoryId === cat.id).length;
             return (
-              <button
+              <motion.button
                 key={cat.id}
                 type="button"
+                initial={{ opacity: 0, y: 10 }}
+                animate={{ opacity: 1, y: 0 }}
+                whileHover={{ y: -3 }}
+                whileTap={{ scale: 0.99 }}
+                transition={{
+                  duration: 0.26,
+                  delay: computeStaggerDelay(idx),
+                  ease: LIQUID_EASE,
+                }}
                 onClick={() => onSelectCategory(cat.id)}
-                className="card-shell p-6 text-left hover:border-[var(--accent)] transition-colors flex flex-col justify-between gap-4"
+                className="card-shell liquid-card-hover p-6 text-left hover:border-[var(--accent)] transition-colors flex flex-col justify-between gap-4 group"
               >
                 <CategoryIcon src={cat.imageUrl} name={cat.name} size="lg" />
                 <div>
-                  <h3 className="text-base font-semibold">{cat.name}</h3>
+                  <h3 className="text-base font-semibold group-hover:text-[var(--accent)] transition-colors">{cat.name}</h3>
                   <p className="text-xs text-[#858B95] mt-1">{cat.description || 'Wholesale supply department'}</p>
                 </div>
                 <div className="text-xs font-medium text-[var(--accent)] flex items-center justify-between">
                   <span className="font-mono-num">{count} active SKUs</span>
-                  <ArrowRight className="w-4 h-4" />
+                  <ArrowRight className="w-4 h-4 transition-transform duration-200 group-hover:translate-x-1" />
                 </div>
-              </button>
+              </motion.button>
             );
           })}
         </div>

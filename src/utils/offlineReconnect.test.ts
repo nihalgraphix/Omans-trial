@@ -1,8 +1,10 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
+  buildOnlineProbeUrl,
   DEFAULT_RECONNECT_INTERVAL_SECONDS,
   formatOfflineReconnectMessage,
+  ONLINE_PROBE_PARAM,
   stepReconnectCountdown,
 } from './offlineReconnect.ts';
 
@@ -35,4 +37,9 @@ test('formatOfflineReconnectMessage outputs clear user-facing countdown copy', (
     formatOfflineReconnectMessage(-3),
     'You are offline, reconnecting (0s)'
   );
+});
+
+test('buildOnlineProbeUrl attaches the SW-bypass query parameter', () => {
+  const url = buildOnlineProbeUrl(1700000000123);
+  assert.equal(url, `/manifest.webmanifest?${ONLINE_PROBE_PARAM}=1700000000123`);
 });
