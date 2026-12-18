@@ -11,7 +11,9 @@ import {
   createUserWithEmailAndPassword,
   getAdditionalUserInfo,
   GoogleAuthProvider,
+  linkWithPopup,
   onAuthStateChanged,
+  reauthenticateWithPopup,
   sendEmailVerification,
   sendPasswordResetEmail,
   signInWithEmailAndPassword,
@@ -54,12 +56,19 @@ import {
   validateAndBuildOfflineSaleItems,
 } from '../utils/offlineSales';
 import {
+  cacheRemoteAvatarDataUrl,
   extractGooglePhotoUrl,
+  isGoogleHostedPhotoUrl,
   readCachedGooglePhotoUrl,
   resolveEffectiveAvatarUrl,
   resolveProfileAvatarSaveState,
   writeCachedGooglePhotoUrl,
 } from '../utils/profileUtils';
+import {
+  DEFAULT_DEPOT_ADDRESS,
+  DEFAULT_MAP_COORDS,
+  resolveDepotDefaults,
+} from '../utils/mapLocation';
 import type {
   AppNotification,
   AuditLog,
@@ -293,6 +302,7 @@ export interface AppContextValue {
 
   // Auth Actions (Google + Email/Password)
   signInWithGoogle: () => Promise<void>;
+  syncGoogleProfilePhoto: () => Promise<void>;
   signInWithEmail: (email: string, password: string) => Promise<void>;
   signUpWithEmail: (fullName: string, email: string, password: string) => Promise<void>;
   sendPasswordReset: (email: string) => Promise<void>;
@@ -600,6 +610,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const [auditLogs, setAuditLogs] = useState<AuditLog[]>([]);
   const [activeConvSub, setActiveConvSub] = useState<string | null>(null);
   const suppressNextBrandCacheRef = useRef(false);
+  const [settingsHydrated, setSettingsHydrated] = useState(false);
+  const legacyDepotNeedsMigrationRef = useRef(false);
 
   const [cart, setCart] = useState<CartItem[]>([]);
   const [toasts, setToasts] = useState<ToastItem[]>([]);
@@ -701,6 +713,12 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
                 .replace(/\bOMANS\b/gi, "Oman's")
                 .replace(/f(oo|od)d\s+products/gi, 'Foods & Beverages')
             : DEFAULT_SITE_SETTINGS.footerText;
+          const depotResolved = resolveDepotDefaults({
+            businessAddress: raw.businessAddress,
+            depotLat: raw.depotLat,
+            depotLng: raw.depotLng,
+          });
+          legacyDepotNeedsMigrationRef.current = depotResolved.migratedFromLegacy;
           const nextSettings: SiteSettings = {
             ...DEFAULT_SITE_SETTINGS,
             ...raw,
@@ -708,6 +726,9 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
             tagline: normalizeBrandTagline(raw.tagline),
             logoUrl: resolveBrandLogoUrl(raw.logoUrl),
             footerText: normalizedFooter,
+            businessAddress: depotResolved.businessAddress,
+            depotLat: depotResolved.depotLat,
+            depotLng: depotResolved.depotLng,
             heroSlides: filterCustomHeroSlides(raw.heroSlides),
           };
           setSettings(nextSettings);
@@ -722,8 +743,11 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
             });
           }
         }
+        setSettingsHydrated(true);
       },
-      () => {}
+      () => {
+        setSettingsHydrated(true);
+      }
     );
 
     return unsubSettings;
@@ -767,7 +791,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         const cachedPhoto = readCachedGooglePhotoUrl(fbUser.uid);
         let googlePhoto = extractGooglePhotoUrl(
           fbUser,
-          extraGooglePhoto || latestOAuthPhotoRef.current || cachedPhoto
+          extraGooglePhoto || latestOAuthPhotoRef.current || cachedPhoto,
+          { preferFallback: Boolean(extraGooglePhoto || latestOAuthPhotoRef.current) }
         );
         if (
           !googlePhoto &&
@@ -784,6 +809,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         if (googlePhoto) {
           latestOAuthPhotoRef.current = googlePhoto;
           writeCachedGooglePhotoUrl(fbUser.uid, googlePhoto);
+          void cacheRemoteAvatarDataUrl(googlePhoto, fbUser.uid);
         }
         const isDesignatedAdmin =
           fbUser.email?.toLowerCase() === SUPER_ADMIN_EMAIL.toLowerCase() &&
@@ -800,6 +826,9 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
                 accountStatus: 'active',
                 profileComplete: true,
                 shopName: "Oman's HQ",
+                deliveryAddress: DEFAULT_DEPOT_ADDRESS,
+                deliveryLat: DEFAULT_MAP_COORDS.lat,
+                deliveryLng: DEFAULT_MAP_COORDS.lng,
                 creditLimit: 0,
                 avatarUrl: googlePhoto,
                 googlePhotoUrl: googlePhoto,
@@ -847,11 +876,34 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
           const loadedProfile = snap.data() as UserProfile;
           let finalProfile = loadedProfile;
           const hasCustomWebAvatar = Boolean(
-            loadedProfile.avatarCustomized && loadedProfile.avatarUrl?.trim()
+            loadedProfile.avatarCustomized &&
+              loadedProfile.avatarUrl?.trim() &&
+              !isGoogleHostedPhotoUrl(loadedProfile.avatarUrl)
           );
           if (!googlePhoto && loadedProfile.googlePhotoUrl) {
             writeCachedGooglePhotoUrl(fbUser.uid, loadedProfile.googlePhotoUrl);
+            void cacheRemoteAvatarDataUrl(loadedProfile.googlePhotoUrl, fbUser.uid);
           }
+          const adminDepotResolved = isDesignatedAdmin
+            ? resolveDepotDefaults({
+                businessAddress: loadedProfile.deliveryAddress,
+                depotLat: loadedProfile.deliveryLat,
+                depotLng: loadedProfile.deliveryLng,
+              })
+            : null;
+          const adminLocationPatch: Partial<UserProfile> =
+            adminDepotResolved &&
+            (adminDepotResolved.migratedFromLegacy ||
+              !loadedProfile.deliveryAddress?.trim() ||
+              typeof loadedProfile.deliveryLat !== 'number' ||
+              typeof loadedProfile.deliveryLng !== 'number')
+              ? {
+                  deliveryAddress: adminDepotResolved.businessAddress,
+                  deliveryLat: adminDepotResolved.depotLat,
+                  deliveryLng: adminDepotResolved.depotLng,
+                }
+              : {};
+
           if (
             googlePhoto &&
             ((!hasCustomWebAvatar &&
@@ -861,6 +913,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
             const patch: Partial<UserProfile> = {
               googlePhotoUrl: googlePhoto,
               ...(!hasCustomWebAvatar ? { avatarUrl: googlePhoto, avatarCustomized: false } : {}),
+              ...adminLocationPatch,
               updatedAt: now,
             };
             finalProfile = { ...loadedProfile, ...patch };
@@ -870,13 +923,20 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
               // Non-blocking Google profile photo sync
             }
           } else if (
-            loadedProfile.googlePhotoUrl &&
-            !hasCustomWebAvatar &&
-            (loadedProfile.avatarUrl !== loadedProfile.googlePhotoUrl || Boolean(loadedProfile.avatarCustomized))
+            (loadedProfile.googlePhotoUrl &&
+              !hasCustomWebAvatar &&
+              (loadedProfile.avatarUrl !== loadedProfile.googlePhotoUrl ||
+                Boolean(loadedProfile.avatarCustomized))) ||
+            Object.keys(adminLocationPatch).length > 0
           ) {
             const patch: Partial<UserProfile> = {
-              avatarUrl: loadedProfile.googlePhotoUrl,
-              avatarCustomized: false,
+              ...(loadedProfile.googlePhotoUrl && !hasCustomWebAvatar
+                ? {
+                    avatarUrl: loadedProfile.googlePhotoUrl,
+                    avatarCustomized: false,
+                  }
+                : {}),
+              ...adminLocationPatch,
               updatedAt: now,
             };
             finalProfile = { ...loadedProfile, ...patch };
@@ -1008,15 +1068,25 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
             const data = snap.data() as UserProfile;
             const liveGooglePhoto = extractGooglePhotoUrl(
               auth.currentUser,
-              latestOAuthPhotoRef.current || readCachedGooglePhotoUrl(firebaseUid)
+              latestOAuthPhotoRef.current || readCachedGooglePhotoUrl(firebaseUid),
+              { preferFallback: Boolean(latestOAuthPhotoRef.current) }
             );
-            const hasCustomWebAvatar = Boolean(data.avatarCustomized && data.avatarUrl?.trim());
+            const hasCustomWebAvatar = Boolean(
+              data.avatarCustomized &&
+                data.avatarUrl?.trim() &&
+                !isGoogleHostedPhotoUrl(data.avatarUrl)
+            );
             if (liveGooglePhoto) {
               writeCachedGooglePhotoUrl(firebaseUid, liveGooglePhoto);
-              if (!data.googlePhotoUrl || (!hasCustomWebAvatar && (!data.avatarUrl || data.avatarCustomized))) {
+              void cacheRemoteAvatarDataUrl(liveGooglePhoto, firebaseUid);
+              const needsGoogleFieldUpdate = data.googlePhotoUrl !== liveGooglePhoto;
+              const needsAvatarFieldUpdate =
+                !hasCustomWebAvatar &&
+                (data.avatarUrl !== liveGooglePhoto || Boolean(data.avatarCustomized));
+              if (needsGoogleFieldUpdate || needsAvatarFieldUpdate) {
                 setCurrentUser({
                   ...data,
-                  googlePhotoUrl: data.googlePhotoUrl || liveGooglePhoto,
+                  googlePhotoUrl: liveGooglePhoto,
                   ...(!hasCustomWebAvatar
                     ? { avatarUrl: liveGooglePhoto, avatarCustomized: false }
                     : {}),
@@ -1416,33 +1486,34 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     try {
       const cred = await signInWithPopup(auth, googleProvider);
       const extraInfo = getAdditionalUserInfo(cred);
-      const rawOAuthPic =
+      let rawOAuthPic =
         extraInfo?.profile && typeof (extraInfo.profile as { picture?: unknown }).picture === 'string'
           ? String((extraInfo.profile as { picture?: string }).picture)
           : '';
-      let detectedPhoto = extractGooglePhotoUrl(cred.user, rawOAuthPic);
-      if (!detectedPhoto) {
-        const oauthCred = GoogleAuthProvider.credentialFromResult(cred);
-        if (oauthCred?.accessToken) {
-          try {
-            const res = await fetch('https://www.googleapis.com/oauth2/v3/userinfo', {
-              headers: { Authorization: `Bearer ${oauthCred.accessToken}` },
-            });
-            if (res.ok) {
-              const info = (await res.json()) as { picture?: string };
-              if (info?.picture) {
-                detectedPhoto = extractGooglePhotoUrl(cred.user, info.picture);
-              }
+      const oauthCred = GoogleAuthProvider.credentialFromResult(cred);
+      if (oauthCred?.accessToken && (!rawOAuthPic || rawOAuthPic !== cred.user.photoURL)) {
+        try {
+          const res = await fetch('https://www.googleapis.com/oauth2/v3/userinfo', {
+            headers: { Authorization: `Bearer ${oauthCred.accessToken}` },
+          });
+          if (res.ok) {
+            const info = (await res.json()) as { picture?: string };
+            if (info?.picture) {
+              rawOAuthPic = info.picture;
             }
-          } catch {
-            // ignore OAuth userinfo fallback fetch error
           }
+        } catch {
+          // ignore OAuth userinfo fallback fetch error
         }
       }
+      const detectedPhoto = extractGooglePhotoUrl(cred.user, rawOAuthPic, {
+        preferFallback: Boolean(rawOAuthPic),
+      });
       if (detectedPhoto) {
         latestOAuthPhotoRef.current = detectedPhoto;
         writeCachedGooglePhotoUrl(cred.user.uid, detectedPhoto);
-        if (!cred.user.photoURL) {
+        void cacheRemoteAvatarDataUrl(detectedPhoto, cred.user.uid);
+        if (cred.user.photoURL !== detectedPhoto) {
           await updateProfile(cred.user, { photoURL: detectedPhoto }).catch(() => {});
         }
       }
@@ -1454,6 +1525,85 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       throw new Error(msg);
     }
   }, [bootstrapVerifiedUser, notifyToast]);
+
+  const syncGoogleProfilePhoto = useCallback(async () => {
+    const fbUser = auth.currentUser;
+    if (!fbUser || !currentUser) {
+      notifyToast('error', 'Please sign in first.');
+      return;
+    }
+    try {
+      const hasGoogleProvider = fbUser.providerData?.some((p) => p?.providerId === 'google.com');
+      const cred = hasGoogleProvider
+        ? await reauthenticateWithPopup(fbUser, googleProvider)
+        : await linkWithPopup(fbUser, googleProvider);
+      const extraInfo = getAdditionalUserInfo(cred);
+      let rawOAuthPic =
+        extraInfo?.profile && typeof (extraInfo.profile as { picture?: unknown }).picture === 'string'
+          ? String((extraInfo.profile as { picture?: string }).picture)
+          : '';
+      const oauthCred = GoogleAuthProvider.credentialFromResult(cred);
+      if (oauthCred?.accessToken) {
+        try {
+          const res = await fetch('https://www.googleapis.com/oauth2/v3/userinfo', {
+            headers: { Authorization: `Bearer ${oauthCred.accessToken}` },
+          });
+          if (res.ok) {
+            const info = (await res.json()) as { picture?: string };
+            if (info?.picture) {
+              rawOAuthPic = info.picture;
+            }
+          }
+        } catch {
+          // fallback to Firebase user/profile picture
+        }
+      }
+      const detectedPhoto = extractGooglePhotoUrl(cred.user, rawOAuthPic, {
+        preferFallback: Boolean(rawOAuthPic),
+      });
+      if (!detectedPhoto) {
+        notifyToast('info', 'No Google profile photo is configured on this Google account.');
+        return;
+      }
+      latestOAuthPhotoRef.current = detectedPhoto;
+      writeCachedGooglePhotoUrl(fbUser.uid, detectedPhoto);
+      void cacheRemoteAvatarDataUrl(detectedPhoto, fbUser.uid);
+      if (cred.user.photoURL !== detectedPhoto) {
+        await updateProfile(cred.user, { photoURL: detectedPhoto }).catch(() => {});
+      }
+      const now = new Date().toISOString();
+      await updateDoc(doc(db, 'users', fbUser.uid), {
+        avatarUrl: detectedPhoto,
+        googlePhotoUrl: detectedPhoto,
+        avatarCustomized: false,
+        updatedAt: now,
+      });
+      setCurrentUser((prev) =>
+        prev
+          ? {
+              ...prev,
+              avatarUrl: detectedPhoto,
+              googlePhotoUrl: detectedPhoto,
+              avatarCustomized: false,
+              updatedAt: now,
+            }
+          : prev
+      );
+      if (isSuperAdmin) {
+        const nextSettings: SiteSettings = {
+          ...settings,
+          adminAvatarUrl: detectedPhoto,
+          updatedAt: now,
+        };
+        await setDoc(doc(db, 'settings', 'site'), stripUndefined(nextSettings as unknown as Record<string, unknown>), { merge: true }).catch(() => {});
+        setSettings(nextSettings);
+      }
+      notifyToast('success', 'Google profile photo synced.');
+    } catch (err) {
+      const msg = formatAuthError(err);
+      notifyToast('error', msg);
+    }
+  }, [currentUser, isSuperAdmin, notifyToast, settings]);
 
   const signInWithEmail = useCallback(
     async (email: string, password: string) => {
@@ -1592,8 +1742,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
           contactPerson: (updated.contactPerson || safeFullName).trim(),
           shopAddress: (updated.shopAddress || '').trim(),
           deliveryAddress: (updated.deliveryAddress || '').trim(),
-          deliveryLat: updated.deliveryLat ?? 12.9716,
-          deliveryLng: updated.deliveryLng ?? 77.5946,
+          deliveryLat: updated.deliveryLat ?? settings.depotLat ?? DEFAULT_MAP_COORDS.lat,
+          deliveryLng: updated.deliveryLng ?? settings.depotLng ?? DEFAULT_MAP_COORDS.lng,
           gstNumber: (updated.gstNumber || '').trim(),
           businessReg: (updated.businessReg || '').trim(),
           avatarUrl: nextAvatarUrl,
@@ -1615,7 +1765,11 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
             updatedAt: now,
           };
           try {
-            await setDoc(doc(db, 'settings', 'site'), syncedSettings);
+            await setDoc(
+              doc(db, 'settings', 'site'),
+              stripUndefined(syncedSettings as unknown as Record<string, unknown>),
+              { merge: true }
+            );
             setSettings(syncedSettings);
           } catch {
             // Non-blocking public admin profile sync
@@ -1636,40 +1790,54 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     [currentUser, isSuperAdmin, notifyToast, settings]
   );
 
-  // Mirror Super Admin's existing avatar/name once to public settings/site so shops see it in Messages immediately
+  // Mirror Super Admin's existing avatar/name & default Cochin depot to public settings/site once hydrated
   const adminMirrorSyncedRef = useRef<string>('');
   useEffect(() => {
-    if (!authReady || !isSuperAdmin || !currentUser || pendingVerificationEmail) return;
+    if (!settingsHydrated || !authReady || !isSuperAdmin || !currentUser || pendingVerificationEmail) {
+      return;
+    }
     const desiredName = (currentUser.fullName || '').trim();
     const desiredAvatar = resolveEffectiveAvatarUrl(
       currentUser,
-      extractGooglePhotoUrl(auth.currentUser)
+      extractGooglePhotoUrl(
+        auth.currentUser,
+        latestOAuthPhotoRef.current || readCachedGooglePhotoUrl(currentUser.uid),
+        { preferFallback: Boolean(latestOAuthPhotoRef.current) }
+      )
     );
     const desiredTitle = (currentUser.businessTitle || 'Super Administrator').trim().slice(0, 64);
-    const sig = `${desiredName}|${desiredAvatar.slice(0, 48)}|${desiredAvatar.length}|${desiredTitle}`;
-    if (adminMirrorSyncedRef.current === sig) return;
+    const needsDepotMigration = legacyDepotNeedsMigrationRef.current;
     const needsSync =
+      needsDepotMigration ||
       (desiredName && (settings.adminDisplayName || '') !== desiredName) ||
-      (desiredAvatar !== (settings.adminAvatarUrl || '')) ||
+      (desiredAvatar && desiredAvatar !== (settings.adminAvatarUrl || '')) ||
       (desiredTitle && (settings.adminTitle || '') !== desiredTitle);
-    if (!needsSync) {
-      adminMirrorSyncedRef.current = sig;
+    const sig = `${desiredName}|${desiredAvatar.slice(0, 48)}|${desiredAvatar.length}|${desiredTitle}|${settings.adminAvatarUrl || ''}|${needsDepotMigration ? 'm' : 'ok'}`;
+    if (!needsSync || adminMirrorSyncedRef.current === sig) {
       return;
     }
     adminMirrorSyncedRef.current = sig;
     const next: SiteSettings = {
       ...settings,
       adminDisplayName: desiredName || settings.adminDisplayName || 'Super Administrator',
-      adminAvatarUrl: desiredAvatar,
+      adminAvatarUrl: desiredAvatar || settings.adminAvatarUrl || '',
       adminTitle: desiredTitle,
+      businessAddress: settings.businessAddress || DEFAULT_DEPOT_ADDRESS,
+      depotLat: settings.depotLat ?? DEFAULT_MAP_COORDS.lat,
+      depotLng: settings.depotLng ?? DEFAULT_MAP_COORDS.lng,
       updatedAt: new Date().toISOString(),
     };
-    void setDoc(doc(db, 'settings', 'site'), next)
+    legacyDepotNeedsMigrationRef.current = false;
+    void setDoc(
+      doc(db, 'settings', 'site'),
+      stripUndefined(next as unknown as Record<string, unknown>),
+      { merge: true }
+    )
       .then(() => setSettings(next))
       .catch(() => {
         // Ignore transient sync error; next profile save will retry
       });
-  }, [authReady, isSuperAdmin, currentUser, pendingVerificationEmail, settings]);
+  }, [settingsHydrated, authReady, isSuperAdmin, currentUser, pendingVerificationEmail, settings]);
 
   // --- Per-User Persisted Cart (/users/{uid}/cart/{productId}); guest browsing stays strictly unsaved ---
   const setTemporaryGuestCart = (next: CartItem[]) => {
@@ -1917,8 +2085,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
             shopName: currentUser.shopName || currentUser.fullName,
             shopPhone: currentUser.phone || '',
             deliveryAddress: params.deliveryAddress,
-            deliveryLat: params.deliveryLat ?? currentUser.deliveryLat ?? 12.9716,
-            deliveryLng: params.deliveryLng ?? currentUser.deliveryLng ?? 77.5946,
+            deliveryLat: params.deliveryLat ?? currentUser.deliveryLat ?? settings.depotLat ?? DEFAULT_MAP_COORDS.lat,
+            deliveryLng: params.deliveryLng ?? currentUser.deliveryLng ?? settings.depotLng ?? DEFAULT_MAP_COORDS.lng,
             status: 'Pending',
             items: built.items,
             subtotal: built.subtotal,
@@ -5164,6 +5332,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     updateShoppingList,
     deleteShoppingList,
     signInWithGoogle,
+    syncGoogleProfilePhoto,
     signInWithEmail,
     signUpWithEmail,
     sendPasswordReset,

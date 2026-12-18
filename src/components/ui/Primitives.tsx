@@ -1,9 +1,14 @@
-import React, { useEffect, useId, useState } from 'react';
+import React, { useEffect, useId, useMemo, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { AnimatePresence, motion } from 'motion/react';
 import { FolderKanban, Package, X } from 'lucide-react';
 import type { DateRangePreset } from '../../types';
-import { getUserInitials } from '../../utils/profileUtils';
+import {
+  buildAvatarSrcCandidates,
+  cacheRemoteAvatarDataUrl,
+  getUserInitials,
+  isGoogleHostedPhotoUrl,
+} from '../../utils/profileUtils';
 import { getBrandMonogram, resolveBrandLogoUrl } from '../../utils/brandLogo';
 import { LIQUID_EASE, LIQUID_SPRING } from '../../utils/liquidMotion';
 
@@ -419,6 +424,7 @@ export function ProductImage({
 
 export function UserAvatar({
   src,
+  fallbackSrc,
   name,
   fallbackName,
   size = 'sm',
@@ -427,34 +433,57 @@ export function UserAvatar({
   className = '',
 }: {
   src?: string;
+  fallbackSrc?: string;
   name?: string;
   fallbackName?: string;
-  size?: 'xs' | 'sm' | 'md' | 'lg';
+  size?: 'xs' | 'sm' | 'md' | 'lg' | 'xl' | 'hero';
   shape?: 'circle' | 'squircle';
   tone?: 'neutral' | 'accent' | 'dark';
   className?: string;
 }) {
-  const [failed, setFailed] = useState(false);
+  const candidates = useMemo(
+    () => buildAvatarSrcCandidates(src, fallbackSrc),
+    [src, fallbackSrc]
+  );
+  const candidateKey = candidates.join('|');
+  const [candidateIdx, setCandidateIdx] = useState(0);
+  const [retryCount, setRetryCount] = useState(0);
 
   useEffect(() => {
-    setFailed(false);
-  }, [src]);
+    setCandidateIdx(0);
+    setRetryCount(0);
+  }, [candidateKey]);
+
+  const allExhausted = candidates.length > 0 && candidateIdx >= candidates.length;
 
   useEffect(() => {
-    if (!failed || typeof window === 'undefined') return;
-    const handleOnline = () => setFailed(false);
+    if (!allExhausted || typeof window === 'undefined') return;
+    const handleOnline = () => setCandidateIdx(0);
     window.addEventListener('online', handleOnline);
-    return () => window.removeEventListener('online', handleOnline);
-  }, [failed]);
+    let timerId: number | undefined;
+    if (retryCount < 2 && (typeof navigator === 'undefined' || navigator.onLine)) {
+      timerId = window.setTimeout(() => {
+        setRetryCount((c) => c + 1);
+        setCandidateIdx(0);
+      }, 6000);
+    }
+    return () => {
+      window.removeEventListener('online', handleOnline);
+      if (timerId !== undefined) window.clearTimeout(timerId);
+    };
+  }, [allExhausted, retryCount]);
 
   const sizeClass = {
     xs: 'w-6 h-6 text-[10px]',
     sm: 'w-8 h-8 text-[11px]',
     md: 'w-10 h-10 text-xs',
     lg: 'w-12 h-12 text-sm',
+    xl: 'w-20 h-20 text-xl font-display font-bold',
+    hero: 'w-full h-full text-2xl sm:text-4xl font-display font-bold',
   }[size];
 
-  const radiusClass = shape === 'squircle' ? 'rounded-xl' : 'rounded-full';
+  const radiusClass =
+    shape === 'squircle' ? (size === 'xl' || size === 'hero' ? 'rounded-2xl' : 'rounded-xl') : 'rounded-full';
 
   const toneClass = {
     neutral:
@@ -465,16 +494,21 @@ export function UserAvatar({
       'bg-[#17191C] text-white dark:bg-[#F5F5F5] dark:text-[#101114] border-[#17191C]/15 dark:border-white/20',
   }[tone];
 
-  const cleanSrc = (src || '').trim();
+  const activeSrc = !allExhausted ? candidates[candidateIdx] : '';
   const initials = getUserInitials(name, fallbackName);
 
-  if (cleanSrc && !failed) {
+  if (activeSrc) {
     return (
       <img
-        src={cleanSrc}
+        src={activeSrc}
         alt={name || fallbackName || 'Profile picture'}
         referrerPolicy="no-referrer"
-        onError={() => setFailed(true)}
+        onLoad={() => {
+          if (isGoogleHostedPhotoUrl(activeSrc)) {
+            void cacheRemoteAvatarDataUrl(activeSrc);
+          }
+        }}
+        onError={() => setCandidateIdx((idx) => idx + 1)}
         className={`${sizeClass} ${radiusClass} object-cover shrink-0 border border-[#E9EBEF] dark:border-[#343841] bg-[#F7F8FA] dark:bg-[#22252B] ${className}`}
       />
     );

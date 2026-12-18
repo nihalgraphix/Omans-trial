@@ -3,10 +3,65 @@ export interface GeoCoords {
   lng: number;
 }
 
+export const DEFAULT_DEPOT_ADDRESS = 'Chakkaraparambu Road, Chakkaraparambu, Cochin 682 032';
+
 export const DEFAULT_MAP_COORDS: GeoCoords = {
-  lat: 12.9716,
-  lng: 77.5946,
+  lat: 9.990231,
+  lng: 76.317781,
 };
+
+const LEGACY_PLACEHOLDER_ADDRESSES = new Set(['central distribution hub', '']);
+
+export function isLegacyDefaultDepot(
+  address?: string | null,
+  lat?: number | null,
+  lng?: number | null
+): boolean {
+  const normalizedAddress = (address || '').trim().toLowerCase();
+  const hasPlaceholderAddr = LEGACY_PLACEHOLDER_ADDRESSES.has(normalizedAddress);
+  const hasMissingCoords =
+    typeof lat !== 'number' ||
+    typeof lng !== 'number' ||
+    !Number.isFinite(lat) ||
+    !Number.isFinite(lng);
+  const hasLegacyCoords =
+    typeof lat === 'number' &&
+    typeof lng === 'number' &&
+    Math.abs(lat - 12.9716) < 0.0002 &&
+    Math.abs(lng - 77.5946) < 0.0002;
+  return (hasPlaceholderAddr && (hasMissingCoords || hasLegacyCoords)) || (hasLegacyCoords && hasPlaceholderAddr);
+}
+
+export function resolveDepotDefaults(raw: {
+  businessAddress?: string | null;
+  depotLat?: number | null;
+  depotLng?: number | null;
+}): {
+  businessAddress: string;
+  depotLat: number;
+  depotLng: number;
+  migratedFromLegacy: boolean;
+} {
+  if (isLegacyDefaultDepot(raw.businessAddress, raw.depotLat, raw.depotLng)) {
+    return {
+      businessAddress: DEFAULT_DEPOT_ADDRESS,
+      depotLat: DEFAULT_MAP_COORDS.lat,
+      depotLng: DEFAULT_MAP_COORDS.lng,
+      migratedFromLegacy: true,
+    };
+  }
+  const cleanAddr = (raw.businessAddress || '').trim();
+  const validCoords = isValidCoordinate(raw.depotLat, raw.depotLng);
+  return {
+    businessAddress:
+      !cleanAddr || cleanAddr.toLowerCase() === 'central distribution hub'
+        ? DEFAULT_DEPOT_ADDRESS
+        : cleanAddr,
+    depotLat: validCoords ? Number((raw.depotLat as number).toFixed(6)) : DEFAULT_MAP_COORDS.lat,
+    depotLng: validCoords ? Number((raw.depotLng as number).toFixed(6)) : DEFAULT_MAP_COORDS.lng,
+    migratedFromLegacy: false,
+  };
+}
 
 /**
  * Checks whether lat/lng are finite numbers within valid WGS84 geographic bounds.
@@ -67,6 +122,49 @@ export function formatCoordinatePair(lat: number, lng: number, decimals = 5): st
 export function buildGoogleMapsPinUrl(lat: number, lng: number): string {
   const safe = sanitizeCoordinates(lat, lng);
   return `https://www.google.com/maps/search/?api=1&query=${safe.lat},${safe.lng}`;
+}
+
+/**
+ * Builds an external Google Maps Street View panorama URL without invoking the billed JS StreetViewPanorama tile service.
+ */
+export function buildGoogleMapsStreetViewUrl(lat: number, lng: number): string {
+  const safe = sanitizeCoordinates(lat, lng);
+  return `https://www.google.com/maps/@?api=1&map_action=pano&viewpoint=${safe.lat},${safe.lng}`;
+}
+
+export type MapsRuntimeErrorReason = 'billing' | 'quota' | 'auth';
+
+/**
+ * Classifies Google Maps Platform SDK / console errors into billing, quota, or auth categories.
+ */
+export function classifyMapsErrorMessage(rawMessage: string): MapsRuntimeErrorReason | null {
+  const msg = rawMessage || '';
+  if (
+    msg.includes('BillingNotEnabledMapError') ||
+    msg.includes('You must enable Billing') ||
+    msg.includes('billing/enable')
+  ) {
+    return 'billing';
+  }
+  if (
+    msg.includes('OverQuotaMapError') ||
+    msg.includes('QuotaExceeded') ||
+    msg.includes('RESOURCE_EXHAUSTED') ||
+    msg.includes('OVER_QUERY_LIMIT') ||
+    /\b429\b/.test(msg)
+  ) {
+    return 'quota';
+  }
+  if (
+    msg.includes('ApiNotActivatedMapError') ||
+    msg.includes('RefererNotAllowedMapError') ||
+    msg.includes('InvalidKeyMapError') ||
+    msg.includes('ApiProjectMapError') ||
+    msg.includes('gm_authFailure')
+  ) {
+    return 'auth';
+  }
+  return null;
 }
 
 /**

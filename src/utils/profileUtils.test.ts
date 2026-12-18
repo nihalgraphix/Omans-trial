@@ -1,10 +1,13 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  buildAvatarSrcCandidates,
+  buildGooglePhotoVariants,
   computeDistanceKm,
   computeProfileCompletion,
   extractGooglePhotoUrl,
   getUserInitials,
+  isGoogleHostedPhotoUrl,
   MAX_AVATAR_URL_LENGTH,
   resolveEffectiveAvatarUrl,
   resolveProfileAvatarSaveState,
@@ -161,5 +164,34 @@ describe('Profile Utilities', () => {
     });
     assert.equal(revertedState.avatarCustomized, false);
     assert.equal(resolveEffectiveAvatarUrl(revertedState), googleUrl);
+
+    // Fresh OAuth fallback overrides stale Firebase Auth photoURL when preferFallback is enabled
+    const freshOAuthUrl = 'https://lh3.googleusercontent.com/a/fresh-token=s96-c';
+    assert.equal(
+      extractGooglePhotoUrl(
+        { photoURL: googleUrl, providerData: [] },
+        freshOAuthUrl,
+        { preferFallback: true }
+      ),
+      freshOAuthUrl
+    );
+    assert.equal(
+      resolveEffectiveAvatarUrl(
+        { avatarUrl: googleUrl, googlePhotoUrl: googleUrl, avatarCustomized: false },
+        freshOAuthUrl
+      ),
+      freshOAuthUrl
+    );
+
+    // Google CDN variant fallback candidates handle rate-limited or broken size suffixes
+    assert.equal(isGoogleHostedPhotoUrl(freshOAuthUrl), true);
+    assert.equal(isGoogleHostedPhotoUrl(customUrl), false);
+    const variants = buildGooglePhotoVariants(freshOAuthUrl);
+    assert.equal(variants[0], freshOAuthUrl);
+    assert.ok(variants.includes('https://lh3.googleusercontent.com/a/fresh-token=s256-c'));
+    assert.ok(variants.includes('https://lh3.googleusercontent.com/a/fresh-token'));
+    const candidates = buildAvatarSrcCandidates(freshOAuthUrl, customUrl);
+    assert.ok(candidates.includes(freshOAuthUrl));
+    assert.ok(candidates.includes(customUrl));
   });
 });

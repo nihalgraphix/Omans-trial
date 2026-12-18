@@ -38,10 +38,12 @@ import {
   MAPS_API_KEY,
   MapViewportBridge,
   PickerDepotRoutePreview,
+  useMapsRuntimeError,
 } from './GoogleMapsWidgets';
 import {
   buildGoogleMapsDirectionsUrl,
   buildGoogleMapsPinUrl,
+  buildGoogleMapsStreetViewUrl,
   computeHaversineKm,
   describeZoomLevel,
   estimateViewportForPoints,
@@ -86,6 +88,7 @@ export function OrderDeliveryRouteMap({
   defaultShowInfoWindow = false,
 }: OrderDeliveryRouteMapProps) {
   const resolvedAccent = normalizeHexColor(accentColor || getDocumentAccentColor());
+  const mapsRuntimeError = useMapsRuntimeError();
   const safeTarget = sanitizeCoordinates(target.lat, target.lng);
   const safeDepot = sanitizeCoordinates(depot.lat, depot.lng);
   const sameAsDepot =
@@ -140,20 +143,6 @@ export function OrderDeliveryRouteMap({
     setActiveZoom(z);
   }, []);
 
-  const handleOpenStreetView = useCallback(() => {
-    const m = mapRef.current;
-    if (!m) return;
-    const sv = m.getStreetView();
-    if (!sv) return;
-    if (sv.getVisible()) {
-      sv.setVisible(false);
-      return;
-    }
-    sv.setPosition(safeTarget);
-    sv.setPov({ heading: 34, pitch: 0 });
-    sv.setVisible(true);
-  }, [safeTarget]);
-
   const handleCopyCoords = async () => {
     try {
       await navigator.clipboard.writeText(formatCoordinatePair(safeTarget.lat, safeTarget.lng, 6));
@@ -164,7 +153,7 @@ export function OrderDeliveryRouteMap({
     }
   };
 
-  if (!MAPS_API_KEY) {
+  if (!MAPS_API_KEY || mapsRuntimeError) {
     return (
       <div
         className={`${heightClass} min-h-[180px] rounded-2xl border border-[#E9EBEF] dark:border-[#30333A] bg-[#F7F8FA] dark:bg-[#101114] flex flex-col items-center justify-center p-4 text-center gap-2`}
@@ -173,17 +162,29 @@ export function OrderDeliveryRouteMap({
         <div className="text-xs font-semibold">{target.label}</div>
         {target.address && <div className="text-[11px] text-[#858B95] max-w-sm">{target.address}</div>}
         <div className="text-[11px] font-mono-num text-[#858B95]">
-          {formatCoordinatePair(safeTarget.lat, safeTarget.lng, 5)} · {straightKm} km from HQ
+          {formatCoordinatePair(safeTarget.lat, safeTarget.lng, 5)}
+          {!sameAsDepot ? ` · ${straightKm} km from HQ` : ''}
         </div>
-        <a
-          href={buildGoogleMapsDirectionsUrl(safeDepot, safeTarget)}
-          target="_blank"
-          rel="noopener noreferrer"
-          className="inline-flex items-center gap-1 text-xs font-semibold text-[var(--accent)] hover:underline"
-        >
-          <span>Open Directions in Google Maps</span>
-          <ExternalLink className="w-3 h-3" />
-        </a>
+        <div className="flex flex-wrap items-center justify-center gap-3 pt-0.5">
+          <a
+            href={buildGoogleMapsDirectionsUrl(safeDepot, safeTarget)}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="inline-flex items-center gap-1 text-xs font-semibold text-[var(--accent)] hover:underline"
+          >
+            <span>Open Directions in Google Maps</span>
+            <ExternalLink className="w-3 h-3" />
+          </a>
+          <a
+            href={buildGoogleMapsStreetViewUrl(safeTarget.lat, safeTarget.lng)}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="inline-flex items-center gap-1 text-xs font-medium text-[#525866] dark:text-[#A1A5AE] hover:text-[var(--accent)]"
+          >
+            <Eye className="w-3 h-3" />
+            <span>Street View</span>
+          </a>
+        </div>
       </div>
     );
   }
@@ -327,7 +328,7 @@ export function OrderDeliveryRouteMap({
           mapTypeControl={false}
           zoomControl={false}
           cameraControl={false}
-          streetViewControl={true}
+          streetViewControl={false}
           fullscreenControl={false}
           scaleControl={true}
           rotateControl={true}
@@ -403,14 +404,15 @@ export function OrderDeliveryRouteMap({
                     : ''}
                 </div>
                 <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
-                  <button
-                    type="button"
-                    onClick={handleOpenStreetView}
+                  <a
+                    href={buildGoogleMapsStreetViewUrl(safeTarget.lat, safeTarget.lng)}
+                    target="_blank"
+                    rel="noopener noreferrer"
                     className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-[#F1F3F7] text-[#17191C] text-[11px] font-semibold hover:bg-[#E2E6EE]"
                   >
                     <Eye className="w-3 h-3" />
                     <span>Street View</span>
-                  </button>
+                  </a>
                   <a
                     href={buildGoogleMapsDirectionsUrl(safeDepot, safeTarget)}
                     target="_blank"
@@ -468,15 +470,16 @@ export function OrderDeliveryRouteMap({
           >
             <Crosshair className="w-3.5 h-3.5 text-[var(--accent)]" />
           </button>
-          <button
-            type="button"
-            onClick={handleOpenStreetView}
-            aria-label="Street View at delivery gate"
-            title="Street View at gate"
-            className="p-1.5 rounded-xl border border-[#E9EBEF] dark:border-[#30333A] bg-white/95 dark:bg-[#191B20]/95 backdrop-blur-md shadow-sm text-[#17191C] dark:text-[#F5F5F5] hover:border-[var(--accent)]"
+          <a
+            href={buildGoogleMapsStreetViewUrl(safeTarget.lat, safeTarget.lng)}
+            target="_blank"
+            rel="noopener noreferrer"
+            aria-label="Open Street View at delivery gate"
+            title="Open Street View in Google Maps"
+            className="p-1.5 rounded-xl border border-[#E9EBEF] dark:border-[#30333A] bg-white/95 dark:bg-[#191B20]/95 backdrop-blur-md shadow-sm text-[#17191C] dark:text-[#F5F5F5] hover:border-[var(--accent)] inline-flex items-center justify-center"
           >
             <Eye className="w-3.5 h-3.5 text-[var(--accent)]" />
-          </button>
+          </a>
         </div>
 
         {/* Bottom HUD */}
@@ -641,7 +644,6 @@ function NetworkPinMarker({
   onOpen,
   onClose,
   onToggleRoute,
-  onStreetView,
   onOpenShop,
   onOpenChat,
   onOpenLedger,
@@ -656,7 +658,6 @@ function NetworkPinMarker({
   onOpen: () => void;
   onClose: () => void;
   onToggleRoute: () => void;
-  onStreetView: () => void;
   onOpenShop?: (shopId: string) => void;
   onOpenChat?: (shopId: string) => void;
   onOpenLedger?: (shopId: string) => void;
@@ -738,14 +739,15 @@ function NetworkPinMarker({
                 <RouteIcon className="w-3 h-3" />
                 <span>{isRouteActive ? 'Hide Route' : 'Route from HQ'}</span>
               </button>
-              <button
-                type="button"
-                onClick={onStreetView}
+              <a
+                href={buildGoogleMapsStreetViewUrl(safePos.lat, safePos.lng)}
+                target="_blank"
+                rel="noopener noreferrer"
                 className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-[#F1F3F7] text-[#17191C] text-[11px] font-semibold hover:bg-[#E2E6EE]"
               >
                 <Eye className="w-3 h-3" />
                 <span>Street View</span>
-              </button>
+              </a>
               <a
                 href={buildGoogleMapsDirectionsUrl(depot, safePos)}
                 target="_blank"
@@ -842,6 +844,7 @@ export function NetworkCoverageMap({
   onInspectOrder,
 }: NetworkCoverageMapProps) {
   const resolvedAccent = normalizeHexColor(accentColor || getDocumentAccentColor());
+  const mapsRuntimeError = useMapsRuntimeError();
   const safeDepot = sanitizeCoordinates(depot.lat, depot.lng);
 
   const [mapType, setMapType] = useState<DetailedMapType>('roadmap');
@@ -909,16 +912,6 @@ export function NetworkCoverageMap({
     setOpenPinId(pin.id);
     const clean = sanitizeCoordinates(pin.lat, pin.lng);
     setFocusRequest({ lat: clean.lat, lng: clean.lng, zoom: 16, seq: ++focusSeqRef.current });
-  }, []);
-
-  const handleOpenStreetViewAt = useCallback((coords: { lat: number; lng: number }) => {
-    const m = mapRef.current;
-    if (!m) return;
-    const sv = m.getStreetView();
-    if (!sv) return;
-    sv.setPosition(sanitizeCoordinates(coords.lat, coords.lng));
-    sv.setPov({ heading: 34, pitch: 0 });
-    sv.setVisible(true);
   }, []);
 
   const filtersToRender = availableFilters ?? [
@@ -1102,15 +1095,33 @@ export function NetworkCoverageMap({
       )}
 
       {/* Map Canvas */}
-      {!MAPS_API_KEY ? (
+      {!MAPS_API_KEY || mapsRuntimeError ? (
         <div
-          className={`${heightClass} rounded-2xl border border-[#E9EBEF] dark:border-[#30333A] bg-[#F7F8FA] dark:bg-[#101114] flex flex-col items-center justify-center p-6 text-center gap-2`}
+          className={`${heightClass} rounded-2xl border border-[#E9EBEF] dark:border-[#30333A] bg-[#F7F8FA] dark:bg-[#101114] flex flex-col items-center justify-center p-6 text-center gap-3 overflow-y-auto`}
         >
           <MapPin className="w-7 h-7 text-[var(--accent)]" />
-          <div className="text-sm font-medium">{title}</div>
-          <div className="text-xs text-[#858B95]">
-            Depot ({formatCoordinatePair(safeDepot.lat, safeDepot.lng, 4)}) · {filteredPins.length} pins plotted.
+          <div className="space-y-1">
+            <div className="text-sm font-medium">{title}</div>
+            <div className="text-xs text-[#858B95]">
+              Depot ({formatCoordinatePair(safeDepot.lat, safeDepot.lng, 4)}) · {filteredPins.length} pins plotted.
+            </div>
           </div>
+          {filteredPins.length > 0 && (
+            <div className="flex flex-wrap items-center justify-center gap-2 max-w-xl">
+              {filteredPins.slice(0, 6).map((p) => (
+                <a
+                  key={p.id}
+                  href={buildGoogleMapsDirectionsUrl(safeDepot, { lat: p.lat, lng: p.lng })}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-xl text-xs font-semibold border border-[#E9EBEF] dark:border-[#30333A] bg-white dark:bg-[#191B20] text-[var(--accent)] hover:border-[var(--accent)]"
+                >
+                  <span>{p.label}</span>
+                  <ExternalLink className="w-3 h-3" />
+                </a>
+              ))}
+            </div>
+          )}
         </div>
       ) : (
         <div
@@ -1129,7 +1140,7 @@ export function NetworkCoverageMap({
             mapTypeControl={false}
             zoomControl={false}
             cameraControl={false}
-            streetViewControl={true}
+            streetViewControl={false}
             fullscreenControl={false}
             scaleControl={true}
             rotateControl={true}
@@ -1178,7 +1189,6 @@ export function NetworkCoverageMap({
                 onToggleRoute={() =>
                   setRouteTargetPinId((cur) => (cur === pin.id ? null : pin.id))
                 }
-                onStreetView={() => handleOpenStreetViewAt({ lat: pin.lat, lng: pin.lng })}
                 onOpenShop={onOpenShop}
                 onOpenChat={onOpenChat}
                 onOpenLedger={onOpenLedger}

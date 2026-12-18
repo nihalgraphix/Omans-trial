@@ -2,6 +2,7 @@ import { createRoot } from 'react-dom/client';
 import { registerSW } from 'virtual:pwa-register';
 import App from './App.tsx';
 import './index.css';
+import { classifyMapsErrorMessage, type MapsRuntimeErrorReason } from './utils/mapLocation';
 
 const OFFLINE_SHELL_CACHE = 'omans-offline-shell-v1';
 const OFFLINE_RUNTIME_CACHE = 'omans-offline-runtime-v1';
@@ -149,17 +150,32 @@ if (typeof window !== 'undefined' && 'serviceWorker' in navigator) {
   });
 }
 
-// Tier 1 Google Maps Platform quota defense (Demo Key specialization)
-(window as unknown as { gm_authFailure?: () => void }).gm_authFailure = () => {
-  window.dispatchEvent(new CustomEvent('gmp-quota-exceeded'));
+type GmpErrorWindow = Window & {
+  gm_authFailure?: () => void;
+  __gmpRuntimeErrorReason?: MapsRuntimeErrorReason;
+};
+
+function notifyMapsRuntimeError(reason: MapsRuntimeErrorReason) {
+  const win = window as GmpErrorWindow;
+  if (!win.__gmpRuntimeErrorReason || reason === 'billing') {
+    win.__gmpRuntimeErrorReason = reason;
+  }
+  window.dispatchEvent(new CustomEvent('gmp-maps-error', { detail: { reason } }));
+  window.dispatchEvent(new CustomEvent('gmp-quota-exceeded', { detail: { reason } }));
+}
+
+// Tier 1 Google Maps Platform error & quota guard
+(window as GmpErrorWindow).gm_authFailure = () => {
+  notifyMapsRuntimeError('auth');
 };
 
 const origConsoleError = console.error;
 console.error = (...args: unknown[]) => {
   origConsoleError.apply(console, args);
   const msg = args.map((a) => String(a)).join(' ');
-  if (msg.includes('OverQuotaMapError') || msg.includes('QuotaExceededError')) {
-    window.dispatchEvent(new CustomEvent('gmp-quota-exceeded'));
+  const reason = classifyMapsErrorMessage(msg);
+  if (reason) {
+    notifyMapsRuntimeError(reason);
   }
 };
 

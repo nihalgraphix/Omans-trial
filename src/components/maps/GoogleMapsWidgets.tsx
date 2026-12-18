@@ -41,11 +41,15 @@ import {
 } from 'lucide-react';
 import type { DeliveryStop } from '../../types';
 import {
+  buildGoogleMapsDirectionsUrl,
   buildGoogleMapsPinUrl,
+  buildGoogleMapsStreetViewUrl,
+  classifyMapsErrorMessage,
   computeHaversineKm,
   coordsChangedSignificantly,
   describeZoomLevel,
   formatCoordinatePair,
+  type MapsRuntimeErrorReason,
   parseCoordinateSearchQuery,
   resolveAddressAfterPinMove,
   sanitizeCoordinates,
@@ -65,16 +69,47 @@ export interface ReferenceMapPin {
   address?: string;
 }
 
+type GmpRuntimeWindow = Window & {
+  __gmpRuntimeErrorReason?: MapsRuntimeErrorReason;
+};
+
 export function checkQuotaError(err: unknown) {
   const text = err instanceof Error ? err.message : String(err);
-  if (
-    text.includes('429') ||
-    text.includes('RESOURCE_EXHAUSTED') ||
-    text.includes('OVER_QUERY_LIMIT') ||
-    text.includes('QuotaExceeded')
-  ) {
-    window.dispatchEvent(new CustomEvent('gmp-quota-exceeded'));
+  const reason = classifyMapsErrorMessage(text);
+  if (reason) {
+    const win = window as GmpRuntimeWindow;
+    if (!win.__gmpRuntimeErrorReason || reason === 'billing') {
+      win.__gmpRuntimeErrorReason = reason;
+    }
+    window.dispatchEvent(new CustomEvent('gmp-maps-error', { detail: { reason } }));
+    window.dispatchEvent(new CustomEvent('gmp-quota-exceeded', { detail: { reason } }));
   }
+}
+
+export function useMapsRuntimeError(): MapsRuntimeErrorReason | null {
+  const [reason, setReason] = useState<MapsRuntimeErrorReason | null>(() => {
+    if (typeof window === 'undefined') return null;
+    return (window as GmpRuntimeWindow).__gmpRuntimeErrorReason ?? null;
+  });
+
+  useEffect(() => {
+    const onMapsError = (ev: Event) => {
+      const custom = ev as CustomEvent<{ reason?: MapsRuntimeErrorReason }>;
+      setReason(custom.detail?.reason ?? 'auth');
+    };
+    const onQuota = (ev: Event) => {
+      const custom = ev as CustomEvent<{ reason?: MapsRuntimeErrorReason }>;
+      setReason((prev) => custom.detail?.reason || prev || 'quota');
+    };
+    window.addEventListener('gmp-maps-error', onMapsError);
+    window.addEventListener('gmp-quota-exceeded', onQuota);
+    return () => {
+      window.removeEventListener('gmp-maps-error', onMapsError);
+      window.removeEventListener('gmp-quota-exceeded', onQuota);
+    };
+  }, []);
+
+  return reason;
 }
 
 export function MapsProviderWrapper({ children }: { children: React.ReactNode }) {
@@ -752,10 +787,11 @@ export function DeliveryLocationPicker({
   referencePins?: ReferenceMapPin[];
 }) {
   const safeCoords = sanitizeCoordinates(lat, lng);
+  const mapsRuntimeError = useMapsRuntimeError();
   const [locatingFallback, setLocatingFallback] = useState(false);
   const [geoErrorFallback, setGeoErrorFallback] = useState<string | null>(null);
 
-  if (!MAPS_API_KEY) {
+  if (!MAPS_API_KEY || mapsRuntimeError) {
     const handleFallbackGps = () => {
       setGeoErrorFallback(null);
       if (typeof navigator === 'undefined' || !navigator.geolocation) {
@@ -781,21 +817,37 @@ export function DeliveryLocationPicker({
       );
     };
 
+    const noticeText =
+      mapsRuntimeError === 'billing'
+        ? 'Embedded Google Map tiles require Google Cloud Billing. Use GPS, paste a Google Maps link/coordinates, or open Google Maps externally:'
+        : mapsRuntimeError
+        ? 'Interactive map tiles are currently unavailable. Use GPS, edit address/coordinates, or open Google Maps externally:'
+        : 'Google Maps API key is required to display the detailed interactive map. Use GPS or enter address below:';
+
     return (
       <div className="rounded-2xl border border-[#E9EBEF] dark:border-[#30333A] p-4 space-y-3 bg-[#F7F8FA] dark:bg-[#101114]">
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <p className="text-xs text-[#858B95]">
-            Google Maps API key is required to display the detailed interactive map. Use GPS or enter coordinates below:
-          </p>
-          <button
-            type="button"
-            onClick={handleFallbackGps}
-            disabled={locatingFallback}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold border border-[#E9EBEF] dark:border-[#30333A] bg-white dark:bg-[#191B20]"
-          >
-            <LocateFixed className="w-3.5 h-3.5 text-[var(--accent)]" />
-            <span>{locatingFallback ? 'Locating...' : 'Use GPS'}</span>
-          </button>
+          <p className="text-xs text-[#858B95] flex-1 min-w-[200px]">{noticeText}</p>
+          <div className="flex items-center gap-2 shrink-0">
+            <button
+              type="button"
+              onClick={handleFallbackGps}
+              disabled={locatingFallback}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold border border-[#E9EBEF] dark:border-[#30333A] bg-white dark:bg-[#191B20] hover:border-[var(--accent)]"
+            >
+              <LocateFixed className="w-3.5 h-3.5 text-[var(--accent)]" />
+              <span>{locatingFallback ? 'Locating...' : 'Use GPS'}</span>
+            </button>
+            <a
+              href={buildGoogleMapsPinUrl(safeCoords.lat, safeCoords.lng)}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold border border-[#E9EBEF] dark:border-[#30333A] bg-white dark:bg-[#191B20] text-[var(--accent)] hover:border-[var(--accent)]"
+            >
+              <span>Open Maps</span>
+              <ExternalLink className="w-3 h-3" />
+            </a>
+          </div>
         </div>
         {geoErrorFallback && <p className="text-xs text-amber-600 dark:text-amber-400">{geoErrorFallback}</p>}
         <input
@@ -805,6 +857,18 @@ export function DeliveryLocationPicker({
           placeholder="Full delivery address, building & landmark"
           className="w-full px-3.5 py-2.5 text-sm rounded-xl border border-[#E9EBEF] dark:border-[#30333A] bg-white dark:bg-[#191B20]"
         />
+        <div className="flex items-center justify-between text-[11px] font-mono-num text-[#858B95]">
+          <span>GPS: {formatCoordinatePair(safeCoords.lat, safeCoords.lng, 5)}</span>
+          <a
+            href={buildGoogleMapsStreetViewUrl(safeCoords.lat, safeCoords.lng)}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="inline-flex items-center gap-1 text-[var(--accent)] hover:underline font-sans font-medium"
+          >
+            <Eye className="w-3 h-3" />
+            <span>Street View</span>
+          </a>
+        </div>
       </div>
     );
   }
@@ -1071,21 +1135,6 @@ function GoogleDeliveryLocationPicker({
       },
       { enableHighAccuracy: true, timeout: 10000, maximumAge: 0 }
     );
-  };
-
-  const handleOpenStreetView = () => {
-    const m = mapRef.current;
-    if (!m) return;
-    const sv = m.getStreetView();
-    if (!sv) return;
-    const visible = sv.getVisible();
-    if (visible) {
-      sv.setVisible(false);
-    } else {
-      sv.setPosition(safeCoords);
-      sv.setPov({ heading: 34, pitch: 0 });
-      sv.setVisible(true);
-    }
   };
 
   const handleApplyManualCoords = () => {
@@ -1423,7 +1472,7 @@ function GoogleDeliveryLocationPicker({
           clickableIcons={true}
           mapTypeControl={false}
           zoomControl={false}
-          streetViewControl={true}
+          streetViewControl={false}
           fullscreenControl={false}
           scaleControl={true}
           rotateControl={true}
@@ -1601,15 +1650,16 @@ function GoogleDeliveryLocationPicker({
           >
             <Crosshair className="w-3.5 h-3.5 text-[var(--accent)]" />
           </button>
-          <button
-            type="button"
-            onClick={handleOpenStreetView}
-            aria-label="Inspect pinned location in Street View"
-            title="Open Street View at pinned gate"
-            className="p-2 rounded-xl border border-[#E9EBEF] dark:border-[#30333A] bg-white/95 dark:bg-[#191B20]/95 backdrop-blur-md shadow-sm text-[#17191C] dark:text-[#F5F5F5] hover:border-[var(--accent)]"
+          <a
+            href={buildGoogleMapsStreetViewUrl(safeCoords.lat, safeCoords.lng)}
+            target="_blank"
+            rel="noopener noreferrer"
+            aria-label="Open pinned location in Google Street View"
+            title="Open Street View in Google Maps"
+            className="p-2 rounded-xl border border-[#E9EBEF] dark:border-[#30333A] bg-white/95 dark:bg-[#191B20]/95 backdrop-blur-md shadow-sm text-[#17191C] dark:text-[#F5F5F5] hover:border-[var(--accent)] inline-flex items-center justify-center"
           >
             <Eye className="w-3.5 h-3.5 text-[var(--accent)]" />
-          </button>
+          </a>
         </div>
 
         {/* Bottom Floating Telemetry HUD (Zoom Detail, Coordinates & Depot Distance/ETA) */}
@@ -1870,7 +1920,6 @@ function RouteStopMarkerWithInfo({
   isOpen,
   onOpen,
   onClose,
-  onOpenStreetView,
 }: {
   stop: DeliveryStop;
   depot: { lat: number; lng: number };
@@ -1878,7 +1927,6 @@ function RouteStopMarkerWithInfo({
   isOpen: boolean;
   onOpen: () => void;
   onClose: () => void;
-  onOpenStreetView?: (coords: { lat: number; lng: number }) => void;
 }) {
   const [markerRef, marker] = useAdvancedMarkerRef();
   const safePos = sanitizeCoordinates(stop.lat, stop.lng);
@@ -1930,18 +1978,17 @@ function RouteStopMarkerWithInfo({
               {stop.orderIds.length} order{stop.orderIds.length === 1 ? '' : 's'}
             </div>
             <div className="flex flex-wrap items-center gap-2 pt-1">
-              {onOpenStreetView && (
-                <button
-                  type="button"
-                  onClick={() => onOpenStreetView(safePos)}
-                  className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-[#F1F3F7] text-[#17191C] text-[11px] font-semibold hover:bg-[#E2E6EE]"
-                >
-                  <Eye className="w-3 h-3" />
-                  <span>Street View</span>
-                </button>
-              )}
               <a
-                href={`https://www.google.com/maps/dir/?api=1&origin=${depot.lat},${depot.lng}&destination=${safePos.lat},${safePos.lng}&travelmode=driving`}
+                href={buildGoogleMapsStreetViewUrl(safePos.lat, safePos.lng)}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-[#F1F3F7] text-[#17191C] text-[11px] font-semibold hover:bg-[#E2E6EE]"
+              >
+                <Eye className="w-3 h-3" />
+                <span>Street View</span>
+              </a>
+              <a
+                href={buildGoogleMapsDirectionsUrl(depot, safePos)}
                 target="_blank"
                 rel="noopener noreferrer"
                 className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-[#2563EB] text-white text-[11px] font-semibold"
@@ -1979,6 +2026,7 @@ export function DeliveryRouteMap({
   compact?: boolean;
 }) {
   const resolvedAccent = normalizeHexColor(accentColor || getDocumentAccentColor());
+  const mapsRuntimeError = useMapsRuntimeError();
   const [mapType, setMapType] = useState<DetailedMapType>('roadmap');
   const [showTraffic, setShowTraffic] = useState(true);
   const [showTransit, setShowTransit] = useState(false);
@@ -2038,28 +2086,10 @@ export function DeliveryRouteMap({
     [setOpenStopKey]
   );
 
-  const handleOpenStreetView = useCallback(
-    (target?: { lat: number; lng: number }) => {
-      const m = mapRef.current;
-      if (!m) return;
-      const sv = m.getStreetView();
-      if (!sv) return;
-      const visible = sv.getVisible();
-      if (visible && !target) {
-        sv.setVisible(false);
-        return;
-      }
-      const coords = target
-        ? sanitizeCoordinates(target.lat, target.lng)
-        : activeStop
-        ? sanitizeCoordinates(activeStop.lat, activeStop.lng)
-        : safeDepot;
-      sv.setPosition(coords);
-      sv.setPov({ heading: 34, pitch: 0 });
-      sv.setVisible(true);
-    },
-    [activeStop, safeDepot]
-  );
+  const streetViewTarget = useMemo(() => {
+    if (activeStop) return sanitizeCoordinates(activeStop.lat, activeStop.lng);
+    return safeDepot;
+  }, [activeStop, safeDepot]);
 
   const handleRouteComputed = useCallback(
     (info: { distanceKm: number; durationMin: number }) => {
@@ -2069,15 +2099,33 @@ export function DeliveryRouteMap({
     [onRouteMetrics]
   );
 
-  if (!MAPS_API_KEY) {
+  if (!MAPS_API_KEY || mapsRuntimeError) {
     return (
-      <div className={`${heightClass} rounded-2xl border border-[#E9EBEF] dark:border-[#30333A] bg-[#F7F8FA] dark:bg-[#101114] flex flex-col items-center justify-center p-6 text-center gap-2`}>
+      <div className={`${heightClass} rounded-2xl border border-[#E9EBEF] dark:border-[#30333A] bg-[#F7F8FA] dark:bg-[#101114] flex flex-col items-center justify-center p-6 text-center gap-3 overflow-y-auto`}>
         <Navigation className="w-7 h-7 text-[var(--accent)]" />
-        <p className="text-sm font-medium">{title}</p>
-        <p className="text-xs text-[#858B95] max-w-md">
-          Depot ({formatCoordinatePair(safeDepot.lat, safeDepot.lng, 4)}) with {stops.length} delivery stop
-          {stops.length === 1 ? '' : 's'} configured.
-        </p>
+        <div className="space-y-1">
+          <p className="text-sm font-medium">{title}</p>
+          <p className="text-xs text-[#858B95] max-w-md">
+            Depot ({formatCoordinatePair(safeDepot.lat, safeDepot.lng, 4)}) with {stops.length} delivery stop
+            {stops.length === 1 ? '' : 's'} configured.
+          </p>
+        </div>
+        {stops.length > 0 && (
+          <div className="flex flex-wrap items-center justify-center gap-2 max-w-lg">
+            {stops.slice(0, 6).map((st) => (
+              <a
+                key={`${st.shopId}-${st.stopIndex}`}
+                href={buildGoogleMapsDirectionsUrl(safeDepot, { lat: st.lat, lng: st.lng })}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-xl text-xs font-semibold border border-[#E9EBEF] dark:border-[#30333A] bg-white dark:bg-[#191B20] text-[var(--accent)] hover:border-[var(--accent)]"
+              >
+                <span>#{st.stopIndex} {st.shopName}</span>
+                <ExternalLink className="w-3 h-3" />
+              </a>
+            ))}
+          </div>
+        )}
       </div>
     );
   }
@@ -2253,7 +2301,7 @@ export function DeliveryRouteMap({
           mapTypeControl={false}
           zoomControl={false}
           cameraControl={false}
-          streetViewControl={true}
+          streetViewControl={false}
           fullscreenControl={false}
           scaleControl={true}
           rotateControl={true}
@@ -2289,7 +2337,6 @@ export function DeliveryRouteMap({
                 isOpen={openStopKey === key}
                 onOpen={() => setOpenStopKey(key)}
                 onClose={() => setOpenStopKey(null)}
-                onOpenStreetView={(coords) => handleOpenStreetView(coords)}
               />
             );
           })}
@@ -2328,15 +2375,16 @@ export function DeliveryRouteMap({
               <Minus className="w-3.5 h-3.5" />
             </button>
           </div>
-          <button
-            type="button"
-            onClick={() => handleOpenStreetView()}
-            aria-label="Toggle Street View on route"
-            title="Street View at active stop"
-            className="p-2 rounded-xl border border-[#E9EBEF] dark:border-[#30333A] bg-white/95 dark:bg-[#191B20]/95 backdrop-blur-md shadow-sm text-[#17191C] dark:text-[#F5F5F5] hover:border-[var(--accent)]"
+          <a
+            href={buildGoogleMapsStreetViewUrl(streetViewTarget.lat, streetViewTarget.lng)}
+            target="_blank"
+            rel="noopener noreferrer"
+            aria-label="Open Street View on route"
+            title="Open Street View in Google Maps"
+            className="p-2 rounded-xl border border-[#E9EBEF] dark:border-[#30333A] bg-white/95 dark:bg-[#191B20]/95 backdrop-blur-md shadow-sm text-[#17191C] dark:text-[#F5F5F5] hover:border-[var(--accent)] inline-flex items-center justify-center"
           >
             <Eye className="w-3.5 h-3.5 text-[var(--accent)]" />
-          </button>
+          </a>
         </div>
 
         {/* Bottom Route Telemetry Pill */}

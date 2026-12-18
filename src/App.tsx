@@ -8,7 +8,6 @@ import {
   Bell,
   Boxes,
   ChevronLeft,
-  ChevronRight,
   Clock,
   Database,
   FileBarChart2,
@@ -143,15 +142,30 @@ const SHOP_ALLOWED_TABS = new Set<string>([
 ]);
 
 function MapsQuotaBanner() {
-  const [quotaHit, setQuotaHit] = useState(false);
+  const [errorReason, setErrorReason] = useState<'billing' | 'quota' | 'auth' | null>(null);
 
   useEffect(() => {
-    const handler = () => setQuotaHit(true);
-    window.addEventListener('gmp-quota-exceeded', handler);
-    return () => window.removeEventListener('gmp-quota-exceeded', handler);
+    const win = window as unknown as { __gmpRuntimeErrorReason?: 'billing' | 'quota' | 'auth' };
+    if (win.__gmpRuntimeErrorReason) {
+      setErrorReason(win.__gmpRuntimeErrorReason);
+    }
+    const handleMapsError = (ev: Event) => {
+      const custom = ev as CustomEvent<{ reason?: 'billing' | 'quota' | 'auth' }>;
+      setErrorReason(custom.detail?.reason || 'auth');
+    };
+    const handleQuotaFallback = (ev: Event) => {
+      const custom = ev as CustomEvent<{ reason?: 'billing' | 'quota' | 'auth' }>;
+      setErrorReason((prev) => custom.detail?.reason || prev || 'quota');
+    };
+    window.addEventListener('gmp-maps-error', handleMapsError);
+    window.addEventListener('gmp-quota-exceeded', handleQuotaFallback);
+    return () => {
+      window.removeEventListener('gmp-maps-error', handleMapsError);
+      window.removeEventListener('gmp-quota-exceeded', handleQuotaFallback);
+    };
   }, []);
 
-  if (!quotaHit) return null;
+  if (!errorReason) return null;
 
   return (
     <div
@@ -161,13 +175,34 @@ function MapsQuotaBanner() {
       <div className="flex items-center gap-2">
         <AlertTriangle className="w-4 h-4 text-amber-600 dark:text-amber-400 shrink-0" />
         <span>
-          Unable to load Google Maps services right now. Check that Maps JavaScript API, Places API (New), and Routes API are enabled on your Google Cloud project and that HTTP referrer restrictions allow this domain.
+          {errorReason === 'billing' ? (
+            <>
+              Interactive Google Maps tiles require an active Cloud billing account. Enable billing on your{' '}
+              <a
+                href="https://console.cloud.google.com/project/_/billing/enable"
+                target="_blank"
+                rel="noopener noreferrer"
+                className="underline font-semibold"
+              >
+                Google Cloud Project
+              </a>
+              , or continue using GPS, manual coordinates, and direct Google Maps links below.
+            </>
+          ) : errorReason === 'quota' ? (
+            <>
+              Google Maps API request quota was reached. You can continue using GPS, manual coordinates, and direct Google Maps links below.
+            </>
+          ) : (
+            <>
+              Unable to load Google Maps services right now. Check that Maps JavaScript API, Places API (New), and Routes API are enabled on your Google Cloud project and that HTTP referrer restrictions allow this domain.
+            </>
+          )}
         </span>
       </div>
       <button
         type="button"
-        onClick={() => setQuotaHit(false)}
-        aria-label="Dismiss quota notice"
+        onClick={() => setErrorReason(null)}
+        aria-label="Dismiss maps service notice"
         className="p-1 rounded-lg hover:bg-amber-200/50 dark:hover:bg-amber-900/50"
       >
         <X className="w-3.5 h-3.5" />
@@ -888,47 +923,71 @@ function AppShell() {
     layoutScope?: 'desktop' | 'mobile';
   }) => (
     <div className="flex flex-col h-full">
-      <div className="px-4 py-4 flex items-center justify-between gap-2 border-b border-[#E9EBEF] dark:border-[#30333A]">
+      <div
+        className={`py-4 flex items-center gap-2 border-b border-[#E9EBEF] dark:border-[#30333A] ${
+          compact ? 'px-2 justify-center' : 'px-4 justify-between'
+        }`}
+      >
         <div className="flex items-center gap-2.5 min-w-0">
-          <BrandLogo
-            src={settings.logoUrl}
-            brandName={settings.brandName}
-            size={compact ? 'sm' : 'md'}
-            className={compact ? 'max-w-[40px]' : ''}
-          />
-          {!compact && (
-            <div className="min-w-0">
-              <div className="font-semibold text-sm truncate">{settings.brandName}</div>
-              <div className="text-[11px] text-[#858B95] truncate">
-                {isSuperAdmin
-                  ? 'Admin Control Center'
-                  : isSignedIn
-                  ? currentUser?.businessTitle || 'Shop Portal'
-                  : 'Foods & Beverages'}
-              </div>
-            </div>
-          )}
-        </div>
-        <div className="flex items-center gap-1.5">
-          {layoutScope === 'mobile' && (
+          {compact ? (
             <button
               type="button"
-              onClick={() => setMobileNavOpen(false)}
-              aria-label="Close navigation menu"
-              className="lg:hidden min-h-[38px] min-w-[38px] flex items-center justify-center rounded-xl border border-[#E9EBEF] dark:border-[#30333A] bg-white dark:bg-[#191B20] text-[#858B95] hover:text-[#17191C] dark:hover:text-white"
+              onClick={() => setSidebarCollapsed(false)}
+              aria-label="Expand sidebar"
+              title="Expand sidebar"
+              className="flex items-center justify-center rounded-xl p-1 hover:bg-[#F7F8FA] dark:hover:bg-[#22252B] transition-colors cursor-pointer"
             >
-              <X className="w-4 h-4" />
+              <BrandLogo
+                src={settings.logoUrl}
+                brandName={settings.brandName}
+                size="sm"
+                className="max-w-[40px]"
+              />
             </button>
+          ) : (
+            <>
+              <BrandLogo
+                src={settings.logoUrl}
+                brandName={settings.brandName}
+                size="md"
+              />
+              <div className="min-w-0">
+                <div className="font-semibold text-sm truncate">{settings.brandName}</div>
+                <div className="text-[11px] text-[#858B95] truncate">
+                  {isSuperAdmin
+                    ? 'Admin Control Center'
+                    : isSignedIn
+                    ? currentUser?.businessTitle || 'Shop Portal'
+                    : 'Foods & Beverages'}
+                </div>
+              </div>
+            </>
           )}
-          <button
-            type="button"
-            onClick={() => setSidebarCollapsed((c) => !c)}
-            aria-label={compact ? 'Expand sidebar' : 'Collapse sidebar'}
-            className="hidden lg:flex w-8 h-8 items-center justify-center rounded-lg border border-[#E9EBEF] dark:border-[#30333A] bg-white dark:bg-[#191B20] text-[#858B95] hover:text-[#17191C] dark:hover:text-white hover:border-[var(--accent)] transition-colors"
-          >
-            {compact ? <ChevronRight className="w-4 h-4" /> : <ChevronLeft className="w-4 h-4" />}
-          </button>
         </div>
+        {(layoutScope === 'mobile' || !compact) && (
+          <div className="flex items-center gap-1.5">
+            {layoutScope === 'mobile' && (
+              <button
+                type="button"
+                onClick={() => setMobileNavOpen(false)}
+                aria-label="Close navigation menu"
+                className="lg:hidden min-h-[38px] min-w-[38px] flex items-center justify-center rounded-xl border border-[#E9EBEF] dark:border-[#30333A] bg-white dark:bg-[#191B20] text-[#858B95] hover:text-[#17191C] dark:hover:text-white"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            )}
+            {!compact && (
+              <button
+                type="button"
+                onClick={() => setSidebarCollapsed(true)}
+                aria-label="Collapse sidebar"
+                className="hidden lg:flex w-8 h-8 items-center justify-center rounded-lg border border-[#E9EBEF] dark:border-[#30333A] bg-white dark:bg-[#191B20] text-[#858B95] hover:text-[#17191C] dark:hover:text-white hover:border-[var(--accent)] transition-colors"
+              >
+                <ChevronLeft className="w-4 h-4" />
+              </button>
+            )}
+          </div>
+        )}
       </div>
 
       {!compact && (
@@ -1033,6 +1092,7 @@ function AppShell() {
             >
               <UserAvatar
                 src={effectiveCurrentUserAvatar}
+                fallbackSrc={googleAvatarFallback}
                 name={currentUser?.fullName}
                 fallbackName={currentUser?.shopName || currentUser?.email}
                 size="sm"
@@ -1105,9 +1165,13 @@ function AppShell() {
     </div>
   );
 
+  const googleAvatarFallback =
+    extractGooglePhotoUrl(auth.currentUser, readCachedGooglePhotoUrl(currentUser?.uid)) ||
+    currentUser?.googlePhotoUrl ||
+    '';
   const effectiveCurrentUserAvatar = resolveEffectiveAvatarUrl(
     currentUser,
-    extractGooglePhotoUrl(auth.currentUser, readCachedGooglePhotoUrl(currentUser?.uid))
+    googleAvatarFallback
   );
   const isMessagesView = activeTab === 'messages' && isSignedIn;
 
@@ -1390,6 +1454,7 @@ function AppShell() {
             {isSignedIn ? (
               <ProfilePopover
                 avatarUrl={effectiveCurrentUserAvatar}
+                fallbackAvatarUrl={googleAvatarFallback}
                 activeTab={activeTab}
                 unreadMessages={unreadMessages}
                 pendingOrdersCount={pendingOrdersCount}

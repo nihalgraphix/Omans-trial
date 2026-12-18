@@ -3,7 +3,7 @@ import { ExternalLink, MapPin, Package } from 'lucide-react';
 import type { Order, Product, UserProfile } from '../../types';
 import { formatCurrency } from '../../utils/accounting';
 import { summarizeOrderItems } from '../../utils/productCatalog';
-import { resolveOrderCoordinates } from '../../utils/mapLocation';
+import { DEFAULT_MAP_COORDS, resolveOrderCoordinates } from '../../utils/mapLocation';
 import { OrderDeliveryRouteMap } from '../maps/DetailedMapViews';
 import { Modal, ProductImage, StatusText, UserAvatar } from '../ui/Primitives';
 import { resolveEffectiveAvatarUrl } from '../../utils/profileUtils';
@@ -45,7 +45,7 @@ export function OrderProductsPopup({
   }, [order, onClose]);
 
   const summary = order ? summarizeOrderItems(order.items) : null;
-  const resolvedDepot = depotCoords ?? { lat: 12.9716, lng: 77.5946, label: 'Depot HQ' };
+  const resolvedDepot = depotCoords ?? { ...DEFAULT_MAP_COORDS, label: 'Depot HQ' };
   const resolvedCoords = order ? resolveOrderCoordinates(order, shop, resolvedDepot) : null;
 
   return (

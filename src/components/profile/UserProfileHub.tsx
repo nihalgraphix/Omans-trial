@@ -40,11 +40,11 @@ import {
   computeDistanceKm,
   computeProfileCompletion,
   extractGooglePhotoUrl,
-  getUserInitials,
   readCachedGooglePhotoUrl,
   resolveEffectiveAvatarUrl,
   validateAvatarUrl,
 } from '../../utils/profileUtils';
+import { DEFAULT_DEPOT_ADDRESS, DEFAULT_MAP_COORDS } from '../../utils/mapLocation';
 import { DeliveryLocationPicker } from '../maps/GoogleMapsWidgets';
 import { ClearCacheControl } from '../ui/ClearCacheControl';
 import { StatusText, UserAvatar } from '../ui/Primitives';
@@ -71,6 +71,7 @@ export function UserProfileHub({
     users,
     products,
     completeShopProfile,
+    syncGoogleProfilePhoto,
     updateSiteSettings,
     addToCart,
     notifyToast,
@@ -90,7 +91,6 @@ export function UserProfileHub({
   const [savingMap, setSavingMap] = useState(false);
   const [avatarUrlInput, setAvatarUrlInput] = useState(currentUser?.avatarUrl || '');
   const [photoError, setPhotoError] = useState<string | null>(null);
-  const [avatarLoadFailed, setAvatarLoadFailed] = useState(false);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
   const [form, setForm] = useState({
@@ -103,14 +103,14 @@ export function UserProfileHub({
     businessReg: currentUser?.businessReg || '',
     shopAddress: currentUser?.shopAddress || '',
     deliveryAddress: isSuperAdmin
-      ? settings.businessAddress || currentUser?.deliveryAddress || ''
+      ? settings.businessAddress || currentUser?.deliveryAddress || DEFAULT_DEPOT_ADDRESS
       : currentUser?.deliveryAddress || '',
     deliveryLat: isSuperAdmin
-      ? settings.depotLat ?? 12.9716
-      : currentUser?.deliveryLat ?? settings.depotLat ?? 12.9716,
+      ? settings.depotLat ?? DEFAULT_MAP_COORDS.lat
+      : currentUser?.deliveryLat ?? settings.depotLat ?? DEFAULT_MAP_COORDS.lat,
     deliveryLng: isSuperAdmin
-      ? settings.depotLng ?? 77.5946
-      : currentUser?.deliveryLng ?? settings.depotLng ?? 77.5946,
+      ? settings.depotLng ?? DEFAULT_MAP_COORDS.lng
+      : currentUser?.deliveryLng ?? settings.depotLng ?? DEFAULT_MAP_COORDS.lng,
     avatarUrl: currentUser?.avatarUrl || '',
     notifyOrders: currentUser?.notifyOrders ?? true,
     notifyPayments: currentUser?.notifyPayments ?? true,
@@ -137,14 +137,14 @@ export function UserProfileHub({
       businessReg: currentUser.businessReg || '',
       shopAddress: currentUser.shopAddress || '',
       deliveryAddress: isSuperAdmin
-        ? settings.businessAddress || currentUser.deliveryAddress || ''
+        ? settings.businessAddress || currentUser.deliveryAddress || DEFAULT_DEPOT_ADDRESS
         : currentUser.deliveryAddress || '',
       deliveryLat: isSuperAdmin
-        ? settings.depotLat ?? 12.9716
-        : currentUser.deliveryLat ?? settings.depotLat ?? 12.9716,
+        ? settings.depotLat ?? DEFAULT_MAP_COORDS.lat
+        : currentUser.deliveryLat ?? settings.depotLat ?? DEFAULT_MAP_COORDS.lat,
       deliveryLng: isSuperAdmin
-        ? settings.depotLng ?? 77.5946
-        : currentUser.deliveryLng ?? settings.depotLng ?? 77.5946,
+        ? settings.depotLng ?? DEFAULT_MAP_COORDS.lng
+        : currentUser.deliveryLng ?? settings.depotLng ?? DEFAULT_MAP_COORDS.lng,
       avatarUrl: resolvedPhoto,
       notifyOrders: currentUser.notifyOrders ?? true,
       notifyPayments: currentUser.notifyPayments ?? true,
@@ -189,18 +189,17 @@ export function UserProfileHub({
   const distanceFromDepotKm = useMemo(
     () =>
       computeDistanceKm(
-        settings.depotLat ?? 12.9716,
-        settings.depotLng ?? 77.5946,
+        settings.depotLat ?? DEFAULT_MAP_COORDS.lat,
+        settings.depotLng ?? DEFAULT_MAP_COORDS.lng,
         form.deliveryLat,
         form.deliveryLng
       ),
     [settings.depotLat, settings.depotLng, form.deliveryLat, form.deliveryLng]
   );
 
-  const initials = getUserInitials(currentUser?.fullName, currentUser?.shopName, currentUser?.email);
   const googlePhotoCandidate = (
-    currentUser?.googlePhotoUrl ||
     extractGooglePhotoUrl(auth.currentUser, readCachedGooglePhotoUrl(currentUser?.uid)) ||
+    currentUser?.googlePhotoUrl ||
     ''
   ).trim();
   const displayAvatar = resolveEffectiveAvatarUrl(
@@ -211,10 +210,6 @@ export function UserProfileHub({
     },
     googlePhotoCandidate
   );
-
-  useEffect(() => {
-    setAvatarLoadFailed(false);
-  }, [displayAvatar]);
 
   const handlePhotoFileSelected = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -265,8 +260,21 @@ export function UserProfileHub({
     }
   };
 
+  const handleSyncGooglePhotoNow = async () => {
+    setPhotoError(null);
+    setUploadingPhoto(true);
+    try {
+      await syncGoogleProfilePhoto();
+    } finally {
+      setUploadingPhoto(false);
+    }
+  };
+
   const handleUseGooglePhoto = async () => {
-    if (!googlePhotoCandidate) return;
+    if (!googlePhotoCandidate) {
+      await handleSyncGooglePhotoNow();
+      return;
+    }
     setPhotoError(null);
     setUploadingPhoto(true);
     try {
@@ -414,19 +422,16 @@ export function UserProfileHub({
               {/* Squircle Portrait Avatar (matches reference) */}
               <div className="relative -mt-14 sm:-mt-20 shrink-0 self-start">
                 <div className="w-24 h-24 sm:w-36 sm:h-36 rounded-2xl overflow-hidden ring-[5px] ring-white dark:ring-[#191B20] shadow-lg bg-[#F0F2F6] dark:bg-[#22252B] flex items-center justify-center">
-                  {displayAvatar && !avatarLoadFailed ? (
-                    <img
-                      src={displayAvatar}
-                      alt={currentUser?.fullName || 'User profile'}
-                      referrerPolicy="no-referrer"
-                      onError={() => setAvatarLoadFailed(true)}
-                      className="w-full h-full object-cover"
-                    />
-                  ) : (
-                    <span className="text-2xl sm:text-4xl font-display font-bold text-[var(--accent)] select-none">
-                      {initials}
-                    </span>
-                  )}
+                  <UserAvatar
+                    src={displayAvatar}
+                    fallbackSrc={googlePhotoCandidate}
+                    name={currentUser?.fullName}
+                    fallbackName={currentUser?.shopName || currentUser?.email}
+                    size="hero"
+                    shape="squircle"
+                    tone="accent"
+                    className="border-0"
+                  />
                 </div>
                 <button
                   type="button"
@@ -1027,8 +1032,8 @@ export function UserProfileHub({
             depotCoords={
               !isSuperAdmin
                 ? {
-                    lat: settings.depotLat ?? 12.9716,
-                    lng: settings.depotLng ?? 77.5946,
+                    lat: settings.depotLat ?? DEFAULT_MAP_COORDS.lat,
+                    lng: settings.depotLng ?? DEFAULT_MAP_COORDS.lng,
                     label: `${settings.brandName} Central Hub`,
                   }
                 : undefined
@@ -1132,19 +1137,15 @@ export function UserProfileHub({
             </div>
 
             <div className="flex items-center gap-4">
-              <div className="w-20 h-20 rounded-2xl overflow-hidden bg-[#F0F2F6] dark:bg-[#22252B] border border-[#E9EBEF] dark:border-[#30333A] flex items-center justify-center shrink-0">
-                {displayAvatar && !avatarLoadFailed ? (
-                  <img
-                    src={displayAvatar}
-                    alt="Profile preview"
-                    referrerPolicy="no-referrer"
-                    onError={() => setAvatarLoadFailed(true)}
-                    className="w-full h-full object-cover"
-                  />
-                ) : (
-                  <span className="text-xl font-display font-bold text-[var(--accent)]">{initials}</span>
-                )}
-              </div>
+              <UserAvatar
+                src={displayAvatar}
+                fallbackSrc={googlePhotoCandidate}
+                name={currentUser?.fullName}
+                fallbackName={currentUser?.shopName || currentUser?.email}
+                size="xl"
+                shape="squircle"
+                tone="accent"
+              />
               <div className="space-y-2 flex-1 min-w-0">
                 <button
                   type="button"
@@ -1155,17 +1156,23 @@ export function UserProfileHub({
                   <Upload className="w-3.5 h-3.5" />
                   <span>{uploadingPhoto ? 'Uploading...' : 'Upload Photo'}</span>
                 </button>
-                {googlePhotoCandidate && displayAvatar !== googlePhotoCandidate && (
-                  <button
-                    type="button"
-                    disabled={uploadingPhoto}
-                    onClick={() => void handleUseGooglePhoto()}
-                    className="w-full inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-medium border border-[#E9EBEF] dark:border-[#30333A] hover:border-[var(--accent)] transition-colors"
-                  >
-                    <RefreshCw className="w-3.5 h-3.5" />
-                    <span>Use Google Photo</span>
-                  </button>
-                )}
+                <button
+                  type="button"
+                  disabled={uploadingPhoto}
+                  onClick={() =>
+                    void (googlePhotoCandidate && displayAvatar !== googlePhotoCandidate
+                      ? handleUseGooglePhoto()
+                      : handleSyncGooglePhotoNow())
+                  }
+                  className="w-full inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-medium border border-[#E9EBEF] dark:border-[#30333A] hover:border-[var(--accent)] transition-colors"
+                >
+                  <RefreshCw className={`w-3.5 h-3.5 ${uploadingPhoto ? 'animate-spin' : ''}`} />
+                  <span>
+                    {googlePhotoCandidate && displayAvatar !== googlePhotoCandidate
+                      ? 'Use Google Photo'
+                      : 'Sync Google Photo'}
+                  </span>
+                </button>
                 {displayAvatar && (!googlePhotoCandidate || displayAvatar !== googlePhotoCandidate) && (
                   <button
                     type="button"

@@ -230,5 +230,70 @@ describe('mapLocation coordinate utilities', () => {
     const viewport = estimateViewportForPoints([depot, { lat: 12.9784, lng: 77.6408 }]);
     assert.ok(viewport.zoom >= 12 && viewport.zoom <= 14);
   });
+
+  it('defaults depot to Chakkaraparambu Road, Cochin 682 032 and migrates legacy defaults safely', async () => {
+    const {
+      DEFAULT_DEPOT_ADDRESS,
+      isLegacyDefaultDepot,
+      resolveDepotDefaults,
+    } = await import('./mapLocation.ts');
+
+    assert.equal(DEFAULT_DEPOT_ADDRESS, 'Chakkaraparambu Road, Chakkaraparambu, Cochin 682 032');
+    assert.deepEqual(DEFAULT_MAP_COORDS, { lat: 9.990231, lng: 76.317781 });
+
+    assert.equal(isLegacyDefaultDepot('Central Distribution Hub', 12.9716, 77.5946), true);
+    assert.equal(isLegacyDefaultDepot('', null, null), true);
+    assert.equal(isLegacyDefaultDepot('Custom Hub Kochi', 9.9816, 76.2999), false);
+
+    assert.deepEqual(
+      resolveDepotDefaults({
+        businessAddress: 'Central Distribution Hub',
+        depotLat: 12.9716,
+        depotLng: 77.5946,
+      }),
+      {
+        businessAddress: DEFAULT_DEPOT_ADDRESS,
+        depotLat: 9.990231,
+        depotLng: 76.317781,
+        migratedFromLegacy: true,
+      }
+    );
+
+    // Preserves explicitly customized admin depot locations
+    assert.deepEqual(
+      resolveDepotDefaults({
+        businessAddress: 'Palarivattom Hub, Kochi',
+        depotLat: 10.0012,
+        depotLng: 76.3065,
+      }),
+      {
+        businessAddress: 'Palarivattom Hub, Kochi',
+        depotLat: 10.0012,
+        depotLng: 76.3065,
+        migratedFromLegacy: false,
+      }
+    );
+  });
+
+  it('builds external Street View URLs and classifies Maps billing, quota, and auth errors', async () => {
+    const { buildGoogleMapsStreetViewUrl, classifyMapsErrorMessage } = await import('./mapLocation.ts');
+
+    assert.equal(
+      buildGoogleMapsStreetViewUrl(9.990231, 76.317781),
+      'https://www.google.com/maps/@?api=1&map_action=pano&viewpoint=9.990231,76.317781'
+    );
+
+    assert.equal(
+      classifyMapsErrorMessage(
+        'You must enable Billing on the Google Cloud Project at https://console.cloud.google.com/project/_/billing/enable'
+      ),
+      'billing'
+    );
+    assert.equal(classifyMapsErrorMessage('Google Maps JavaScript API error: BillingNotEnabledMapError'), 'billing');
+    assert.equal(classifyMapsErrorMessage('Google Maps JavaScript API error: OverQuotaMapError'), 'quota');
+    assert.equal(classifyMapsErrorMessage('Request failed with status 429 RESOURCE_EXHAUSTED'), 'quota');
+    assert.equal(classifyMapsErrorMessage('Google Maps JavaScript API error: RefererNotAllowedMapError'), 'auth');
+    assert.equal(classifyMapsErrorMessage('Normal unrelated log message'), null);
+  });
 });
 

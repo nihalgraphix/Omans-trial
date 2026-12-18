@@ -19,6 +19,7 @@ import type { ProfileTab } from './UserProfileHub';
 
 interface ProfilePopoverProps {
   avatarUrl: string;
+  fallbackAvatarUrl?: string;
   activeTab: string;
   unreadMessages: number;
   pendingOrdersCount: number;
@@ -35,6 +36,7 @@ const ACTION_ICONS: Record<ProfileMenuActionId, React.ComponentType<{ className?
 
 export function ProfilePopover({
   avatarUrl,
+  fallbackAvatarUrl,
   activeTab,
   unreadMessages,
   pendingOrdersCount,
@@ -149,6 +151,7 @@ export function ProfilePopover({
       >
         <UserAvatar
           src={avatarUrl}
+          fallbackSrc={fallbackAvatarUrl}
           name={currentUser?.fullName}
           fallbackName={currentUser?.shopName || currentUser?.email}
           size="md"

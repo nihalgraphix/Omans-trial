@@ -1,6 +1,7 @@
 import type { SiteSettings } from '../types';
 import { DEFAULT_LOW_STOCK_CONFIG } from '../utils/lowStockAlerts';
 import { DEFAULT_BRAND_LOGO_URL } from '../utils/brandLogo';
+import { DEFAULT_DEPOT_ADDRESS, DEFAULT_MAP_COORDS } from '../utils/mapLocation';
 
 export const BRAND_HERO_IMAGE = '/src/assets/images/hero_wholesale_depot_1796651055180.jpg';
 
@@ -19,9 +20,9 @@ export const DEFAULT_SITE_SETTINGS: SiteSettings = {
   accentColor: '#2563EB',
   contactPhone: '',
   contactEmail: '',
-  businessAddress: 'Central Distribution Hub',
-  depotLat: 12.9716,
-  depotLng: 77.5946,
+  businessAddress: DEFAULT_DEPOT_ADDRESS,
+  depotLat: DEFAULT_MAP_COORDS.lat,
+  depotLng: DEFAULT_MAP_COORDS.lng,
   invoiceFooter: 'Cash Settlement Only',
   footerText: "© 2026 Oman's Foods & Beverages. All rights reserved.",
   currencySymbol: '₹',

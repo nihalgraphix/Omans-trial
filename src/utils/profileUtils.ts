@@ -85,7 +85,39 @@ function normalizeAvatarUrlProtocol(url?: string | null): string {
   return trimmed;
 }
 
+export function isGoogleHostedPhotoUrl(url?: string | null): boolean {
+  const normalized = normalizeAvatarUrlProtocol(url);
+  if (!normalized || normalized.startsWith('data:')) return false;
+  try {
+    const parsed = new URL(normalized);
+    return /(?:^|\.)(?:googleusercontent\.com|ggpht\.com)$/i.test(parsed.hostname);
+  } catch {
+    return false;
+  }
+}
+
+export function buildGooglePhotoVariants(url?: string | null): string[] {
+  const normalized = normalizeAvatarUrlProtocol(url);
+  if (!normalized) return [];
+  if (!isGoogleHostedPhotoUrl(normalized)) return [normalized];
+
+  const out: string[] = [normalized];
+  // Google usercontent URLs sometimes fail at a specific =sXX-c size suffix or rate-limit on one variant;
+  // generate clean fallback sizes and the unsized base path.
+  const stripped = normalized.replace(/=[sw]\d+(?:-[a-z0-9-]+)*$/i, '');
+  if (stripped && stripped !== normalized) {
+    out.push(`${stripped}=s256-c`);
+    out.push(`${stripped}=s128-c`);
+    out.push(stripped);
+  } else if (normalized === stripped) {
+    out.push(`${normalized}=s256-c`);
+    out.push(`${normalized}=s96-c`);
+  }
+  return Array.from(new Set(out));
+}
+
 const GOOGLE_PHOTO_CACHE_PREFIX = 'omans_google_photo_v1_';
+const GOOGLE_PHOTO_DATA_CACHE_PREFIX = 'omans_google_photo_data_v1_';
 
 export function readCachedGooglePhotoUrl(uid?: string | null): string {
   if (!uid || typeof window === 'undefined') return '';
@@ -107,8 +139,124 @@ export function writeCachedGooglePhotoUrl(uid?: string | null, url?: string | nu
   }
 }
 
+export function readCachedGooglePhotoDataUrl(key?: string | null): string {
+  if (!key || typeof window === 'undefined') return '';
+  try {
+    const raw = window.localStorage.getItem(`${GOOGLE_PHOTO_DATA_CACHE_PREFIX}${key}`);
+    return raw && raw.startsWith('data:image/') ? raw : '';
+  } catch {
+    return '';
+  }
+}
+
+export function writeCachedGooglePhotoDataUrl(key?: string | null, dataUrl?: string | null): void {
+  if (!key || !dataUrl || !dataUrl.startsWith('data:image/') || typeof window === 'undefined') return;
+  if (dataUrl.length > MAX_AVATAR_URL_LENGTH) return;
+  try {
+    window.localStorage.setItem(`${GOOGLE_PHOTO_DATA_CACHE_PREFIX}${key}`, dataUrl);
+  } catch {
+    // ignore storage quota / privacy errors
+  }
+}
+
+export function buildAvatarSrcCandidates(
+  primarySrc?: string | null,
+  fallbackSrc?: string | null
+): string[] {
+  const candidates: string[] = [];
+  const pushUnique = (val?: string | null) => {
+    const clean = normalizeAvatarUrlProtocol(val);
+    if (clean && !candidates.includes(clean)) {
+      candidates.push(clean);
+    }
+  };
+
+  for (const v of buildGooglePhotoVariants(primarySrc)) pushUnique(v);
+  for (const v of buildGooglePhotoVariants(fallbackSrc)) pushUnique(v);
+
+  // If the primary URL was cached locally as a compressed JPEG data URL, use it as a final offline/CDN backup
+  const cleanPrimary = normalizeAvatarUrlProtocol(primarySrc);
+  if (cleanPrimary && isGoogleHostedPhotoUrl(cleanPrimary)) {
+    const cachedByUrl = readCachedGooglePhotoDataUrl(cleanPrimary);
+    if (cachedByUrl) pushUnique(cachedByUrl);
+  }
+  const cleanFallback = normalizeAvatarUrlProtocol(fallbackSrc);
+  if (cleanFallback && isGoogleHostedPhotoUrl(cleanFallback)) {
+    const cachedByFallback = readCachedGooglePhotoDataUrl(cleanFallback);
+    if (cachedByFallback) pushUnique(cachedByFallback);
+  }
+
+  return candidates;
+}
+
+/**
+ * Best-effort client-side cache: fetches a Google profile photo into a compact JPEG data URL
+ * so avatars remain visible even offline or if lh3.googleusercontent.com temporarily throttles.
+ */
+export function cacheRemoteAvatarDataUrl(
+  url: string,
+  uid?: string | null,
+  maxSize = 192
+): Promise<string> {
+  if (typeof window === 'undefined' || typeof document === 'undefined') {
+    return Promise.resolve('');
+  }
+  const cleanUrl = normalizeAvatarUrlProtocol(url);
+  if (!cleanUrl || cleanUrl.startsWith('data:')) {
+    return Promise.resolve(cleanUrl);
+  }
+  const existing = readCachedGooglePhotoDataUrl(cleanUrl) || (uid ? readCachedGooglePhotoDataUrl(uid) : '');
+  if (existing) return Promise.resolve(existing);
+
+  return new Promise((resolve) => {
+    const img = new Image();
+    img.crossOrigin = 'anonymous';
+    img.referrerPolicy = 'no-referrer';
+    let settled = false;
+    const finish = (val: string) => {
+      if (settled) return;
+      settled = true;
+      resolve(val);
+    };
+    const timer = window.setTimeout(() => finish(''), 6000);
+    img.onerror = () => {
+      window.clearTimeout(timer);
+      finish('');
+    };
+    img.onload = () => {
+      window.clearTimeout(timer);
+      try {
+        const canvas = document.createElement('canvas');
+        canvas.width = maxSize;
+        canvas.height = maxSize;
+        const ctx = canvas.getContext('2d');
+        if (!ctx) {
+          finish('');
+          return;
+        }
+        const side = Math.min(img.naturalWidth || maxSize, img.naturalHeight || maxSize);
+        const sx = Math.max(0, ((img.naturalWidth || maxSize) - side) / 2);
+        const sy = Math.max(0, ((img.naturalHeight || maxSize) - side) / 2);
+        ctx.drawImage(img, sx, sy, side, side, 0, 0, maxSize, maxSize);
+        const dataUrl = canvas.toDataURL('image/jpeg', 0.84);
+        if (dataUrl && dataUrl.length <= MAX_AVATAR_URL_LENGTH) {
+          writeCachedGooglePhotoDataUrl(cleanUrl, dataUrl);
+          if (uid) writeCachedGooglePhotoDataUrl(uid, dataUrl);
+          finish(dataUrl);
+          return;
+        }
+      } catch {
+        // Cross-origin canvas taint fallback — ignore silently
+      }
+      finish('');
+    };
+    img.src = cleanUrl;
+  });
+}
+
 /**
  * Extracts a Google account photo URL from a Firebase Auth user object or its Google provider entry.
+ * Pass `preferFallback: true` when fresh OAuth UserInfo/profile picture should override stale cached Auth photoURL.
  */
 export function extractGooglePhotoUrl(
   fbUser:
@@ -119,11 +267,16 @@ export function extractGooglePhotoUrl(
       }
     | null
     | undefined,
-  extraFallbackPhoto?: string | null
+  extraFallbackPhoto?: string | null,
+  options?: { preferFallback?: boolean }
 ): string {
   const cachedForUser = readCachedGooglePhotoUrl(fbUser?.uid);
+  const normalizedFallback = normalizeAvatarUrlProtocol(extraFallbackPhoto);
+  if (options?.preferFallback && normalizedFallback) {
+    return normalizedFallback;
+  }
   if (!fbUser) {
-    return normalizeAvatarUrlProtocol(extraFallbackPhoto) || cachedForUser;
+    return normalizedFallback || cachedForUser;
   }
   const direct = normalizeAvatarUrlProtocol(fbUser.photoURL);
   if (direct) return direct;
@@ -137,7 +290,7 @@ export function extractGooglePhotoUrl(
     : undefined;
   return (
     normalizeAvatarUrlProtocol(googleProvider?.photoURL) ||
-    normalizeAvatarUrlProtocol(extraFallbackPhoto) ||
+    normalizedFallback ||
     cachedForUser
   );
 }
@@ -151,10 +304,10 @@ export function resolveEffectiveAvatarUrl(
   fallbackGooglePhoto?: string | null
 ): string {
   const googlePhoto =
-    normalizeAvatarUrlProtocol(user?.googlePhotoUrl) ||
-    normalizeAvatarUrlProtocol(fallbackGooglePhoto);
+    normalizeAvatarUrlProtocol(fallbackGooglePhoto) ||
+    normalizeAvatarUrlProtocol(user?.googlePhotoUrl);
   const storedAvatar = normalizeAvatarUrlProtocol(user?.avatarUrl);
-  if (user?.avatarCustomized && storedAvatar) {
+  if (user?.avatarCustomized && storedAvatar && !isGoogleHostedPhotoUrl(storedAvatar)) {
     return storedAvatar;
   }
   return googlePhoto || storedAvatar;
@@ -179,8 +332,8 @@ export function resolveProfileAvatarSaveState(params: {
 } {
   const googlePhotoUrl = (
     normalizeAvatarUrlProtocol(params.incomingGooglePhotoUrl) ||
-    normalizeAvatarUrlProtocol(params.currentGooglePhotoUrl) ||
-    normalizeAvatarUrlProtocol(params.authGooglePhotoUrl)
+    normalizeAvatarUrlProtocol(params.authGooglePhotoUrl) ||
+    normalizeAvatarUrlProtocol(params.currentGooglePhotoUrl)
   );
   const prevAvatar = normalizeAvatarUrlProtocol(params.currentAvatarUrl);
   const hasIncomingAvatar = params.incomingAvatarUrl !== undefined;
@@ -198,7 +351,7 @@ export function resolveProfileAvatarSaveState(params: {
     };
   }
 
-  if (params.currentAvatarCustomized && prevAvatar) {
+  if (params.currentAvatarCustomized && prevAvatar && !isGoogleHostedPhotoUrl(prevAvatar)) {
     if (!nextRawAvatar || (googlePhotoUrl && nextRawAvatar === googlePhotoUrl)) {
       return {
         avatarUrl: googlePhotoUrl,
@@ -214,7 +367,13 @@ export function resolveProfileAvatarSaveState(params: {
   }
 
   // Not yet customized (or previously stuck empty): keep Google photo unless the user actually provided a new custom image
-  if (hasIncomingAvatar && nextRawAvatar && nextRawAvatar !== googlePhotoUrl && nextRawAvatar !== prevAvatar) {
+  if (
+    hasIncomingAvatar &&
+    nextRawAvatar &&
+    nextRawAvatar !== googlePhotoUrl &&
+    nextRawAvatar !== prevAvatar &&
+    !isGoogleHostedPhotoUrl(nextRawAvatar)
+  ) {
     return {
       avatarUrl: nextRawAvatar,
       googlePhotoUrl,
