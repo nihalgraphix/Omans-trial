@@ -52,10 +52,10 @@ import {
 } from '../../utils/mapLocation';
 import { getContrastingForeground, getDocumentAccentColor, normalizeHexColor } from '../../utils/themeColor';
 
-const MAPS_API_KEY = (import.meta.env.VITE_GOOGLE_MAPS_API_KEY as string | undefined) || '';
-const ATTRIBUTION_IDS = ['gmp_mcp_codeassist_v1_aistudio'];
+export const MAPS_API_KEY = (import.meta.env.VITE_GOOGLE_MAPS_API_KEY as string | undefined) || '';
+export const ATTRIBUTION_IDS = ['gmp_mcp_codeassist_v1_aistudio'];
 
-type DetailedMapType = 'roadmap' | 'hybrid' | 'satellite' | 'terrain';
+export type DetailedMapType = 'roadmap' | 'hybrid' | 'satellite' | 'terrain';
 
 export interface ReferenceMapPin {
   id: string;
@@ -65,7 +65,7 @@ export interface ReferenceMapPin {
   address?: string;
 }
 
-function checkQuotaError(err: unknown) {
+export function checkQuotaError(err: unknown) {
   const text = err instanceof Error ? err.message : String(err);
   if (
     text.includes('429') ||
@@ -106,7 +106,7 @@ interface NearbyPlaceOption {
 /**
  * Real-time Google Maps Traffic, Transit, and Bicycling layers managed safely in useRefs.
  */
-function GoogleMapDataLayers({
+export function GoogleMapDataLayers({
   traffic,
   transit,
   bicycling,
@@ -152,10 +152,78 @@ function GoogleMapDataLayers({
 }
 
 /**
+ * Imperatively controls zoom tracking, 3D tilt, map instance handoff, and multi-point fitBounds.
+ */
+export function MapViewportBridge({
+  points,
+  fitNonce,
+  focusRequest,
+  tilt,
+  onMapReady,
+  onZoomChange,
+}: {
+  points: { lat: number; lng: number }[];
+  fitNonce: number;
+  focusRequest?: { lat: number; lng: number; zoom?: number; seq: number } | null;
+  tilt: number;
+  onMapReady?: (map: google.maps.Map | null) => void;
+  onZoomChange?: (zoom: number) => void;
+}) {
+  const map = useMap();
+  const lastFitRef = useRef<number>(-1);
+  const lastFocusSeqRef = useRef<number>(0);
+
+  useEffect(() => {
+    onMapReady?.(map ?? null);
+  }, [map, onMapReady]);
+
+  useEffect(() => {
+    if (!map) return;
+    map.setTilt(tilt);
+  }, [map, tilt]);
+
+  useEffect(() => {
+    if (!map || !onZoomChange) return;
+    onZoomChange(map.getZoom() ?? 13);
+    const listener = map.addListener('zoom_changed', () => {
+      onZoomChange(map.getZoom() ?? 13);
+    });
+    return () => listener.remove();
+  }, [map, onZoomChange]);
+
+  useEffect(() => {
+    if (!map || fitNonce === lastFitRef.current || points.length === 0) return;
+    lastFitRef.current = fitNonce;
+    if (points.length === 1) {
+      map.panTo(sanitizeCoordinates(points[0].lat, points[0].lng));
+      map.setZoom(16);
+      return;
+    }
+    const bounds = new google.maps.LatLngBounds();
+    points.forEach((p) => {
+      bounds.extend(sanitizeCoordinates(p.lat, p.lng));
+    });
+    map.fitBounds(bounds, 56);
+  }, [map, fitNonce, points]);
+
+  useEffect(() => {
+    if (!map || !focusRequest || focusRequest.seq === lastFocusSeqRef.current) return;
+    lastFocusSeqRef.current = focusRequest.seq;
+    const clean = sanitizeCoordinates(focusRequest.lat, focusRequest.lng);
+    map.panTo(clean);
+    if (typeof focusRequest.zoom === 'number') {
+      map.setZoom(focusRequest.zoom);
+    }
+  }, [map, focusRequest]);
+
+  return null;
+}
+
+/**
  * On-demand driving route preview between Depot and the active pinned location
  * using modern Routes API (`routesLib.Route.computeRoutes`), memoized by primitive keys.
  */
-function PickerDepotRoutePreview({
+export function PickerDepotRoutePreview({
   enabled,
   depot,
   target,
@@ -1797,20 +1865,25 @@ function LiveRoutesPolyline({
 
 function RouteStopMarkerWithInfo({
   stop,
+  depot,
   accentColor,
   isOpen,
   onOpen,
   onClose,
+  onOpenStreetView,
 }: {
   stop: DeliveryStop;
+  depot: { lat: number; lng: number };
   accentColor: string;
   isOpen: boolean;
   onOpen: () => void;
   onClose: () => void;
+  onOpenStreetView?: (coords: { lat: number; lng: number }) => void;
 }) {
   const [markerRef, marker] = useAdvancedMarkerRef();
   const safePos = sanitizeCoordinates(stop.lat, stop.lng);
   const pinColor = stop.status === 'delivered' ? '#16A34A' : accentColor;
+  const straightKm = computeHaversineKm(depot, safePos);
 
   return (
     <>
@@ -1825,28 +1898,58 @@ function RouteStopMarkerWithInfo({
           glyphColor={getContrastingForeground(pinColor)}
           borderColor="#FFFFFF"
           glyphText={String(stop.stopIndex)}
+          scale={isOpen ? 1.15 : 1}
         />
       </AdvancedMarker>
       {isOpen && marker && (
-        <InfoWindow anchor={marker} onCloseClick={onClose} maxWidth={260}>
-          <div className="p-1 space-y-1.5 text-[#17191C]">
-            <div className="text-xs font-bold">
-              Stop #{stop.stopIndex} · {stop.shopName}
+        <InfoWindow
+          anchor={marker}
+          onCloseClick={onClose}
+          maxWidth={260}
+          headerContent={
+            <div className="flex items-center gap-2 pr-1 text-[#17191C]">
+              <span className="text-xs font-bold leading-snug">
+                Stop #{stop.stopIndex} · {stop.shopName}
+              </span>
+              <span
+                className={`px-1.5 py-0.5 rounded text-[10px] font-semibold shrink-0 ${
+                  stop.status === 'delivered'
+                    ? 'bg-emerald-100 text-emerald-700'
+                    : 'bg-amber-100 text-amber-700'
+                }`}
+              >
+                {stop.status === 'delivered' ? 'Delivered' : 'Scheduled'}
+              </span>
             </div>
+          }
+        >
+          <div className="space-y-1.5 text-[#17191C]">
             {stop.address && <div className="text-[11px] text-[#525866] leading-snug">{stop.address}</div>}
             <div className="text-[11px] font-mono-num text-[#525866]">
-              {formatCoordinatePair(safePos.lat, safePos.lng, 5)} · {stop.orderIds.length} order
-              {stop.orderIds.length === 1 ? '' : 's'}
+              {formatCoordinatePair(safePos.lat, safePos.lng, 5)} · {straightKm} km from HQ ·{' '}
+              {stop.orderIds.length} order{stop.orderIds.length === 1 ? '' : 's'}
             </div>
-            <a
-              href={buildGoogleMapsPinUrl(safePos.lat, safePos.lng)}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="inline-flex items-center gap-1 text-[11px] font-semibold text-[var(--accent)] hover:underline pt-0.5"
-            >
-              <span>Navigate in Google Maps</span>
-              <ExternalLink className="w-3 h-3" />
-            </a>
+            <div className="flex flex-wrap items-center gap-2 pt-1">
+              {onOpenStreetView && (
+                <button
+                  type="button"
+                  onClick={() => onOpenStreetView(safePos)}
+                  className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-[#F1F3F7] text-[#17191C] text-[11px] font-semibold hover:bg-[#E2E6EE]"
+                >
+                  <Eye className="w-3 h-3" />
+                  <span>Street View</span>
+                </button>
+              )}
+              <a
+                href={`https://www.google.com/maps/dir/?api=1&origin=${depot.lat},${depot.lng}&destination=${safePos.lat},${safePos.lng}&travelmode=driving`}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-[#2563EB] text-white text-[11px] font-semibold"
+              >
+                <span>Directions</span>
+                <ExternalLink className="w-3 h-3" />
+              </a>
+            </div>
           </div>
         </InfoWindow>
       )}
@@ -1858,24 +1961,119 @@ export function DeliveryRouteMap({
   depot,
   stops,
   accentColor,
+  title = 'Delivery Route Map',
+  activeStopKey,
+  onSelectStop,
   onRouteMetrics,
+  heightClass = 'h-[420px]',
+  compact = false,
 }: {
   depot: { lat: number; lng: number; label?: string };
   stops: DeliveryStop[];
   accentColor?: string;
+  title?: string;
+  activeStopKey?: string | null;
+  onSelectStop?: (stopKey: string | null) => void;
   onRouteMetrics?: (info: { distanceKm: number; durationMin: number }) => void;
+  heightClass?: string;
+  compact?: boolean;
 }) {
   const resolvedAccent = normalizeHexColor(accentColor || getDocumentAccentColor());
   const [mapType, setMapType] = useState<DetailedMapType>('roadmap');
   const [showTraffic, setShowTraffic] = useState(true);
-  const [openStopKey, setOpenStopKey] = useState<string | null>(null);
+  const [showTransit, setShowTransit] = useState(false);
+  const [showBicycling, setShowBicycling] = useState(false);
+  const [tilt45, setTilt45] = useState(false);
+  const [internalOpenStopKey, setInternalOpenStopKey] = useState<string | null>(null);
+  const [routeSummary, setRouteSummary] = useState<{ distanceKm: number; durationMin: number } | null>(
+    null
+  );
+  const [expandedStudio, setExpandedStudio] = useState(false);
+  const [activeZoom, setActiveZoom] = useState(13);
+  const [fitNonce, setFitNonce] = useState(1);
+  const [focusRequest, setFocusRequest] = useState<{
+    lat: number;
+    lng: number;
+    zoom?: number;
+    seq: number;
+  } | null>(null);
+  const mapRef = useRef<google.maps.Map | null>(null);
+  const focusSeqRef = useRef(0);
+
+  const openStopKey = activeStopKey !== undefined ? activeStopKey : internalOpenStopKey;
+  const setOpenStopKey = useCallback(
+    (next: string | null) => {
+      if (onSelectStop) onSelectStop(next);
+      else setInternalOpenStopKey(next);
+    },
+    [onSelectStop]
+  );
+
   const safeDepot = sanitizeCoordinates(depot.lat, depot.lng);
+  const allPoints = useMemo(
+    () => [safeDepot, ...stops.map((s) => sanitizeCoordinates(s.lat, s.lng))],
+    [safeDepot, stops]
+  );
+
+  const activeStop = useMemo(
+    () => stops.find((s) => `${s.shopId}-${s.stopIndex}` === openStopKey) ?? stops[0] ?? null,
+    [stops, openStopKey]
+  );
+
+  const handleMapReady = useCallback((m: google.maps.Map | null) => {
+    mapRef.current = m;
+  }, []);
+
+  const handleZoomChange = useCallback((z: number) => {
+    setActiveZoom(z);
+  }, []);
+
+  const focusStop = useCallback(
+    (stop: DeliveryStop) => {
+      const key = `${stop.shopId}-${stop.stopIndex}`;
+      setOpenStopKey(key);
+      const clean = sanitizeCoordinates(stop.lat, stop.lng);
+      setFocusRequest({ lat: clean.lat, lng: clean.lng, zoom: 17, seq: ++focusSeqRef.current });
+    },
+    [setOpenStopKey]
+  );
+
+  const handleOpenStreetView = useCallback(
+    (target?: { lat: number; lng: number }) => {
+      const m = mapRef.current;
+      if (!m) return;
+      const sv = m.getStreetView();
+      if (!sv) return;
+      const visible = sv.getVisible();
+      if (visible && !target) {
+        sv.setVisible(false);
+        return;
+      }
+      const coords = target
+        ? sanitizeCoordinates(target.lat, target.lng)
+        : activeStop
+        ? sanitizeCoordinates(activeStop.lat, activeStop.lng)
+        : safeDepot;
+      sv.setPosition(coords);
+      sv.setPov({ heading: 34, pitch: 0 });
+      sv.setVisible(true);
+    },
+    [activeStop, safeDepot]
+  );
+
+  const handleRouteComputed = useCallback(
+    (info: { distanceKm: number; durationMin: number }) => {
+      setRouteSummary(info);
+      onRouteMetrics?.(info);
+    },
+    [onRouteMetrics]
+  );
 
   if (!MAPS_API_KEY) {
     return (
-      <div className="h-[380px] rounded-2xl border border-[#E9EBEF] dark:border-[#30333A] bg-[#F7F8FA] dark:bg-[#101114] flex flex-col items-center justify-center p-6 text-center gap-2">
+      <div className={`${heightClass} rounded-2xl border border-[#E9EBEF] dark:border-[#30333A] bg-[#F7F8FA] dark:bg-[#101114] flex flex-col items-center justify-center p-6 text-center gap-2`}>
         <Navigation className="w-7 h-7 text-[var(--accent)]" />
-        <p className="text-sm font-medium">Detailed Google Maps Route View</p>
+        <p className="text-sm font-medium">{title}</p>
         <p className="text-xs text-[#858B95] max-w-md">
           Depot ({formatCoordinatePair(safeDepot.lat, safeDepot.lng, 4)}) with {stops.length} delivery stop
           {stops.length === 1 ? '' : 's'} configured.
@@ -1884,50 +2082,166 @@ export function DeliveryRouteMap({
     );
   }
 
-  return (
-    <div className="space-y-2.5">
+  const renderRouteBody = (isFullscreen: boolean) => (
+    <div className={isFullscreen ? 'flex flex-col h-full gap-3' : 'space-y-2.5'}>
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <div className="inline-flex items-center gap-1 rounded-xl bg-[#F7F8FA] dark:bg-[#15171C] p-1 border border-[#E9EBEF] dark:border-[#30333A]">
-          {(
-            [
-              { id: 'roadmap', label: 'Map' },
-              { id: 'hybrid', label: 'Satellite + Labels' },
-              { id: 'terrain', label: 'Terrain' },
-            ] as const
-          ).map((opt) => (
-            <button
-              key={opt.id}
-              type="button"
-              onClick={() => setMapType(opt.id)}
-              className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold transition-colors ${
-                mapType === opt.id
-                  ? 'bg-white dark:bg-[#22252B] text-[#17191C] dark:text-white shadow-xs'
-                  : 'text-[#858B95] hover:text-[#17191C] dark:hover:text-white'
-              }`}
-            >
-              {opt.label}
-            </button>
-          ))}
+        <div className="flex flex-wrap items-center gap-1.5">
+          <div className="inline-flex items-center gap-0.5 rounded-xl bg-[#F7F8FA] dark:bg-[#15171C] p-1 border border-[#E9EBEF] dark:border-[#30333A]">
+            {(
+              [
+                { id: 'roadmap', label: 'Street' },
+                { id: 'hybrid', label: 'Hybrid' },
+                { id: 'satellite', label: 'Satellite' },
+                { id: 'terrain', label: 'Terrain' },
+              ] as const
+            ).map((opt) => (
+              <button
+                key={opt.id}
+                type="button"
+                onClick={() => setMapType(opt.id)}
+                className={`inline-flex items-center gap-1 px-2 py-1 rounded-lg text-[11px] font-semibold transition-colors ${
+                  mapType === opt.id
+                    ? 'bg-white dark:bg-[#22252B] text-[#17191C] dark:text-white shadow-xs'
+                    : 'text-[#858B95] hover:text-[#17191C] dark:hover:text-white'
+                }`}
+              >
+                {opt.id === 'hybrid' && <Layers className="w-3 h-3" />}
+                <span>{opt.label}</span>
+              </button>
+            ))}
+          </div>
+
+          <button
+            type="button"
+            onClick={() => setShowTraffic((v) => !v)}
+            aria-pressed={showTraffic}
+            className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl text-[11px] font-semibold border transition-colors ${
+              showTraffic
+                ? 'border-[var(--accent)] bg-[var(--accent)]/10 text-[var(--accent)]'
+                : 'border-[#E9EBEF] dark:border-[#30333A] bg-white dark:bg-[#191B20] text-[#525866] dark:text-[#A1A5AE]'
+            }`}
+          >
+            <Car className="w-3 h-3" />
+            <span>Traffic</span>
+          </button>
+
+          {!compact && (
+            <>
+              <button
+                type="button"
+                onClick={() => setShowTransit((v) => !v)}
+                aria-pressed={showTransit}
+                className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl text-[11px] font-semibold border transition-colors ${
+                  showTransit
+                    ? 'border-[var(--accent)] bg-[var(--accent)]/10 text-[var(--accent)]'
+                    : 'border-[#E9EBEF] dark:border-[#30333A] bg-white dark:bg-[#191B20] text-[#525866] dark:text-[#A1A5AE]'
+                }`}
+              >
+                <TrainFront className="w-3 h-3" />
+                <span>Transit</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setShowBicycling((v) => !v)}
+                aria-pressed={showBicycling}
+                className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl text-[11px] font-semibold border transition-colors ${
+                  showBicycling
+                    ? 'border-[var(--accent)] bg-[var(--accent)]/10 text-[var(--accent)]'
+                    : 'border-[#E9EBEF] dark:border-[#30333A] bg-white dark:bg-[#191B20] text-[#525866] dark:text-[#A1A5AE]'
+                }`}
+              >
+                <Bike className="w-3 h-3" />
+                <span>Cycling</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setTilt45((v) => !v)}
+                aria-pressed={tilt45}
+                className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl text-[11px] font-semibold border transition-colors ${
+                  tilt45
+                    ? 'border-[var(--accent)] bg-[var(--accent)]/10 text-[var(--accent)]'
+                    : 'border-[#E9EBEF] dark:border-[#30333A] bg-white dark:bg-[#191B20] text-[#525866] dark:text-[#A1A5AE]'
+                }`}
+              >
+                <Compass className="w-3 h-3" />
+                <span>3D Tilt</span>
+              </button>
+            </>
+          )}
         </div>
 
-        <button
-          type="button"
-          onClick={() => setShowTraffic((v) => !v)}
-          aria-pressed={showTraffic}
-          className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold border transition-colors ${
-            showTraffic
-              ? 'border-[var(--accent)] bg-[var(--accent)]/10 text-[var(--accent)]'
-              : 'border-[#E9EBEF] dark:border-[#30333A] bg-white dark:bg-[#191B20] text-[#525866] dark:text-[#A1A5AE]'
-          }`}
-        >
-          <Car className="w-3.5 h-3.5" />
-          <span>{showTraffic ? 'Live Traffic On' : 'Live Traffic Off'}</span>
-        </button>
+        <div className="flex items-center gap-1.5">
+          <button
+            type="button"
+            onClick={() => setFitNonce((n) => n + 1)}
+            className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl text-[11px] font-semibold border border-[#E9EBEF] dark:border-[#30333A] bg-white dark:bg-[#191B20] text-[#17191C] dark:text-[#F5F5F5] hover:border-[var(--accent)]"
+          >
+            <Crosshair className="w-3 h-3 text-[var(--accent)]" />
+            <span>Fit Route</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => setExpandedStudio((v) => !v)}
+            className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl text-[11px] font-semibold border border-[#E9EBEF] dark:border-[#30333A] bg-white dark:bg-[#191B20] text-[#17191C] dark:text-[#F5F5F5] hover:border-[var(--accent)]"
+          >
+            {isFullscreen ? (
+              <Minimize2 className="w-3 h-3 text-[var(--accent)]" />
+            ) : (
+              <Maximize2 className="w-3 h-3 text-[var(--accent)]" />
+            )}
+            <span>{isFullscreen ? 'Close' : 'Expand'}</span>
+          </button>
+        </div>
       </div>
+
+      {/* Interactive Stop Quick-Jump Strip */}
+      {stops.length > 0 && (
+        <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5">
+          <button
+            type="button"
+            onClick={() => {
+              setOpenStopKey(null);
+              setFocusRequest({
+                lat: safeDepot.lat,
+                lng: safeDepot.lng,
+                zoom: 16,
+                seq: ++focusSeqRef.current,
+              });
+            }}
+            className="shrink-0 inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-semibold border border-[#E9EBEF] dark:border-[#30333A] bg-[#17191C] text-white"
+          >
+            <span>HQ</span>
+            <span className="opacity-80">{depot.label || 'Depot'}</span>
+          </button>
+          {stops.map((st) => {
+            const key = `${st.shopId}-${st.stopIndex}`;
+            const selected = openStopKey === key;
+            return (
+              <button
+                key={key}
+                type="button"
+                onClick={() => focusStop(st)}
+                className={`shrink-0 inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-[11px] font-semibold border transition-colors ${
+                  selected
+                    ? 'border-[var(--accent)] bg-[var(--accent)] text-[var(--accent-foreground)]'
+                    : 'border-[#E9EBEF] dark:border-[#30333A] bg-white dark:bg-[#191B20] text-[#17191C] dark:text-[#F5F5F5] hover:border-[var(--accent)]'
+                }`}
+              >
+                <span className="font-mono-num">#{st.stopIndex}</span>
+                <span className="truncate max-w-[130px]">{st.shopName}</span>
+              </button>
+            );
+          })}
+        </div>
+      )}
 
       <div
         data-lenis-prevent
-        className="h-[420px] w-full rounded-2xl overflow-hidden border border-[#E9EBEF] dark:border-[#30333A] isolate relative"
+        className={`${
+          isFullscreen ? 'flex-1 min-h-[420px]' : `${heightClass} min-h-[300px]`
+        } w-full rounded-2xl overflow-hidden border border-[#E9EBEF] dark:border-[#30333A] isolate relative bg-[#EEF1F5] dark:bg-[#15171C]`}
       >
         <GoogleMap
           mapId="DEMO_MAP_ID"
@@ -1937,13 +2251,28 @@ export function DeliveryRouteMap({
           gestureHandling="greedy"
           clickableIcons={true}
           mapTypeControl={false}
+          zoomControl={false}
+          cameraControl={false}
           streetViewControl={true}
-          fullscreenControl={true}
+          fullscreenControl={false}
           scaleControl={true}
+          rotateControl={true}
           internalUsageAttributionIds={ATTRIBUTION_IDS}
           onClick={() => setOpenStopKey(null)}
         >
-          <GoogleMapDataLayers traffic={showTraffic} transit={false} bicycling={false} />
+          <MapViewportBridge
+            points={allPoints}
+            fitNonce={fitNonce}
+            focusRequest={focusRequest}
+            tilt={tilt45 ? 45 : 0}
+            onMapReady={handleMapReady}
+            onZoomChange={handleZoomChange}
+          />
+          <GoogleMapDataLayers
+            traffic={showTraffic}
+            transit={showTransit}
+            bicycling={showBicycling}
+          />
 
           <AdvancedMarker position={safeDepot} title={depot.label || 'Wholesale Depot'}>
             <Pin background="#17191C" glyphColor="#FFFFFF" borderColor="#17191C" glyphText="HQ" />
@@ -1955,10 +2284,12 @@ export function DeliveryRouteMap({
               <RouteStopMarkerWithInfo
                 key={key}
                 stop={stop}
+                depot={safeDepot}
                 accentColor={resolvedAccent}
                 isOpen={openStopKey === key}
                 onOpen={() => setOpenStopKey(key)}
                 onClose={() => setOpenStopKey(null)}
+                onOpenStreetView={(coords) => handleOpenStreetView(coords)}
               />
             );
           })}
@@ -1967,10 +2298,120 @@ export function DeliveryRouteMap({
             depot={safeDepot}
             stops={stops}
             accentColor={resolvedAccent}
-            onComputed={onRouteMetrics}
+            onComputed={handleRouteComputed}
           />
         </GoogleMap>
+
+        {/* Left-Side Zoom & Street View Controls */}
+        <div className="absolute top-3 left-3 z-30 flex flex-col gap-1.5">
+          <div className="flex flex-col rounded-xl overflow-hidden border border-[#E9EBEF] dark:border-[#30333A] bg-white/95 dark:bg-[#191B20]/95 backdrop-blur-md shadow-sm">
+            <button
+              type="button"
+              onClick={() => {
+                const m = mapRef.current;
+                if (m) m.setZoom(Math.min(21, (m.getZoom() ?? 13) + 1));
+              }}
+              aria-label="Zoom in route map"
+              className="p-2 text-[#17191C] dark:text-[#F5F5F5] hover:bg-[#F7F8FA] dark:hover:bg-[#22252B] border-b border-[#E9EBEF] dark:border-[#30333A]"
+            >
+              <Plus className="w-3.5 h-3.5" />
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                const m = mapRef.current;
+                if (m) m.setZoom(Math.max(3, (m.getZoom() ?? 13) - 1));
+              }}
+              aria-label="Zoom out route map"
+              className="p-2 text-[#17191C] dark:text-[#F5F5F5] hover:bg-[#F7F8FA] dark:hover:bg-[#22252B]"
+            >
+              <Minus className="w-3.5 h-3.5" />
+            </button>
+          </div>
+          <button
+            type="button"
+            onClick={() => handleOpenStreetView()}
+            aria-label="Toggle Street View on route"
+            title="Street View at active stop"
+            className="p-2 rounded-xl border border-[#E9EBEF] dark:border-[#30333A] bg-white/95 dark:bg-[#191B20]/95 backdrop-blur-md shadow-sm text-[#17191C] dark:text-[#F5F5F5] hover:border-[var(--accent)]"
+          >
+            <Eye className="w-3.5 h-3.5 text-[var(--accent)]" />
+          </button>
+        </div>
+
+        {/* Bottom Route Telemetry Pill */}
+        <div className="pointer-events-none absolute bottom-8 left-3 right-14 z-30 flex flex-wrap items-center gap-1.5">
+          <div className="inline-flex items-center gap-2 px-2.5 py-1 rounded-xl bg-white/95 dark:bg-[#191B20]/95 backdrop-blur-md border border-[#E9EBEF] dark:border-[#30333A] shadow-sm text-[11px]">
+            <RouteIcon className="w-3 h-3 text-[var(--accent)] shrink-0" />
+            <span className="font-mono-num font-semibold text-[#17191C] dark:text-[#F5F5F5]">
+              {stops.length} stop{stops.length === 1 ? '' : 's'}
+            </span>
+            {routeSummary && (
+              <span className="font-mono-num text-[#525866] dark:text-[#A1A5AE]">
+                · {routeSummary.distanceKm} km · ~{routeSummary.durationMin} min driving
+              </span>
+            )}
+            <span className="text-[#858B95] hidden sm:inline">
+              · Z{Math.round(activeZoom)} {describeZoomLevel(activeZoom)}
+            </span>
+          </div>
+        </div>
       </div>
     </div>
   );
+
+  return (
+    <>
+      {!expandedStudio ? (
+        renderRouteBody(false)
+      ) : (
+        <div className="rounded-2xl border border-dashed border-[var(--accent)]/50 bg-[#F7F8FA] dark:bg-[#14161B] p-6 text-center space-y-2">
+          <div className="text-xs font-semibold text-[#17191C] dark:text-[#F5F5F5]">
+            {title} is open in fullscreen view
+          </div>
+          <button
+            type="button"
+            onClick={() => setExpandedStudio(false)}
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-xl bg-[var(--accent)] text-[var(--accent-foreground)]"
+          >
+            <Minimize2 className="w-3.5 h-3.5" />
+            <span>Return to inline map</span>
+          </button>
+        </div>
+      )}
+
+      {expandedStudio &&
+        typeof document !== 'undefined' &&
+        createPortal(
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-label={`Fullscreen ${title}`}
+            className="fixed inset-0 z-[9999] bg-black/60 backdrop-blur-xs flex items-center justify-center p-3 sm:p-5"
+          >
+            <div className="w-full max-w-[1360px] h-[90vh] rounded-3xl border border-[#E9EBEF] dark:border-[#30333A] bg-white dark:bg-[#191B20] shadow-2xl p-4 sm:p-5 flex flex-col">
+              <div className="flex items-center justify-between gap-3 pb-3 mb-3 border-b border-[#E9EBEF] dark:border-[#30333A]">
+                <div>
+                  <h3 className="text-sm sm:text-base font-semibold tracking-tight">{title}</h3>
+                  <p className="text-xs text-[#858B95]">
+                    Inspect multi-stop driving corridor, live traffic, Street View gates, and Google Maps directions.
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setExpandedStudio(false)}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold bg-[var(--accent)] text-[var(--accent-foreground)]"
+                >
+                  <Check className="w-3.5 h-3.5" />
+                  <span>Done</span>
+                </button>
+              </div>
+              <div className="flex-1 min-h-0">{renderRouteBody(true)}</div>
+            </div>
+          </div>,
+          document.body
+        )}
+    </>
+  );
 }
+

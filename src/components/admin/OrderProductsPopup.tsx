@@ -1,8 +1,10 @@
-import React, { useEffect } from 'react';
+import React, { useEffect, useState } from 'react';
 import { ExternalLink, MapPin, Package } from 'lucide-react';
 import type { Order, Product, UserProfile } from '../../types';
 import { formatCurrency } from '../../utils/accounting';
 import { summarizeOrderItems } from '../../utils/productCatalog';
+import { resolveOrderCoordinates } from '../../utils/mapLocation';
+import { OrderDeliveryRouteMap } from '../maps/DetailedMapViews';
 import { Modal, ProductImage, StatusText, UserAvatar } from '../ui/Primitives';
 import { resolveEffectiveAvatarUrl } from '../../utils/profileUtils';
 
@@ -11,6 +13,8 @@ interface OrderProductsPopupProps {
   shop?: UserProfile;
   products: Product[];
   currencySymbol: string;
+  depotCoords?: { lat: number; lng: number; label?: string };
+  accentColor?: string;
   onClose: () => void;
   onManageOrder?: (order: Order) => void;
 }
@@ -20,9 +24,17 @@ export function OrderProductsPopup({
   shop,
   products,
   currencySymbol,
+  depotCoords,
+  accentColor,
   onClose,
   onManageOrder,
 }: OrderProductsPopupProps) {
+  const [showMap, setShowMap] = useState(false);
+
+  useEffect(() => {
+    setShowMap(false);
+  }, [order?.id]);
+
   useEffect(() => {
     if (!order) return;
     const handleKeyDown = (e: KeyboardEvent) => {
@@ -33,6 +45,8 @@ export function OrderProductsPopup({
   }, [order, onClose]);
 
   const summary = order ? summarizeOrderItems(order.items) : null;
+  const resolvedDepot = depotCoords ?? { lat: 12.9716, lng: 77.5946, label: 'Depot HQ' };
+  const resolvedCoords = order ? resolveOrderCoordinates(order, shop, resolvedDepot) : null;
 
   return (
     <Modal
@@ -66,9 +80,18 @@ export function OrderProductsPopup({
                   {order.shopPhone || shop?.phone ? ` · ${order.shopPhone || shop?.phone}` : ''}
                 </div>
                 {order.deliveryAddress && (
-                  <div className="flex items-center gap-1 text-xs text-[#858B95] dark:text-[#A1A5AE] mt-0.5 truncate">
+                  <div className="flex items-center gap-1.5 text-xs text-[#858B95] dark:text-[#A1A5AE] mt-0.5 truncate">
                     <MapPin className="w-3 h-3 shrink-0" />
                     <span className="truncate">{order.deliveryAddress}</span>
+                    {resolvedCoords && (
+                      <button
+                        type="button"
+                        onClick={() => setShowMap((v) => !v)}
+                        className="shrink-0 font-semibold text-[var(--accent)] hover:underline ml-1"
+                      >
+                        {showMap ? 'Hide Map' : 'View Map'}
+                      </button>
+                    )}
                   </div>
                 )}
               </div>
@@ -80,6 +103,23 @@ export function OrderProductsPopup({
               </span>
             </div>
           </div>
+
+          {showMap && resolvedCoords && (
+            <OrderDeliveryRouteMap
+              target={{
+                lat: resolvedCoords.lat,
+                lng: resolvedCoords.lng,
+                label: `${order.orderNumber} · ${order.shopName}`,
+                subtitle: `${order.status} · ${formatCurrency(order.grandTotal, currencySymbol)}`,
+                address: order.deliveryAddress,
+                pinSource: resolvedCoords.source,
+              }}
+              depot={resolvedDepot}
+              accentColor={accentColor}
+              heightClass="h-56"
+              compact
+            />
+          )}
 
           {/* Summary KPI Strip */}
           <div className="grid grid-cols-3 divide-x divide-[#E9EBEF] dark:divide-[#30333A] rounded-xl border border-[#E9EBEF] dark:border-[#30333A] bg-[#F7F8FA]/80 dark:bg-[#22252B]/60">

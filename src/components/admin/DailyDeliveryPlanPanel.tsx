@@ -6,11 +6,13 @@ import {
   ChevronRight,
   Clock,
   Download,
+  MapPin,
   Package,
   RotateCcw,
 } from 'lucide-react';
-import type { Order, SiteSettings, UserProfile } from '../../types';
+import type { DeliveryStop, Order, SiteSettings, UserProfile } from '../../types';
 import { formatCurrency } from '../../utils/accounting';
+import { buildDayPlanDeliveryStops } from '../../utils/mapLocation';
 import {
   buildCalendarMonthGrid,
   buildDailyDeliveryPlan,
@@ -21,6 +23,7 @@ import {
   toLocalDateKey,
 } from '../../utils/deliveryDayPlan';
 import { generateDailyDeliveryPlanPdf } from '../../utils/pdf';
+import { DeliveryRouteMap } from '../maps/GoogleMapsWidgets';
 import { EmptyState, StatusText, UserAvatar } from '../ui/Primitives';
 import { resolveEffectiveAvatarUrl } from '../../utils/profileUtils';
 
@@ -59,11 +62,24 @@ export function DailyDeliveryPlanPanel({
   const [viewMonth, setViewMonth] = useState<number>(() => parseDateKeyToLocalDate(todayKey).getMonth());
   const [confirmingOrderId, setConfirmingOrderId] = useState<string | null>(null);
   const [showLoadSummary, setShowLoadSummary] = useState(false);
+  const [showPlanMap, setShowPlanMap] = useState(false);
+  const [activePlanStopKey, setActivePlanStopKey] = useState<string | null>(null);
 
   const plan = useMemo(
     () => buildDailyDeliveryPlan(orders, selectedDateKey),
     [orders, selectedDateKey]
   );
+
+  const dayPlanStops: DeliveryStop[] = useMemo(() => {
+    const rawStops = buildDayPlanDeliveryStops(plan.entries, usersByUid, {
+      lat: settings.depotLat,
+      lng: settings.depotLng,
+    });
+    return rawStops.map((st) => ({
+      ...st,
+      expectedCash: 0,
+    }));
+  }, [plan.entries, usersByUid, settings.depotLat, settings.depotLng]);
 
   const calendarCells = useMemo(
     () => buildCalendarMonthGrid(orders, viewYear, viewMonth, todayKey),
@@ -286,17 +302,39 @@ export function DailyDeliveryPlanPanel({
                     )}`}
               </p>
             </div>
-            {plan.productTotals.length > 0 && (
-              <button
-                type="button"
-                onClick={() => setShowLoadSummary((v) => !v)}
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-xl border border-[#E9EBEF] dark:border-[#30333A] bg-white dark:bg-[#191B20] hover:border-[var(--accent)]"
-              >
-                <Package className="w-3.5 h-3.5 text-[var(--accent)]" />
-                <span>
-                  {showLoadSummary ? 'Hide Load Summary' : `Product Load Summary (${plan.productTotals.length})`}
-                </span>
-              </button>
+            {plan.entries.length > 0 && (
+              <div className="flex flex-wrap items-center gap-2">
+                {dayPlanStops.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => setShowPlanMap((v) => !v)}
+                    className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-xl border transition-colors ${
+                      showPlanMap
+                        ? 'border-[var(--accent)] bg-[var(--accent-soft)] text-[var(--accent)]'
+                        : 'border-[#E9EBEF] dark:border-[#30333A] bg-white dark:bg-[#191B20] hover:border-[var(--accent)]'
+                    }`}
+                  >
+                    <MapPin className="w-3.5 h-3.5 text-[var(--accent)]" />
+                    <span>
+                      {showPlanMap
+                        ? 'Hide Route Map'
+                        : `Day Plan Map (${dayPlanStops.length} stop${dayPlanStops.length === 1 ? '' : 's'})`}
+                    </span>
+                  </button>
+                )}
+                {plan.productTotals.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => setShowLoadSummary((v) => !v)}
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-xl border border-[#E9EBEF] dark:border-[#30333A] bg-white dark:bg-[#191B20] hover:border-[var(--accent)]"
+                  >
+                    <Package className="w-3.5 h-3.5 text-[var(--accent)]" />
+                    <span>
+                      {showLoadSummary ? 'Hide Load Summary' : `Product Load Summary (${plan.productTotals.length})`}
+                    </span>
+                  </button>
+                )}
+              </div>
             )}
           </div>
 
@@ -333,6 +371,33 @@ export function DailyDeliveryPlanPanel({
               <div className="text-[11px] text-[#858B95]">Closed on this date</div>
             </div>
           </div>
+
+          {showPlanMap && dayPlanStops.length > 0 && (
+            <div className="p-3.5 rounded-2xl border border-[#E9EBEF] dark:border-[#30333A] bg-[#F7F8FA]/60 dark:bg-[#101114]/60 space-y-2.5">
+              <div className="flex items-center justify-between gap-2 text-xs">
+                <span className="font-semibold flex items-center gap-1.5">
+                  <MapPin className="w-3.5 h-3.5 text-[var(--accent)]" />
+                  <span>Day Plan Delivery Map · {formatDisplayDate(selectedDateKey)}</span>
+                </span>
+                <span className="text-[11px] text-[#858B95] font-mono-num">
+                  {dayPlanStops.length} shop stop{dayPlanStops.length === 1 ? '' : 's'}
+                </span>
+              </div>
+              <DeliveryRouteMap
+                depot={{
+                  lat: settings.depotLat,
+                  lng: settings.depotLng,
+                  label: settings.brandName,
+                }}
+                stops={dayPlanStops}
+                accentColor={settings.accentColor}
+                title={`Day Plan Map · ${formatDisplayDate(selectedDateKey)}`}
+                activeStopKey={activePlanStopKey}
+                onSelectStop={setActivePlanStopKey}
+                heightClass="h-[340px]"
+              />
+            </div>
+          )}
 
           {showLoadSummary && plan.productTotals.length > 0 && (
             <div className="p-3.5 rounded-2xl border border-[#E9EBEF] dark:border-[#30333A] bg-[#F7F8FA]/70 dark:bg-[#101114]/60 space-y-2">
@@ -423,6 +488,26 @@ export function DailyDeliveryPlanPanel({
                                 <div className="text-[11px] text-[#858B95] truncate max-w-[180px]">
                                   {entry.order.deliveryAddress}
                                 </div>
+                                {(() => {
+                                  const matchedStop = dayPlanStops.find(
+                                    (st) => st.shopId === entry.order.shopId || st.orderIds.includes(entry.order.id)
+                                  );
+                                  if (!matchedStop) return null;
+                                  const stopKey = `${matchedStop.shopId}-${matchedStop.stopIndex}`;
+                                  return (
+                                    <button
+                                      type="button"
+                                      onClick={() => {
+                                        setShowPlanMap(true);
+                                        setActivePlanStopKey(stopKey);
+                                      }}
+                                      className="mt-1 inline-flex items-center gap-1 text-[10px] font-semibold text-[var(--accent)] hover:underline"
+                                    >
+                                      <MapPin className="w-3 h-3" />
+                                      <span>Focus Stop #{matchedStop.stopIndex} on Map</span>
+                                    </button>
+                                  );
+                                })()}
                                 {entry.order.shopPhone && (
                                   <div className="text-[10px] text-[#858B95] font-mono-num">
                                     {entry.order.shopPhone}

@@ -44,7 +44,9 @@ import {
   isStorefrontStockEnforced,
   MAX_UNRESTRICTED_ORDER_QTY,
 } from '../../utils/inventory';
+import { resolveOrderCoordinates } from '../../utils/mapLocation';
 import { DeliveryLocationPicker } from '../../components/maps/GoogleMapsWidgets';
+import { OrderDeliveryRouteMap } from '../../components/maps/DetailedMapViews';
 import { generateOrderInvoicePdf } from '../../utils/pdf';
 import { CategoryIcon, EmptyState, Modal, ProductImage, SectionHeader, StatCard, StatusText } from '../../components/ui/Primitives';
 import { ConfirmDeleteModal } from '../../components/ui/ConfirmDeleteModal';
@@ -71,8 +73,17 @@ export function ShopDashboardView({
   onNavigate: (tab: string) => void;
 }) {
   const { currentUser, orders, products, settings, addToCart, notifyToast } = useApp();
+  const [showHubMap, setShowHubMap] = useState(false);
   const tier = currentUser ? ROLE_CONFIGS[currentUser.role] : ROLE_CONFIGS.shop;
   const savedLists = currentUser?.savedLists ?? [];
+  const depotCoords = useMemo(
+    () => ({ lat: settings.depotLat, lng: settings.depotLng, label: `${settings.brandName} Central Hub` }),
+    [settings.depotLat, settings.depotLng, settings.brandName]
+  );
+  const shopPinCoords = useMemo(
+    () => resolveOrderCoordinates({}, currentUser ?? undefined, depotCoords),
+    [currentUser, depotCoords]
+  );
 
   const validOrders = useMemo(
     () => orders.filter((o) => !['Rejected', 'Cancelled', 'Returned'].includes(o.status)),
@@ -341,6 +352,52 @@ export function ShopDashboardView({
             </div>
           )}
         </div>
+      </div>
+
+      {/* Storefront Gate & Central Hub Route Card */}
+      <div className="card-shell p-5 space-y-3">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="min-w-0">
+            <div className="flex items-center gap-2">
+              <MapPin className="w-4 h-4 text-[var(--accent)]" />
+              <h2 className="text-sm font-semibold">Delivery Gate &amp; Central Hub Route</h2>
+            </div>
+            <p className="text-xs text-[#858B95] mt-0.5 truncate">
+              {currentUser?.deliveryAddress || currentUser?.shopAddress || 'Verify your unloading gate pin for driver dispatch.'}
+            </p>
+          </div>
+          <div className="flex items-center gap-2 shrink-0">
+            <button
+              type="button"
+              onClick={() => onNavigate('shop-profile')}
+              className="px-3 py-1.5 text-xs font-medium rounded-xl border border-[#E9EBEF] dark:border-[#30333A] hover:border-[var(--accent)]"
+            >
+              Update Gate Pin
+            </button>
+            <button
+              type="button"
+              onClick={() => setShowHubMap((v) => !v)}
+              className="px-3 py-1.5 text-xs font-semibold rounded-xl bg-[var(--accent)] text-[var(--accent-foreground)]"
+            >
+              {showHubMap ? 'Hide Route Map' : 'View Interactive Map'}
+            </button>
+          </div>
+        </div>
+        {showHubMap && (
+          <OrderDeliveryRouteMap
+            target={{
+              lat: shopPinCoords.lat,
+              lng: shopPinCoords.lng,
+              label: currentUser?.shopName || currentUser?.fullName || 'My Shop Gate',
+              subtitle: `${settings.brandName} Delivery Corridor`,
+              address: currentUser?.deliveryAddress || currentUser?.shopAddress,
+              pinSource: shopPinCoords.source,
+            }}
+            depot={depotCoords}
+            accentColor={settings.accentColor}
+            heightClass="h-64"
+          />
+        )}
       </div>
 
       {/* Frequently Purchased Quick Reorder */}
@@ -1386,11 +1443,16 @@ export function ShopOrdersView({
     notifyToast,
   } = useApp();
   const [selectedOrder, setSelectedOrder] = useState<Order | null>(null);
+  const [mapOrderTarget, setMapOrderTarget] = useState<Order | null>(null);
   const [editNotesText, setEditNotesText] = useState('');
   const [editOrderAddress, setEditOrderAddress] = useState('');
   const [editOrderLat, setEditOrderLat] = useState<number>(settings.depotLat);
   const [editOrderLng, setEditOrderLng] = useState<number>(settings.depotLng);
   const [amendText, setAmendText] = useState('');
+  const depotCoords = useMemo(
+    () => ({ lat: settings.depotLat, lng: settings.depotLng, label: `${settings.brandName} Central Hub` }),
+    [settings.depotLat, settings.depotLng, settings.brandName]
+  );
 
   const list = useMemo(() => {
     if (!historyOnly) return orders;
@@ -1504,6 +1566,14 @@ export function ShopOrdersView({
                     >
                       <Edit3 className="w-3.5 h-3.5" />
                       {canEdit ? 'View / Edit' : canAmend ? 'Details / Request Change' : 'Order Timeline'}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setMapOrderTarget(ord)}
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-xl border border-[#E9EBEF] dark:border-[#30333A] hover:border-[var(--accent)]"
+                    >
+                      <MapPin className="w-3.5 h-3.5 text-[var(--accent)]" />
+                      <span>Track Route</span>
                     </button>
                     {canEdit && (
                       <button
@@ -1649,9 +1719,63 @@ export function ShopOrdersView({
                 </div>
               </div>
             )}
+
+            {!canShopEditOrCancelOrder(selectedOrder.status) && (() => {
+              const resolved = resolveOrderCoordinates(selectedOrder, currentUser ?? undefined, depotCoords);
+              return (
+                <div className="space-y-2.5 pt-3 border-t border-[#E9EBEF] dark:border-[#30333A]">
+                  <div className="flex items-center gap-1.5 text-xs font-semibold">
+                    <MapPin className="w-3.5 h-3.5 text-[var(--accent)]" />
+                    <span>Delivery Gate &amp; Live Hub Route</span>
+                  </div>
+                  <OrderDeliveryRouteMap
+                    target={{
+                      lat: resolved.lat,
+                      lng: resolved.lng,
+                      label: `${selectedOrder.orderNumber} · ${selectedOrder.shopName}`,
+                      subtitle: selectedOrder.status,
+                      address: selectedOrder.deliveryAddress,
+                      pinSource: resolved.source,
+                    }}
+                    depot={depotCoords}
+                    accentColor={settings.accentColor}
+                    heightClass="h-56"
+                  />
+                </div>
+              );
+            })()}
           </div>
         )}
+      </Modal>
+
+      <Modal
+        open={Boolean(mapOrderTarget)}
+        onClose={() => setMapOrderTarget(null)}
+        title={mapOrderTarget ? `Delivery Route Tracking · ${mapOrderTarget.orderNumber}` : 'Order Map'}
+        subtitle={mapOrderTarget ? `${mapOrderTarget.status} · ${mapOrderTarget.deliveryAddress}` : undefined}
+        maxWidth="max-w-3xl"
+      >
+        {mapOrderTarget && (() => {
+          const resolved = resolveOrderCoordinates(mapOrderTarget, currentUser ?? undefined, depotCoords);
+          return (
+            <OrderDeliveryRouteMap
+              target={{
+                lat: resolved.lat,
+                lng: resolved.lng,
+                label: `${mapOrderTarget.orderNumber} · ${mapOrderTarget.shopName}`,
+                subtitle: `${mapOrderTarget.status} · ${formatCurrency(mapOrderTarget.grandTotal, settings.currencySymbol)}`,
+                address: mapOrderTarget.deliveryAddress,
+                pinSource: resolved.source,
+              }}
+              depot={depotCoords}
+              accentColor={settings.accentColor}
+              heightClass="h-[380px]"
+              defaultShowInfoWindow={true}
+            />
+          );
+        })()}
       </Modal>
     </div>
   );
 }
+

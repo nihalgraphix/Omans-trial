@@ -109,4 +109,126 @@ describe('mapLocation coordinate utilities', () => {
     assert.equal(describeZoomLevel(9), 'Regional');
     assert.equal(describeZoomLevel(5), 'Country Scale');
   });
+
+  it('builds directions URLs, resolves order pins with fallback, and computes day plan & network pins', async () => {
+    const {
+      buildDayPlanDeliveryStops,
+      buildGoogleMapsDirectionsUrl,
+      buildNetworkMapPins,
+      estimateViewportForPoints,
+      resolveOrderCoordinates,
+    } = await import('./mapLocation.ts');
+
+    const depot = { lat: 12.9716, lng: 77.5946 };
+
+    assert.equal(
+      buildGoogleMapsDirectionsUrl(depot, { lat: 12.9352, lng: 77.6245 }),
+      'https://www.google.com/maps/dir/?api=1&origin=12.9716,77.5946&destination=12.9352,77.6245&travelmode=driving'
+    );
+
+    // Order coords win -> else shop coords -> else depot
+    assert.deepEqual(
+      resolveOrderCoordinates(
+        { deliveryLat: 13.01, deliveryLng: 77.61 },
+        { deliveryLat: 12.99, deliveryLng: 77.59 },
+        depot
+      ),
+      { lat: 13.01, lng: 77.61, source: 'order' }
+    );
+    assert.deepEqual(
+      resolveOrderCoordinates({}, { deliveryLat: 12.99, deliveryLng: 77.59 }, depot),
+      { lat: 12.99, lng: 77.59, source: 'shop' }
+    );
+    assert.deepEqual(resolveOrderCoordinates({}, undefined, depot), {
+      lat: 12.9716,
+      lng: 77.5946,
+      source: 'depot',
+    });
+
+    const users = [
+      {
+        uid: 'admin-1',
+        role: 'super_admin',
+        accountStatus: 'active',
+        fullName: 'HQ Admin',
+        businessTitle: 'Admin',
+      },
+      {
+        uid: 'shop-1',
+        role: 'vip_shop',
+        accountStatus: 'active',
+        shopName: 'Fresh Mart',
+        fullName: 'Asha',
+        businessTitle: 'VIP Partner',
+        deliveryAddress: 'Indiranagar 100ft Rd',
+        deliveryLat: 12.9784,
+        deliveryLng: 77.6408,
+      },
+      {
+        uid: 'shop-2',
+        role: 'shop',
+        accountStatus: 'pending',
+        shopName: 'Corner Grocers',
+        fullName: 'Ravi',
+        businessTitle: 'Registered Shop',
+        shopAddress: 'Jayanagar 4th Block',
+      },
+    ];
+    const orders = [
+      {
+        id: 'ord-1',
+        orderNumber: 'ORD-1001',
+        shopId: 'shop-1',
+        shopName: 'Fresh Mart',
+        status: 'Pending',
+        grandTotal: 4500,
+        outstandingBalance: 4500,
+        deliveryAddress: 'Indiranagar Gate 2',
+        deliveryLat: 12.979,
+        deliveryLng: 77.641,
+      },
+      {
+        id: 'ord-2',
+        orderNumber: 'ORD-1002',
+        shopId: 'shop-1',
+        shopName: 'Fresh Mart',
+        status: 'Approved',
+        grandTotal: 2000,
+        outstandingBalance: 1200,
+        deliveryAddress: 'Indiranagar Gate 2',
+      },
+    ];
+
+    const allPins = buildNetworkMapPins({ users, orders, depot, filter: 'all' });
+    assert.equal(allPins.length, 3); // 2 shops + 1 Pending order (Approved excluded in 'all' view)
+    assert.equal(allPins.find((p) => p.id === 'shop-shop-2')?.hasExactPin, false);
+
+    const duesPins = buildNetworkMapPins({ users, orders, depot, filter: 'dues' });
+    assert.equal(duesPins.length, 1);
+    assert.equal(duesPins[0].outstandingBalance, 1200);
+
+    const pendingOrderPins = buildNetworkMapPins({
+      users,
+      orders,
+      depot,
+      filter: 'pending_orders',
+    });
+    assert.equal(pendingOrderPins.length, 2); // Pending + Approved
+
+    const dayStops = buildDayPlanDeliveryStops(
+      [
+        { order: orders[0], deliveredDateKey: '2026-12-17' },
+        { order: orders[1], deliveredDateKey: null },
+      ],
+      { 'shop-1': users[1] },
+      depot
+    );
+    assert.equal(dayStops.length, 1);
+    assert.equal(dayStops[0].orderIds.length, 2);
+    assert.equal(dayStops[0].status, 'pending');
+
+    const viewport = estimateViewportForPoints([depot, { lat: 12.9784, lng: 77.6408 }]);
+    assert.ok(viewport.zoom >= 12 && viewport.zoom <= 14);
+  });
 });
+

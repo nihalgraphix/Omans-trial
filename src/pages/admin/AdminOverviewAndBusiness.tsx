@@ -24,6 +24,7 @@ import {
   Download,
   Edit3,
   FileText,
+  MapPin,
   Package,
   Plus,
   RotateCcw,
@@ -46,6 +47,8 @@ import {
 import { computeInventoryValuation } from '../../utils/inventory';
 import { generateFinancialReportPdf } from '../../utils/pdf';
 import { summarizeOrderItems } from '../../utils/productCatalog';
+import { resolveOrderCoordinates } from '../../utils/mapLocation';
+import { OrderDeliveryRouteMap } from '../../components/maps/DetailedMapViews';
 import {
   calculateOfflineSaleSummary,
   createDraftLineForProduct,
@@ -97,9 +100,14 @@ export function AdminOverview({ onNavigate }: { onNavigate: (tab: string) => voi
   const [customEnd, setCustomEnd] = useState('');
   const [processingOrderId, setProcessingOrderId] = useState<string | null>(null);
   const [productsPopupOrder, setProductsPopupOrder] = useState<Order | null>(null);
+  const [mapOrderTarget, setMapOrderTarget] = useState<Order | null>(null);
   const liveProductsPopupOrder = productsPopupOrder
     ? orders.find((o) => o.id === productsPopupOrder.id) ?? productsPopupOrder
     : null;
+  const depotCoords = useMemo(
+    () => ({ lat: settings.depotLat, lng: settings.depotLng, label: settings.brandName }),
+    [settings.depotLat, settings.depotLng, settings.brandName]
+  );
 
   const bounds = useMemo(
     () => getDateRangeBounds(preset, customStart, customEnd),
@@ -453,6 +461,14 @@ export function AdminOverview({ onNavigate }: { onNavigate: (tab: string) => voi
                     </button>
                     <button
                       type="button"
+                      onClick={() => setMapOrderTarget(ord)}
+                      className="inline-flex items-center gap-1 px-3 py-2 rounded-xl text-xs font-medium border border-[#E9EBEF] dark:border-[#30333A] bg-white dark:bg-[#191B20] hover:border-[var(--accent)]"
+                    >
+                      <MapPin className="w-3.5 h-3.5 text-[var(--accent)]" />
+                      <span>Map</span>
+                    </button>
+                    <button
+                      type="button"
                       onClick={() => onNavigate('orders')}
                       className="px-3 py-2 rounded-xl text-xs font-medium border border-[#E9EBEF] dark:border-[#30333A] bg-white dark:bg-[#191B20] hover:border-[var(--accent)]"
                     >
@@ -735,9 +751,40 @@ export function AdminOverview({ onNavigate }: { onNavigate: (tab: string) => voi
         shop={liveProductsPopupOrder ? usersByUid[liveProductsPopupOrder.shopId] : undefined}
         products={products}
         currencySymbol={sym}
+        depotCoords={depotCoords}
+        accentColor={settings.accentColor}
         onClose={() => setProductsPopupOrder(null)}
         onManageOrder={() => onNavigate('orders')}
       />
+
+      <Modal
+        open={Boolean(mapOrderTarget)}
+        onClose={() => setMapOrderTarget(null)}
+        title={mapOrderTarget ? `Delivery Gate & Route · ${mapOrderTarget.orderNumber}` : 'Order Map'}
+        subtitle={mapOrderTarget ? `${mapOrderTarget.shopName} · ${mapOrderTarget.deliveryAddress}` : undefined}
+        maxWidth="max-w-3xl"
+      >
+        {mapOrderTarget && (() => {
+          const shop = usersByUid[mapOrderTarget.shopId];
+          const resolved = resolveOrderCoordinates(mapOrderTarget, shop, depotCoords);
+          return (
+            <OrderDeliveryRouteMap
+              target={{
+                lat: resolved.lat,
+                lng: resolved.lng,
+                label: `${mapOrderTarget.orderNumber} · ${mapOrderTarget.shopName}`,
+                subtitle: `${mapOrderTarget.status} · ${formatCurrency(mapOrderTarget.grandTotal, sym)}`,
+                address: mapOrderTarget.deliveryAddress,
+                pinSource: resolved.source,
+              }}
+              depot={depotCoords}
+              accentColor={settings.accentColor}
+              heightClass="h-[380px]"
+              defaultShowInfoWindow={true}
+            />
+          );
+        })()}
+      </Modal>
     </div>
   );
 }

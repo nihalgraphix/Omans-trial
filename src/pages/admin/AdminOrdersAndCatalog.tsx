@@ -42,7 +42,9 @@ import {
   validateProductImageUrl,
 } from '../../utils/productImage';
 import { summarizeOrderItems } from '../../utils/productCatalog';
+import { resolveOrderCoordinates } from '../../utils/mapLocation';
 import { DeliveryLocationPicker } from '../../components/maps/GoogleMapsWidgets';
+import { OrderDeliveryRouteMap } from '../../components/maps/DetailedMapViews';
 import { ProductShareButtons } from '../../components/shop/ProductShareButtons';
 import {
   CategoryIcon,
@@ -129,8 +131,13 @@ export function AdminOrdersView() {
   const [payOrder, setPayOrder] = useState<Order | null>(null);
   const [payAmount, setPayAmount] = useState(0);
   const [payNotes, setPayNotes] = useState('');
+  const [mapOrderTarget, setMapOrderTarget] = useState<Order | null>(null);
 
   const sym = settings.currencySymbol;
+  const depotCoords = useMemo(
+    () => ({ lat: settings.depotLat, lng: settings.depotLng, label: settings.brandName }),
+    [settings.depotLat, settings.depotLng, settings.brandName]
+  );
 
   const openOrderEditor = (ord: Order) => {
     setEditingOrder(ord);
@@ -747,6 +754,14 @@ export function AdminOrdersView() {
                           </button>
                           <button
                             type="button"
+                            onClick={() => setMapOrderTarget(o)}
+                            aria-label={`View delivery route map for ${o.orderNumber}`}
+                            className="p-2 min-h-[38px] min-w-[38px] rounded-xl border border-[#E9EBEF] dark:border-[#30333A] text-[var(--accent)] flex items-center justify-center"
+                          >
+                            <MapPin className="w-4 h-4" />
+                          </button>
+                          <button
+                            type="button"
                             onClick={() => setSelectedOrder(o)}
                             aria-label={`Inspect order ${o.orderNumber}`}
                             className="p-2 min-h-[38px] min-w-[38px] rounded-xl border border-[#E9EBEF] dark:border-[#30333A] flex items-center justify-center"
@@ -944,6 +959,15 @@ export function AdminOrdersView() {
                             </button>
                             <button
                               type="button"
+                              onClick={() => setMapOrderTarget(o)}
+                              aria-label={`View delivery route map for ${o.orderNumber}`}
+                              className="p-1.5 rounded-lg border border-[#E9EBEF] dark:border-[#30333A] hover:border-[var(--accent)] text-[var(--accent)]"
+                              title="Delivery Gate & Route Map"
+                            >
+                              <MapPin className="w-4 h-4" />
+                            </button>
+                            <button
+                              type="button"
                               onClick={() => setSelectedOrder(o)}
                               aria-label={`Inspect order ${o.orderNumber}`}
                               className="p-1.5 rounded-lg border border-[#E9EBEF] dark:border-[#30333A] hover:border-[var(--accent)]"
@@ -1024,6 +1048,44 @@ export function AdminOrdersView() {
                 <strong>Shop Amendment Request:</strong> {liveSelected.amendmentNote}
               </div>
             )}
+
+            {(() => {
+              const resolved = resolveOrderCoordinates(liveSelected, modalShop, depotCoords);
+              return (
+                <div className="p-3.5 rounded-2xl border border-[#E9EBEF] dark:border-[#30333A] bg-[#F7F8FA]/60 dark:bg-[#101114]/60 space-y-2">
+                  <div className="flex items-center justify-between gap-2 text-xs">
+                    <span className="font-semibold flex items-center gap-1.5">
+                      <MapPin className="w-3.5 h-3.5 text-[var(--accent)]" />
+                      <span>Delivery Gate &amp; Dispatch Route</span>
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const target = liveSelected;
+                        setSelectedOrder(null);
+                        openOrderEditor(target);
+                      }}
+                      className="text-[11px] font-semibold text-[var(--accent)] hover:underline"
+                    >
+                      Edit Pin
+                    </button>
+                  </div>
+                  <OrderDeliveryRouteMap
+                    target={{
+                      lat: resolved.lat,
+                      lng: resolved.lng,
+                      label: `${liveSelected.orderNumber} · ${liveSelected.shopName}`,
+                      subtitle: liveSelected.status,
+                      address: liveSelected.deliveryAddress,
+                      pinSource: resolved.source,
+                    }}
+                    depot={depotCoords}
+                    accentColor={settings.accentColor}
+                    heightClass="h-56"
+                  />
+                </div>
+              );
+            })()}
 
             <div>
               {(() => {
@@ -1284,9 +1346,67 @@ export function AdminOrdersView() {
         shop={liveProductsPopupOrder ? users.find((u) => u.uid === liveProductsPopupOrder.shopId) : undefined}
         products={products}
         currencySymbol={sym}
+        depotCoords={depotCoords}
+        accentColor={settings.accentColor}
         onClose={() => setProductsPopupOrder(null)}
         onManageOrder={(ord) => setSelectedOrder(ord)}
       />
+
+      {/* Quick Order Delivery Map Modal */}
+      <Modal
+        open={Boolean(mapOrderTarget)}
+        onClose={() => setMapOrderTarget(null)}
+        title={mapOrderTarget ? `Delivery Gate & Route · ${mapOrderTarget.orderNumber}` : 'Order Map'}
+        subtitle={mapOrderTarget ? `${mapOrderTarget.shopName} · ${mapOrderTarget.deliveryAddress}` : undefined}
+        maxWidth="max-w-3xl"
+      >
+        {mapOrderTarget && (() => {
+          const shop = users.find((u) => u.uid === mapOrderTarget.shopId);
+          const resolved = resolveOrderCoordinates(mapOrderTarget, shop, depotCoords);
+          return (
+            <div className="space-y-4">
+              <OrderDeliveryRouteMap
+                target={{
+                  lat: resolved.lat,
+                  lng: resolved.lng,
+                  label: `${mapOrderTarget.orderNumber} · ${mapOrderTarget.shopName}`,
+                  subtitle: `${mapOrderTarget.status} · ${formatCurrency(mapOrderTarget.grandTotal, sym)}`,
+                  address: mapOrderTarget.deliveryAddress,
+                  pinSource: resolved.source,
+                }}
+                depot={depotCoords}
+                accentColor={settings.accentColor}
+                heightClass="h-[380px]"
+                defaultShowInfoWindow={true}
+              />
+              <div className="flex justify-end gap-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    const ord = mapOrderTarget;
+                    setMapOrderTarget(null);
+                    openOrderEditor(ord);
+                  }}
+                  className="px-4 py-2 rounded-xl text-xs font-semibold border border-[#E9EBEF] dark:border-[#30333A] hover:border-[var(--accent)]"
+                >
+                  Edit Pin Coordinates
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    const ord = mapOrderTarget;
+                    setMapOrderTarget(null);
+                    setSelectedOrder(ord);
+                  }}
+                  className="px-4 py-2 rounded-xl text-xs font-semibold bg-[var(--accent)] text-[var(--accent-foreground)]"
+                >
+                  Manage Lifecycle
+                </button>
+              </div>
+            </div>
+          );
+        })()}
+      </Modal>
 
       {/* Edit Order Modal */}
       <Modal

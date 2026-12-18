@@ -74,6 +74,8 @@ import {
   type ChatMessageFilter,
 } from '../../utils/chatUtils';
 import { buildChronologicalLedger, formatCurrency } from '../../utils/accounting';
+import { resolveOrderCoordinates } from '../../utils/mapLocation';
+import { OrderDeliveryRouteMap } from '../maps/DetailedMapViews';
 import { Modal, UserAvatar } from '../ui/Primitives';
 import { ConfirmDeleteModal } from '../ui/ConfirmDeleteModal';
 import { resolveEffectiveAvatarUrl } from '../../utils/profileUtils';
@@ -214,6 +216,7 @@ export function AdminMessagesDesk({
   const [noteDraft, setNoteDraft] = useState('');
   const [savingNote, setSavingNote] = useState(false);
   const [showOpenOrdersPreview, setShowOpenOrdersPreview] = useState(false);
+  const [showInspectorMap, setShowInspectorMap] = useState(false);
   const [flagModalOpen, setFlagModalOpen] = useState(false);
   const [flagReasonDraft, setFlagReasonDraft] = useState('');
   const [blockConfirmOpen, setBlockConfirmOpen] = useState(false);
@@ -261,6 +264,7 @@ export function AdminMessagesDesk({
     setPlusMenuOpen(false);
     setEditingNote(false);
     setShowOpenOrdersPreview(false);
+    setShowInspectorMap(false);
     setNoteDraft(activeConversation?.adminNote || '');
   }, [selectedShopId, activeConversation?.adminNote]);
 
@@ -772,12 +776,51 @@ export function AdminMessagesDesk({
                 <span className="font-mono-num truncate">{activeShop.phone}</span>
               </button>
             )}
-            {activeShop.shopAddress && (
-              <div className="flex items-start gap-2 text-[#525866] dark:text-[#9CA3AF]">
-                <span className="w-5 h-5 rounded-md bg-sky-100 dark:bg-sky-900/40 text-sky-700 dark:text-sky-300 flex items-center justify-center shrink-0 mt-0.5">
-                  <MapPin className="w-3 h-3" />
-                </span>
-                <span className="text-[11px] leading-snug line-clamp-2">{activeShop.shopAddress}</span>
+            {(activeShop.deliveryAddress || activeShop.shopAddress) && (
+              <div className="space-y-2">
+                <div className="flex items-start justify-between gap-2 text-[#525866] dark:text-[#9CA3AF]">
+                  <div className="flex items-start gap-2 min-w-0">
+                    <span className="w-5 h-5 rounded-md bg-sky-100 dark:bg-sky-900/40 text-sky-700 dark:text-sky-300 flex items-center justify-center shrink-0 mt-0.5">
+                      <MapPin className="w-3 h-3" />
+                    </span>
+                    <span className="text-[11px] leading-snug line-clamp-2">
+                      {activeShop.deliveryAddress || activeShop.shopAddress}
+                    </span>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setShowInspectorMap((v) => !v)}
+                    className="shrink-0 text-[11px] font-semibold text-[var(--accent)] hover:underline mt-0.5"
+                  >
+                    {showInspectorMap ? 'Hide Map' : 'Gate Map'}
+                  </button>
+                </div>
+                {showInspectorMap && (() => {
+                  const depot = {
+                    lat: settings.depotLat,
+                    lng: settings.depotLng,
+                    label: settings.brandName,
+                  };
+                  const resolved = resolveOrderCoordinates({}, activeShop, depot);
+                  return (
+                    <div className="pt-1">
+                      <OrderDeliveryRouteMap
+                        target={{
+                          lat: resolved.lat,
+                          lng: resolved.lng,
+                          label: activeShopName,
+                          subtitle: activeShop.businessTitle,
+                          address: activeShop.deliveryAddress || activeShop.shopAddress,
+                          pinSource: resolved.source,
+                        }}
+                        depot={depot}
+                        accentColor={settings.accentColor}
+                        heightClass="h-44"
+                        compact
+                      />
+                    </div>
+                  );
+                })()}
               </div>
             )}
           </div>

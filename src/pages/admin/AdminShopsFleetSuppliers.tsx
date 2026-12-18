@@ -20,7 +20,9 @@ import { buildChronologicalLedger, formatCurrency, roundMoney } from '../../util
 import { calculateDriverSettlement, groupOrdersIntoStops, optimizeStopSequence } from '../../utils/routing';
 import { generateDeliveryRoutePdf } from '../../utils/pdf';
 import { resolveEffectiveAvatarUrl } from '../../utils/profileUtils';
+import { buildNetworkMapPins, resolveOrderCoordinates, type NetworkPinFilter } from '../../utils/mapLocation';
 import { DeliveryLocationPicker, DeliveryRouteMap } from '../../components/maps/GoogleMapsWidgets';
+import { NetworkCoverageMap, OrderDeliveryRouteMap } from '../../components/maps/DetailedMapViews';
 import { DailyDeliveryPlanPanel } from '../../components/admin/DailyDeliveryPlanPanel';
 import { EmptyState, Modal, SectionHeader, StatCard, StatusText, UserAvatar } from '../../components/ui/Primitives';
 import { ConfirmDeleteModal } from '../../components/ui/ConfirmDeleteModal';
@@ -39,6 +41,9 @@ export function AdminShopsView({
   const [statusFilter, setStatusFilter] = useState<'all' | AccountStatus>('all');
   const [selectedShop, setSelectedShop] = useState<UserProfile | null>(null);
   const [deletingShop, setDeletingShop] = useState<UserProfile | null>(null);
+  const [mapPreviewShop, setMapPreviewShop] = useState<UserProfile | null>(null);
+  const [showTerritoryMap, setShowTerritoryMap] = useState(true);
+  const [territoryFilter, setTerritoryFilter] = useState<NetworkPinFilter>('all');
 
   // Edit form state inside modal
   const [editStatus, setEditStatus] = useState<AccountStatus>('active');
@@ -146,11 +151,37 @@ export function AdminShopsView({
   const activeCount = shops.filter((s) => s.accountStatus === 'active').length;
   const pendingCount = shops.filter((s) => s.accountStatus === 'pending').length;
 
+  const depotCoords = useMemo(
+    () => ({ lat: settings.depotLat, lng: settings.depotLng, label: settings.brandName }),
+    [settings.depotLat, settings.depotLng, settings.brandName]
+  );
+
+  const territoryPins = useMemo(
+    () =>
+      buildNetworkMapPins({
+        users: shops,
+        orders,
+        depot: depotCoords,
+        filter: territoryFilter,
+      }).filter((p) => p.kind === 'shop'),
+    [shops, orders, depotCoords, territoryFilter]
+  );
+
   return (
     <div className="space-y-6">
       <SectionHeader
         title="Shops & Wholesale Accounts"
         description="Manage registered shops, account status, trade titles, role privileges, credit limits, and shop-specific wholesale rates."
+        actions={
+          <button
+            type="button"
+            onClick={() => setShowTerritoryMap((v) => !v)}
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold rounded-xl border border-[#E9EBEF] dark:border-[#30333A] bg-white dark:bg-[#191B20] hover:border-[var(--accent)]"
+          >
+            <MapPin className="w-3.5 h-3.5 text-[var(--accent)]" />
+            <span>{showTerritoryMap ? 'Hide Territory Map' : 'Show Territory Map'}</span>
+          </button>
+        }
       />
 
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
@@ -182,6 +213,40 @@ export function AdminShopsView({
           icon={<ShieldCheck className="w-4 h-4" />}
         />
       </div>
+
+      {showTerritoryMap && (
+        <div className="card-shell p-5 space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h2 className="text-base font-semibold">Registered Shops Territory Map</h2>
+              <p className="text-xs text-[#858B95]">
+                Tap any shop pin to inspect dues, preview driving distance from Depot HQ, open Street View, or jump to Payments/Chat.
+              </p>
+            </div>
+          </div>
+          <NetworkCoverageMap
+            pins={territoryPins}
+            depot={depotCoords}
+            currencySymbol={settings.currencySymbol}
+            accentColor={settings.accentColor}
+            filter={territoryFilter}
+            onFilterChange={setTerritoryFilter}
+            availableFilters={[
+              { id: 'all', label: 'All Shops' },
+              { id: 'active', label: 'Active' },
+              { id: 'dues', label: 'With Dues' },
+              { id: 'vip', label: 'VIP & Distributors' },
+            ]}
+            heightClass="h-[360px]"
+            onOpenShop={(uid) => {
+              const target = shops.find((s) => s.uid === uid);
+              if (target) openShopModal(target);
+            }}
+            onOpenChat={onOpenChat}
+            onOpenLedger={onOpenLedger}
+          />
+        </div>
+      )}
 
       <div className="card-shell p-5 space-y-4">
         <div className="flex flex-col sm:flex-row gap-3 justify-between">
@@ -261,6 +326,14 @@ export function AdminShopsView({
                       </div>
                     </div>
                     <div className="flex flex-wrap items-center justify-end gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => setMapPreviewShop(shop)}
+                        aria-label={`View gate map for ${shop.shopName || shop.fullName}`}
+                        className="p-2 min-h-[38px] min-w-[38px] rounded-xl border border-[#E9EBEF] dark:border-[#30333A] text-[var(--accent)] flex items-center justify-center"
+                      >
+                        <MapPin className="w-4 h-4" />
+                      </button>
                       <button
                         type="button"
                         onClick={() => openShopModal(shop)}
@@ -356,6 +429,15 @@ export function AdminShopsView({
                       </td>
                       <td className="py-3.5 text-right">
                         <div className="inline-flex items-center gap-1.5">
+                          <button
+                            type="button"
+                            onClick={() => setMapPreviewShop(shop)}
+                            title="View shop location & route from HQ"
+                            aria-label={`View gate map for ${shop.shopName || shop.fullName}`}
+                            className="p-2 rounded-xl text-[#858B95] hover:text-[var(--accent)] hover:bg-[#F7F8FA] dark:hover:bg-[#22252B]"
+                          >
+                            <MapPin className="w-4 h-4" />
+                          </button>
                           <button
                             type="button"
                             onClick={() => openShopModal(shop)}
@@ -637,6 +719,49 @@ export function AdminShopsView({
         )}
       </Modal>
 
+      <Modal
+        open={Boolean(mapPreviewShop)}
+        onClose={() => setMapPreviewShop(null)}
+        title={mapPreviewShop ? `Shop Gate Map · ${mapPreviewShop.shopName || mapPreviewShop.fullName}` : 'Shop Map'}
+        subtitle={mapPreviewShop ? mapPreviewShop.deliveryAddress || mapPreviewShop.shopAddress : undefined}
+        maxWidth="max-w-3xl"
+      >
+        {mapPreviewShop && (() => {
+          const resolved = resolveOrderCoordinates({}, mapPreviewShop, depotCoords);
+          return (
+            <div className="space-y-4">
+              <OrderDeliveryRouteMap
+                target={{
+                  lat: resolved.lat,
+                  lng: resolved.lng,
+                  label: mapPreviewShop.shopName || mapPreviewShop.fullName,
+                  subtitle: mapPreviewShop.businessTitle,
+                  address: mapPreviewShop.deliveryAddress || mapPreviewShop.shopAddress,
+                  pinSource: resolved.source,
+                }}
+                depot={depotCoords}
+                accentColor={settings.accentColor}
+                heightClass="h-[360px]"
+                defaultShowInfoWindow={true}
+              />
+              <div className="flex justify-end gap-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    const target = mapPreviewShop;
+                    setMapPreviewShop(null);
+                    openShopModal(target);
+                  }}
+                  className="px-4 py-2 text-xs font-semibold rounded-xl bg-[var(--accent)] text-[var(--accent-foreground)]"
+                >
+                  Edit Pin &amp; Shop Account
+                </button>
+              </div>
+            </div>
+          );
+        })()}
+      </Modal>
+
       <ConfirmDeleteModal
         open={Boolean(deletingShop)}
         title="Delete Shop Account"
@@ -713,6 +838,8 @@ export function AdminDeliveryRoutesView() {
   const [editRouteNotes, setEditRouteNotes] = useState('');
   const [savingEditRoute, setSavingEditRoute] = useState(false);
   const [deletingRoute, setDeletingRoute] = useState<DeliveryRoute | null>(null);
+  const [activeStopKey, setActiveStopKey] = useState<string | null>(null);
+  const [inspectingRoute, setInspectingRoute] = useState<DeliveryRoute | null>(null);
 
   const rebuildStopsFromSelection = (ids: string[], optimize = true) => {
     const chosen = dispatchableOrders.filter((o) => ids.includes(o.id));
@@ -878,6 +1005,9 @@ export function AdminDeliveryRoutesView() {
               depot={{ lat: settings.depotLat, lng: settings.depotLng, label: settings.brandName }}
               stops={stops}
               accentColor={settings.accentColor}
+              title="Live Multi-Stop Delivery Map"
+              activeStopKey={activeStopKey}
+              onSelectStop={setActiveStopKey}
               onRouteMetrics={(m) =>
                 setRouteMetrics((prev) =>
                   prev.distanceKm === m.distanceKm && prev.durationMin === m.durationMin ? prev : m
@@ -894,10 +1024,17 @@ export function AdminDeliveryRoutesView() {
               <div className="space-y-2">
                 {stops.map((stop, idx) => {
                   const stopShop = usersByUid[stop.shopId];
+                  const stopKey = `${stop.shopId}-${stop.stopIndex}`;
+                  const isFocused = activeStopKey === stopKey;
                   return (
                   <div
                     key={stop.shopId}
-                    className="flex items-center justify-between gap-3 p-3 rounded-2xl border border-[#E9EBEF] dark:border-[#30333A]"
+                    onClick={() => setActiveStopKey(stopKey)}
+                    className={`flex items-center justify-between gap-3 p-3 rounded-2xl border cursor-pointer transition-colors ${
+                      isFocused
+                        ? 'border-[var(--accent)] bg-[var(--accent-soft)]'
+                        : 'border-[#E9EBEF] dark:border-[#30333A] hover:border-[var(--accent)]/60'
+                    }`}
                   >
                     <div className="flex items-center gap-3 min-w-0">
                       <div className="w-7 h-7 rounded-xl bg-[var(--accent)] text-[var(--accent-foreground)] text-xs font-semibold flex items-center justify-center shrink-0 font-mono-num">
@@ -917,7 +1054,7 @@ export function AdminDeliveryRoutesView() {
                         </div>
                       </div>
                     </div>
-                    <div className="flex items-center gap-1 shrink-0">
+                    <div className="flex items-center gap-1 shrink-0" onClick={(e) => e.stopPropagation()}>
                       <button
                         type="button"
                         onClick={() => moveStop(idx, -1)}
@@ -1085,6 +1222,16 @@ export function AdminDeliveryRoutesView() {
                       </td>
                       <td className="py-3.5 text-right">
                         <div className="inline-flex items-center gap-1.5">
+                          <button
+                            type="button"
+                            onClick={() => setInspectingRoute(rt)}
+                            aria-label={`View map for ${rt.routeName}`}
+                            title="View interactive route map"
+                            className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-medium rounded-xl border border-[#E9EBEF] dark:border-[#30333A] text-[var(--accent)] hover:bg-[#F7F8FA] dark:hover:bg-[#22252B]"
+                          >
+                            <MapPin className="w-3.5 h-3.5" />
+                            <span>Map</span>
+                          </button>
                           <button
                             type="button"
                             onClick={() => openEditRoute(rt)}
@@ -1313,6 +1460,30 @@ export function AdminDeliveryRoutesView() {
         )}
       </Modal>
 
+      <Modal
+        open={Boolean(inspectingRoute)}
+        onClose={() => setInspectingRoute(null)}
+        title={inspectingRoute ? `Route Map · ${inspectingRoute.routeName}` : 'Route Map'}
+        subtitle={
+          inspectingRoute
+            ? `Driver: ${inspectingRoute.driverName} · ${inspectingRoute.stops.length} stops · ${
+                inspectingRoute.actualDistanceKm ?? inspectingRoute.estimatedDistanceKm
+              } km`
+            : undefined
+        }
+        maxWidth="max-w-4xl"
+      >
+        {inspectingRoute && (
+          <DeliveryRouteMap
+            depot={{ lat: settings.depotLat, lng: settings.depotLng, label: settings.brandName }}
+            stops={inspectingRoute.stops}
+            accentColor={settings.accentColor}
+            title={inspectingRoute.routeName}
+            heightClass="h-[420px]"
+          />
+        )}
+      </Modal>
+
       <ConfirmDeleteModal
         open={Boolean(deletingRoute)}
         title="Delete Delivery Route"
@@ -1329,3 +1500,4 @@ export function AdminDeliveryRoutesView() {
     </div>
   );
 }
+

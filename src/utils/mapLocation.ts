@@ -173,3 +173,303 @@ export function describeZoomLevel(zoom: number): string {
   if (z >= 8) return 'Regional';
   return 'Country Scale';
 }
+
+export interface DirectionsEndpoint {
+  lat: number;
+  lng: number;
+}
+
+/**
+ * Builds an external Google Maps turn-by-turn driving directions URL between depot and destination.
+ */
+export function buildGoogleMapsDirectionsUrl(
+  origin: DirectionsEndpoint,
+  destination: DirectionsEndpoint
+): string {
+  const safeOrigin = sanitizeCoordinates(origin.lat, origin.lng);
+  const safeDest = sanitizeCoordinates(destination.lat, destination.lng);
+  return `https://www.google.com/maps/dir/?api=1&origin=${safeOrigin.lat},${safeOrigin.lng}&destination=${safeDest.lat},${safeDest.lng}&travelmode=driving`;
+}
+
+export interface ResolvedOrderCoordinates {
+  lat: number;
+  lng: number;
+  source: 'order' | 'shop' | 'depot';
+}
+
+/**
+ * Resolves exact delivery coordinates for an order, preferring order pin -> shop pin -> central depot.
+ */
+export function resolveOrderCoordinates(
+  order: { deliveryLat?: unknown; deliveryLng?: unknown },
+  shop: { deliveryLat?: unknown; deliveryLng?: unknown } | undefined,
+  depot: GeoCoords
+): ResolvedOrderCoordinates {
+  const safeDepot = sanitizeCoordinates(depot.lat, depot.lng);
+  if (isValidCoordinate(order.deliveryLat, order.deliveryLng)) {
+    const coords = sanitizeCoordinates(order.deliveryLat, order.deliveryLng, safeDepot);
+    return { lat: coords.lat, lng: coords.lng, source: 'order' };
+  }
+  if (shop && isValidCoordinate(shop.deliveryLat, shop.deliveryLng)) {
+    const coords = sanitizeCoordinates(shop.deliveryLat, shop.deliveryLng, safeDepot);
+    return { lat: coords.lat, lng: coords.lng, source: 'shop' };
+  }
+  return { lat: safeDepot.lat, lng: safeDepot.lng, source: 'depot' };
+}
+
+export type NetworkPinFilter = 'all' | 'active' | 'pending_orders' | 'dues' | 'vip';
+
+export interface NetworkMapPin {
+  id: string;
+  kind: 'shop' | 'order';
+  shopId: string;
+  orderId?: string;
+  orderNumber?: string;
+  label: string;
+  subtitle: string;
+  address: string;
+  lat: number;
+  lng: number;
+  status: string;
+  role?: string;
+  totalOrders: number;
+  outstandingBalance: number;
+  totalVolume: number;
+  distanceFromDepotKm: number;
+  hasExactPin: boolean;
+}
+
+export interface BuildNetworkPinsInput {
+  users: Array<{
+    uid: string;
+    role: string;
+    accountStatus: string;
+    shopName?: string;
+    fullName: string;
+    businessTitle: string;
+    phone?: string;
+    shopAddress?: string;
+    deliveryAddress?: string;
+    deliveryLat?: number;
+    deliveryLng?: number;
+  }>;
+  orders: Array<{
+    id: string;
+    orderNumber: string;
+    shopId: string;
+    shopName: string;
+    status: string;
+    grandTotal: number;
+    outstandingBalance: number;
+    deliveryAddress: string;
+    deliveryLat?: number;
+    deliveryLng?: number;
+  }>;
+  depot: GeoCoords;
+  filter?: NetworkPinFilter;
+}
+
+/**
+ * Builds normalized map pins for registered shops and incoming/pending orders
+ * with distance from Depot HQ and filter support. Uses plain Records (no Map shadowing).
+ */
+export function buildNetworkMapPins({
+  users,
+  orders,
+  depot,
+  filter = 'all',
+}: BuildNetworkPinsInput): NetworkMapPin[] {
+  const safeDepot = sanitizeCoordinates(depot.lat, depot.lng);
+  const usersById: Record<string, BuildNetworkPinsInput['users'][number]> = {};
+  const shopStatsById: Record<
+    string,
+    { totalOrders: number; outstanding: number; volume: number }
+  > = {};
+
+  for (const u of users) {
+    if (u.role === 'super_admin') continue;
+    usersById[u.uid] = u;
+  }
+
+  for (const o of orders) {
+    const bucket = shopStatsById[o.shopId] ?? { totalOrders: 0, outstanding: 0, volume: 0 };
+    bucket.totalOrders += 1;
+    if (!['Pending', 'Rejected', 'Cancelled', 'Returned'].includes(o.status)) {
+      bucket.volume += o.grandTotal;
+      bucket.outstanding += Math.max(0, o.outstandingBalance || 0);
+    }
+    shopStatsById[o.shopId] = bucket;
+  }
+
+  const pins: NetworkMapPin[] = [];
+
+  if (filter !== 'pending_orders') {
+    for (const u of users) {
+      if (u.role === 'super_admin') continue;
+      const stats = shopStatsById[u.uid] ?? { totalOrders: 0, outstanding: 0, volume: 0 };
+      if (filter === 'active' && u.accountStatus !== 'active') continue;
+      if (filter === 'dues' && stats.outstanding <= 0) continue;
+      if (filter === 'vip' && u.role !== 'vip_shop' && u.role !== 'distributor') continue;
+
+      const hasExactPin = isValidCoordinate(u.deliveryLat, u.deliveryLng);
+      const coords = hasExactPin
+        ? sanitizeCoordinates(u.deliveryLat, u.deliveryLng, safeDepot)
+        : safeDepot;
+
+      pins.push({
+        id: `shop-${u.uid}`,
+        kind: 'shop',
+        shopId: u.uid,
+        label: u.shopName || u.fullName,
+        subtitle: u.businessTitle,
+        address: u.deliveryAddress || u.shopAddress || 'Location pending pin setup',
+        lat: coords.lat,
+        lng: coords.lng,
+        status: u.accountStatus,
+        role: u.role,
+        totalOrders: stats.totalOrders,
+        outstandingBalance: Math.round(stats.outstanding * 100) / 100,
+        totalVolume: Math.round(stats.volume * 100) / 100,
+        distanceFromDepotKm: computeHaversineKm(safeDepot, coords),
+        hasExactPin,
+      });
+    }
+  }
+
+  if (filter === 'all' || filter === 'pending_orders') {
+    for (const o of orders) {
+      if (o.status !== 'Pending' && o.status !== 'Amendment Requested' && o.status !== 'Approved') {
+        continue;
+      }
+      if (filter === 'all' && o.status === 'Approved') continue;
+      const shop = usersById[o.shopId];
+      const resolved = resolveOrderCoordinates(o, shop, safeDepot);
+      pins.push({
+        id: `order-${o.id}`,
+        kind: 'order',
+        shopId: o.shopId,
+        orderId: o.id,
+        orderNumber: o.orderNumber,
+        label: `${o.orderNumber} · ${o.shopName}`,
+        subtitle: `${o.status} Order`,
+        address: o.deliveryAddress || shop?.deliveryAddress || shop?.shopAddress || '',
+        lat: resolved.lat,
+        lng: resolved.lng,
+        status: o.status,
+        totalOrders: 1,
+        outstandingBalance: Math.round((o.outstandingBalance || 0) * 100) / 100,
+        totalVolume: Math.round((o.grandTotal || 0) * 100) / 100,
+        distanceFromDepotKm: computeHaversineKm(safeDepot, resolved),
+        hasExactPin: resolved.source !== 'depot',
+      });
+    }
+  }
+
+  return pins;
+}
+
+export interface DayPlanStopInput {
+  order: {
+    id: string;
+    orderNumber: string;
+    shopId: string;
+    shopName: string;
+    deliveryAddress: string;
+    deliveryLat?: number;
+    deliveryLng?: number;
+  };
+  deliveredDateKey?: string | null;
+}
+
+export interface DayPlanMapStop {
+  stopIndex: number;
+  shopId: string;
+  shopName: string;
+  address: string;
+  lat: number;
+  lng: number;
+  orderIds: string[];
+  orderNumbers: string[];
+  status: 'pending' | 'delivered';
+}
+
+/**
+ * Groups Daily Delivery Plan entries by shop into numbered map stops with resolved coordinates.
+ */
+export function buildDayPlanDeliveryStops(
+  entries: DayPlanStopInput[],
+  usersByUid: Record<string, { deliveryLat?: number; deliveryLng?: number } | undefined>,
+  depot: GeoCoords
+): DayPlanMapStop[] {
+  const safeDepot = sanitizeCoordinates(depot.lat, depot.lng);
+  const grouped: Record<string, DayPlanMapStop> = {};
+  const shopOrder: string[] = [];
+
+  for (const entry of entries) {
+    const shop = usersByUid[entry.order.shopId];
+    const resolved = resolveOrderCoordinates(entry.order, shop, safeDepot);
+    const key = entry.order.shopId || entry.order.id;
+
+    if (!grouped[key]) {
+      shopOrder.push(key);
+      grouped[key] = {
+        stopIndex: shopOrder.length,
+        shopId: entry.order.shopId,
+        shopName: entry.order.shopName,
+        address: entry.order.deliveryAddress,
+        lat: resolved.lat,
+        lng: resolved.lng,
+        orderIds: [entry.order.id],
+        orderNumbers: [entry.order.orderNumber],
+        status: entry.deliveredDateKey ? 'delivered' : 'pending',
+      };
+    } else {
+      grouped[key].orderIds.push(entry.order.id);
+      grouped[key].orderNumbers.push(entry.order.orderNumber);
+      if (!entry.deliveredDateKey) {
+        grouped[key].status = 'pending';
+      }
+    }
+  }
+
+  return shopOrder.map((key) => grouped[key]);
+}
+
+/**
+ * Estimates initial center and zoom level to frame a list of map coordinates cleanly.
+ */
+export function estimateViewportForPoints(
+  points: GeoCoords[],
+  fallback: GeoCoords = DEFAULT_MAP_COORDS
+): { center: GeoCoords; zoom: number } {
+  if (points.length === 0) {
+    return { center: sanitizeCoordinates(fallback.lat, fallback.lng), zoom: 13 };
+  }
+
+  let minLat = 90;
+  let maxLat = -90;
+  let minLng = 180;
+  let maxLng = -180;
+
+  for (const pt of points) {
+    const safe = sanitizeCoordinates(pt.lat, pt.lng, fallback);
+    if (safe.lat < minLat) minLat = safe.lat;
+    if (safe.lat > maxLat) maxLat = safe.lat;
+    if (safe.lng < minLng) minLng = safe.lng;
+    if (safe.lng > maxLng) maxLng = safe.lng;
+  }
+
+  const center = sanitizeCoordinates((minLat + maxLat) / 2, (minLng + maxLng) / 2, fallback);
+  const span = Math.max(maxLat - minLat, maxLng - minLng);
+
+  let zoom = 13;
+  if (points.length === 1 || span < 0.002) zoom = 16;
+  else if (span < 0.02) zoom = 14;
+  else if (span < 0.08) zoom = 12;
+  else if (span < 0.35) zoom = 10;
+  else if (span < 1.5) zoom = 8;
+  else zoom = 6;
+
+  return { center, zoom };
+}
+
