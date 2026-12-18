@@ -10,13 +10,10 @@ import {
   CheckCheck,
   Copy,
   Edit3,
-  FileText,
-  Image as ImageIcon,
   MessageSquare,
   Mic,
   MicOff,
   Package,
-  Paperclip,
   Pin,
   PinOff,
   Plus,
@@ -31,9 +28,9 @@ import {
 import { useApp } from '../../contexts/AppContext';
 import type { AppNotification, ChatMessage } from '../../types';
 import {
-  compressChatImageFile,
   filterChatMessages,
   formatChatBubbleTimestamp,
+  getEmojiReactionEntries,
   groupMessagesByDate,
   QUICK_REACTION_EMOJIS,
   SHOP_QUICK_REPLIES,
@@ -49,6 +46,16 @@ import {
 import { EmptyState, Modal, SectionHeader, UserAvatar } from '../../components/ui/Primitives';
 import { ConfirmDeleteModal } from '../../components/ui/ConfirmDeleteModal';
 import { AdminMessagesDesk } from '../../components/admin/AdminMessagesDesk';
+import {
+  ChatAttachmentModalsAndPickers,
+  PendingAttachmentPreviewBar,
+  type PendingChatAttachment,
+  type SendRichAttachmentParams,
+} from '../../components/chat/ChatAttachmentMenu';
+import {
+  ChatAttachmentMessageContent,
+  shouldRenderFallbackMessageText,
+} from '../../components/chat/ChatAttachmentMessageContent';
 import { resolveEffectiveAvatarUrl } from '../../utils/profileUtils';
 
 export function MessagesView({
@@ -78,6 +85,7 @@ export function MessagesView({
     deleteChatMessage,
     togglePinChatMessage,
     toggleReactChatMessage,
+    votePollOption,
     broadcastChatMessage,
     markConversationRead,
     updateConversationMeta,
@@ -108,6 +116,7 @@ export function MessagesView({
         deleteChatMessage={deleteChatMessage}
         togglePinChatMessage={togglePinChatMessage}
         toggleReactChatMessage={toggleReactChatMessage}
+        votePollOption={votePollOption}
         broadcastChatMessage={broadcastChatMessage}
         markConversationRead={markConversationRead}
         updateConversationMeta={updateConversationMeta}
@@ -134,6 +143,7 @@ function ShopMessagesViewInner({ onBack }: { onBack?: () => void }) {
     deleteChatMessage,
     togglePinChatMessage,
     toggleReactChatMessage,
+    votePollOption,
     markConversationRead,
     subscribeToConversation,
     notifyToast,
@@ -151,13 +161,10 @@ function ShopMessagesViewInner({ onBack }: { onBack?: () => void }) {
   // Composer state
   const [draft, setDraft] = useState('');
   const [linkedOrder, setLinkedOrder] = useState('');
-  const [attachment, setAttachment] = useState<{
-    name: string;
-    type: 'image' | 'pdf';
-    url?: string;
-  } | null>(null);
+  const [attachment, setAttachment] = useState<PendingChatAttachment | null>(null);
   const [attachmentError, setAttachmentError] = useState<string | null>(null);
   const [replyingTo, setReplyingTo] = useState<ChatMessage | null>(null);
+  const [attachMenuOpen, setAttachMenuOpen] = useState(false);
   const [showComposerTools, setShowComposerTools] = useState(false);
   const [isListeningVoice, setIsListeningVoice] = useState(false);
   const [sending, setSending] = useState(false);
@@ -174,13 +181,14 @@ function ShopMessagesViewInner({ onBack }: { onBack?: () => void }) {
 
   const streamEndRef = useRef<HTMLDivElement | null>(null);
   const composerRef = useRef<HTMLTextAreaElement | null>(null);
-  const fileInputRef = useRef<HTMLInputElement | null>(null);
   const recognitionRef = useRef<{ stop: () => void } | null>(null);
 
   useEffect(() => {
     setReplyingTo(null);
     setReactionPickerMsgId(null);
     setShowPinnedList(false);
+    setAttachMenuOpen(false);
+    setShowComposerTools(false);
   }, [activeShopId]);
 
   const adminAvatarUrl =
@@ -313,6 +321,7 @@ function ShopMessagesViewInner({ onBack }: { onBack?: () => void }) {
       setAttachment(null);
       setAttachmentError(null);
       setReplyingTo(null);
+      setAttachMenuOpen(false);
       setShowComposerTools(false);
     } finally {
       setSending(false);
@@ -324,23 +333,50 @@ function ShopMessagesViewInner({ onBack }: { onBack?: () => void }) {
     await submitMessage();
   };
 
-  const handleFilePick = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    e.target.value = '';
-    if (!file) return;
-    setAttachmentError(null);
-    const isPdf = file.type === 'application/pdf' || file.name.toLowerCase().endsWith('.pdf');
-    if (isPdf) {
-      setAttachment({ name: file.name, type: 'pdf' });
-      return;
-    }
-    try {
-      const dataUrl = await compressChatImageFile(file);
-      setAttachment({ name: file.name, type: 'image', url: dataUrl });
-    } catch (err) {
-      setAttachmentError(err instanceof Error ? err.message : 'Unable to attach image.');
-    }
+  const handleSendImmediateAttachment = async (rich: SendRichAttachmentParams) => {
+    if (!activeShopId) return;
+    await sendChatMessage({
+      shopId: activeShopId,
+      shopName: currentUser?.shopName || 'Wholesale Shop',
+      text: rich.text,
+      orderNumber: linkedOrder || undefined,
+      attachmentName: rich.attachmentName,
+      attachmentType: rich.attachmentType,
+      attachmentUrl: rich.attachmentUrl,
+      replyToId: replyingTo?.id,
+      replyToSender: replyingTo
+        ? replyingTo.senderRole === 'super_admin'
+          ? adminDisplayName
+          : shopDisplayName
+        : undefined,
+      replyToText: replyingTo?.text,
+    });
+    setLinkedOrder('');
+    setReplyingTo(null);
   };
+
+  const shopDirectoryContacts = useMemo(() => {
+    const list: { id: string; name: string; org?: string; phone: string; email?: string }[] = [];
+    if (adminUser?.phone || settings.contactPhone) {
+      list.push({
+        id: 'admin-desk',
+        name: adminDisplayName,
+        org: settings.brandName || 'Wholesale Dispatch',
+        phone: adminUser?.phone || settings.contactPhone,
+        email: adminUser?.email || settings.contactEmail,
+      });
+    }
+    if (currentUser?.phone) {
+      list.push({
+        id: currentUser.uid,
+        name: currentUser.ownerName || currentUser.fullName,
+        org: currentUser.shopName || 'My Shop',
+        phone: currentUser.phone,
+        email: currentUser.email,
+      });
+    }
+    return list;
+  }, [adminUser, adminDisplayName, currentUser, settings.brandName, settings.contactEmail, settings.contactPhone]);
 
   const handleVoiceToggle = () => {
     if (isListeningVoice && recognitionRef.current) {
@@ -692,9 +728,7 @@ function ShopMessagesViewInner({ onBack }: { onBack?: () => void }) {
                 {group.messages.map((msg) => {
                   const isMine = msg.senderUid === currentUser?.uid;
                   const linkedOrderObj = msg.orderNumber ? ordersByNumber[msg.orderNumber] : undefined;
-                  const reactionsEntries = Object.entries(msg.reactions || {}).filter(
-                    ([, uids]) => Array.isArray(uids) && uids.length > 0
-                  );
+                  const reactionsEntries = getEmojiReactionEntries(msg.reactions);
                   const isHighlighted = highlightedMsgId === msg.id;
                   const bubbleTime = formatChatBubbleTimestamp(msg.createdAt);
 
@@ -756,44 +790,27 @@ function ShopMessagesViewInner({ onBack }: { onBack?: () => void }) {
                           </div>
                         )}
 
-                        {/* Inline Image Attachment */}
-                        {msg.attachmentUrl && msg.attachmentType === 'image' && (
-                          <button
-                            type="button"
-                            onClick={() =>
-                              setLightboxImage({
-                                url: msg.attachmentUrl!,
-                                name: msg.attachmentName || 'Shared image',
-                              })
-                            }
-                            className="block rounded-xl overflow-hidden border border-black/10 max-w-[260px] hover:opacity-95 transition-opacity"
-                            aria-label={`Preview image ${msg.attachmentName || 'attachment'}`}
-                          >
-                            <img
-                              src={msg.attachmentUrl}
-                              alt={msg.attachmentName || 'Shared image'}
-                              referrerPolicy="no-referrer"
-                              className="w-full max-h-52 object-cover"
-                            />
-                          </button>
-                        )}
+                        {/* Rich Attachment Content (Document, Photo, Camera, Video, Audio, Contact, Poll, Event, Sticker) */}
+                        <ChatAttachmentMessageContent
+                          msg={msg}
+                          isMineBubble={isMine}
+                          currentUid={currentUser?.uid}
+                          onOpenLightbox={setLightboxImage}
+                          onVotePoll={(optionIndex, allowMultiple) =>
+                            void votePollOption(activeShopId, msg.id, optionIndex, allowMultiple)
+                          }
+                          onToggleEventRsvp={() =>
+                            void toggleReactChatMessage(activeShopId, msg.id, 'rsvp:going')
+                          }
+                          onCopyText={(val, label) => {
+                            void navigator.clipboard.writeText(val).then(() => {
+                              notifyToast('info', label || 'Copied to clipboard.');
+                            });
+                          }}
+                        />
 
-                        <p className="leading-relaxed whitespace-pre-wrap break-words">{msg.text}</p>
-
-                        {/* Non-image / filename meta */}
-                        {msg.attachmentName && !msg.attachmentUrl && (
-                          <div
-                            className={`flex items-center gap-1.5 text-xs pt-0.5 ${
-                              isMine ? 'opacity-85' : 'text-[#858B95]'
-                            }`}
-                          >
-                            {msg.attachmentType === 'pdf' ? (
-                              <FileText className="w-3.5 h-3.5" />
-                            ) : (
-                              <ImageIcon className="w-3.5 h-3.5" />
-                            )}
-                            <span className="truncate">{msg.attachmentName}</span>
-                          </div>
+                        {shouldRenderFallbackMessageText(msg) && (
+                          <p className="leading-relaxed whitespace-pre-wrap break-words">{msg.text}</p>
                         )}
 
                         {/* Inline Muted Timestamp Inside Bubble (matching reference) */}
@@ -998,7 +1015,7 @@ function ShopMessagesViewInner({ onBack }: { onBack?: () => void }) {
                 <div className="flex items-center justify-between gap-2">
                   <span className="text-xs font-semibold text-[#17191C] dark:text-[#F5F5F5] flex items-center gap-1.5">
                     <Sparkles className="w-3.5 h-3.5 text-[var(--accent)]" />
-                    <span>Attachments, Orders &amp; Quick Replies</span>
+                    <span>Orders &amp; Quick Replies</span>
                   </span>
                   <button
                     type="button"
@@ -1010,36 +1027,22 @@ function ShopMessagesViewInner({ onBack }: { onBack?: () => void }) {
                   </button>
                 </div>
 
-                <div className="flex flex-wrap items-center gap-2">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setShowComposerTools(false);
-                      fileInputRef.current?.click();
-                    }}
-                    className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium rounded-xl border border-[#E9EBEF] dark:border-[#30333A] bg-[#F7F8FA] dark:bg-[#101114] hover:border-[var(--accent)] transition-colors"
-                  >
-                    <Paperclip className="w-3.5 h-3.5 text-[var(--accent)]" />
-                    <span>Attach Photo / PDF</span>
-                  </button>
-
-                  <select
-                    value={linkedOrder}
-                    onChange={(e) => {
-                      setLinkedOrder(e.target.value);
-                      setShowComposerTools(false);
-                    }}
-                    aria-label="Link order to message"
-                    className="flex-1 min-w-[160px] px-3 py-2 text-xs rounded-xl border border-[#E9EBEF] dark:border-[#30333A] bg-[#F7F8FA] dark:bg-[#101114]"
-                  >
-                    <option value="">Link order reference (optional)</option>
-                    {relevantOrders.map((o) => (
-                      <option key={o.id} value={o.orderNumber}>
-                        {o.orderNumber} ({o.status})
-                      </option>
-                    ))}
-                  </select>
-                </div>
+                <select
+                  value={linkedOrder}
+                  onChange={(e) => {
+                    setLinkedOrder(e.target.value);
+                    setShowComposerTools(false);
+                  }}
+                  aria-label="Link order to message"
+                  className="w-full px-3 py-2 text-xs rounded-xl border border-[#E9EBEF] dark:border-[#30333A] bg-[#F7F8FA] dark:bg-[#101114]"
+                >
+                  <option value="">Link order reference (optional)</option>
+                  {relevantOrders.map((o) => (
+                    <option key={o.id} value={o.orderNumber}>
+                      {o.orderNumber} ({o.status})
+                    </option>
+                  ))}
+                </select>
 
                 <div className="flex flex-wrap gap-1.5">
                   {SHOP_QUICK_REPLIES.map((tpl) => (
@@ -1063,35 +1066,10 @@ function ShopMessagesViewInner({ onBack }: { onBack?: () => void }) {
 
           {/* Pending Attachment Preview */}
           {attachment && (
-            <div className="flex items-center justify-between gap-3 px-3 py-2 rounded-2xl bg-white dark:bg-[#191B20] border border-[#E9EBEF] dark:border-[#30333A]">
-              <div className="flex items-center gap-2.5 min-w-0">
-                {attachment.url && attachment.type === 'image' ? (
-                  <img
-                    src={attachment.url}
-                    alt={attachment.name}
-                    className="w-10 h-10 rounded-lg object-cover border border-[#E9EBEF] dark:border-[#30333A] shrink-0"
-                  />
-                ) : (
-                  <div className="w-9 h-9 rounded-lg bg-[var(--accent-soft)] text-[var(--accent)] flex items-center justify-center shrink-0">
-                    <FileText className="w-4 h-4" />
-                  </div>
-                )}
-                <div className="min-w-0">
-                  <div className="text-xs font-medium truncate">{attachment.name}</div>
-                  <div className="text-[11px] text-[#858B95]">
-                    {attachment.type === 'image' ? 'Image ready to send' : 'Document reference'}
-                  </div>
-                </div>
-              </div>
-              <button
-                type="button"
-                onClick={() => setAttachment(null)}
-                aria-label="Remove attachment"
-                className="p-1.5 rounded-lg text-[#858B95] hover:text-red-500"
-              >
-                <X className="w-3.5 h-3.5" />
-              </button>
-            </div>
+            <PendingAttachmentPreviewBar
+              attachment={attachment}
+              onClear={() => setAttachment(null)}
+            />
           )}
 
           {attachmentError && (
@@ -1103,31 +1081,45 @@ function ShopMessagesViewInner({ onBack }: { onBack?: () => void }) {
             </div>
           )}
 
-          {/* Reference Chat Input Bar: [ (+) ]  [ Message...  (Mic) ]  [  (Send)  ] */}
-          <div className="flex items-end gap-2">
-            <input
-              ref={fileInputRef}
-              type="file"
-              accept="image/*,.pdf"
-              onChange={(e) => void handleFilePick(e)}
-              className="hidden"
+          {/* Reference Chat Input Bar: [ (+) ]  [ Message... (Sparkles) (Mic) ]  [ (Send) ] */}
+          <div className="flex items-end gap-2 relative">
+            <ChatAttachmentModalsAndPickers
+              menuOpen={attachMenuOpen}
+              onCloseMenu={() => setAttachMenuOpen(false)}
+              onStageAttachment={(att) => setAttachment(att)}
+              onSendImmediate={handleSendImmediateAttachment}
+              onAttachmentError={setAttachmentError}
+              availableContacts={shopDirectoryContacts}
+              defaultEventLocation={currentUser?.deliveryAddress || settings.businessAddress}
+              userUid={currentUser?.uid}
+              notifyToast={notifyToast}
             />
+
             <button
               type="button"
-              onClick={() => setShowComposerTools((v) => !v)}
-              aria-label="Attachments, quick replies and link order"
-              aria-expanded={showComposerTools}
-              title="Attach file, quick replies & link order"
-              className={`w-11 h-11 rounded-full flex items-center justify-center shrink-0 transition-colors ${
-                showComposerTools || linkedOrder || attachment
+              data-testid="chat-attach-button"
+              onClick={() => {
+                setShowComposerTools(false);
+                setAttachMenuOpen((v) => !v);
+              }}
+              aria-label="Attach document, photo, camera, audio, contact, poll, event, or sticker"
+              aria-expanded={attachMenuOpen}
+              title="Attach files & media"
+              className={`w-11 h-11 rounded-full flex items-center justify-center shrink-0 transition-all ${
+                attachMenuOpen || attachment
                   ? 'bg-[var(--accent-soft)] border border-[var(--accent)] text-[var(--accent)]'
                   : 'border border-[#E9EBEF] dark:border-[#30333A] bg-white dark:bg-[#191B20] text-[#17191C] dark:text-[#F5F5F5] hover:border-[var(--accent)]'
               }`}
             >
-              <Plus className="w-5 h-5" strokeWidth={2} />
+              <Plus
+                className={`w-5 h-5 transition-transform duration-200 ${
+                  attachMenuOpen ? 'rotate-45' : 'rotate-0'
+                }`}
+                strokeWidth={2}
+              />
             </button>
 
-            <div className="flex-1 min-w-0 flex items-center gap-1 rounded-full border border-[#E9EBEF] dark:border-[#30333A] bg-white dark:bg-[#191B20] pl-4 pr-1.5 py-0.5 min-h-[44px] focus-within:border-[var(--accent)] transition-colors">
+            <div className="flex-1 min-w-0 flex items-center gap-0.5 rounded-full border border-[#E9EBEF] dark:border-[#30333A] bg-white dark:bg-[#191B20] pl-4 pr-1.5 py-0.5 min-h-[44px] focus-within:border-[var(--accent)] transition-colors">
               <div className="flex-1 min-w-0 relative flex items-center">
                 <textarea
                   ref={composerRef}
@@ -1150,6 +1142,24 @@ function ShopMessagesViewInner({ onBack }: { onBack?: () => void }) {
                   </span>
                 )}
               </div>
+
+              <button
+                type="button"
+                onClick={() => {
+                  setAttachMenuOpen(false);
+                  setShowComposerTools((v) => !v);
+                }}
+                aria-label="Quick replies and link order"
+                aria-expanded={showComposerTools}
+                title="Quick replies & link order"
+                className={`w-9 h-9 rounded-full flex items-center justify-center shrink-0 transition-colors ${
+                  showComposerTools || linkedOrder
+                    ? 'text-[var(--accent)] bg-[var(--accent-soft)]'
+                    : 'text-[#374151] dark:text-[#C5CAD3] hover:text-[#17191C] dark:hover:text-white'
+                }`}
+              >
+                <Sparkles className="w-[17px] h-[17px]" />
+              </button>
 
               <button
                 type="button"

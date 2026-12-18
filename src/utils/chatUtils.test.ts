@@ -6,12 +6,20 @@ import {
   computeAdminThreadFilterCounts,
   filterAndSortAdminConversations,
   filterChatMessages,
+  formatBytesSize,
   formatChatBubbleTimestamp,
   formatChatDateLabel,
   formatCompactChatTime,
+  formatDurationSeconds,
   formatRelativeContactTime,
+  getEmojiReactionEntries,
+  getEventRsvpStats,
+  getPollStats,
   groupMessagesByDate,
+  parseChatAttachmentPayload,
   parseMessageTextSegments,
+  serializeChatAttachmentPayload,
+  togglePollVoteMap,
   toggleReactionMap,
 } from './chatUtils';
 
@@ -295,5 +303,58 @@ test('Chat utilities', async (t) => {
     assert.equal(feed[2].title, 'Payment ₹12,500');
     assert.equal(feed[3].title, 'Shop Registered');
     assert.equal(feed[3].subtitle, '9 Days ago');
+  });
+
+  await t.test('serializes and parses structured chat payloads safely', () => {
+    const pollUrl = serializeChatAttachmentPayload({
+      kind: 'poll',
+      question: 'Best morning dispatch slot?',
+      options: ['7 AM', '9 AM', '11 AM'],
+      allowMultiple: false,
+    });
+    const parsedPoll = parseChatAttachmentPayload(pollUrl);
+    assert.equal(parsedPoll?.kind, 'poll');
+    if (parsedPoll?.kind === 'poll') {
+      assert.equal(parsedPoll.question, 'Best morning dispatch slot?');
+      assert.deepEqual(parsedPoll.options, ['7 AM', '9 AM', '11 AM']);
+      assert.equal(parsedPoll.allowMultiple, false);
+    }
+
+    const contactUrl = serializeChatAttachmentPayload({
+      kind: 'contact',
+      name: 'Dispatch Desk',
+      phone: '+91 98765 43210',
+      org: 'Omans HQ',
+    });
+    const parsedContact = parseChatAttachmentPayload(contactUrl);
+    assert.equal(parsedContact?.kind, 'contact');
+
+    assert.equal(parseChatAttachmentPayload('data:image/png;base64,abc'), null);
+    assert.equal(parseChatAttachmentPayload('omans-chat://poll/not-json'), null);
+
+    // Single-choice poll voting clears prior option for same user while keeping emoji reactions
+    const baseReactions = { '👍': ['u1'], 'poll:0': ['u1', 'admin'] };
+    const switched = togglePollVoteMap(baseReactions, 1, 'u1', false);
+    assert.deepEqual(switched['👍'], ['u1']);
+    assert.deepEqual(switched['poll:0'], ['admin']);
+    assert.deepEqual(switched['poll:1'], ['u1']);
+
+    // Multi-choice poll voting accumulates options cleanly
+    const multi1 = togglePollVoteMap(undefined, 0, 'u1', true);
+    const multi2 = togglePollVoteMap(multi1, 2, 'u1', true);
+    const stats = getPollStats(multi2, 3, 'u1');
+    assert.deepEqual(stats.counts, [1, 0, 1]);
+    assert.deepEqual(stats.votedByMe, [true, false, true]);
+    assert.equal(stats.totalVotes, 2);
+
+    // Poll & RSVP keys are hidden from emoji reaction strip
+    const withRsvp = { ...switched, 'rsvp:going': ['u1'] };
+    assert.deepEqual(getEmojiReactionEntries(withRsvp), [['👍', ['u1']]]);
+    assert.deepEqual(getEventRsvpStats(withRsvp, 'u1'), { goingCount: 1, goingByMe: true });
+
+    assert.equal(formatBytesSize(512), '512 B');
+    assert.equal(formatBytesSize(1536), '1.5 KB');
+    assert.equal(formatBytesSize(2 * 1024 * 1024), '2.0 MB');
+    assert.equal(formatDurationSeconds(75), '1:15');
   });
 });

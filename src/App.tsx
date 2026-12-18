@@ -105,6 +105,7 @@ import { AdminLowStockAlertModal } from './components/admin/AdminLowStockAlertMo
 import { ACCENT_THEME_PRESETS, normalizeHexColor } from './utils/themeColor';
 import { resolveBrandLogoUrl } from './utils/brandLogo';
 import { readLastSessionRole } from './utils/publicCatalogCache';
+import { readUserDataSnapshot, updateUserSnapshotTab } from './utils/userPersistence';
 import {
   extractGooglePhotoUrl,
   getUserInitials,
@@ -283,6 +284,41 @@ function AppShell() {
     window.addEventListener('popstate', onPopState);
     return () => window.removeEventListener('popstate', onPopState);
   }, [isSuperAdmin]);
+
+  const lastRestoredUidRef = useRef<string | null>(null);
+
+  // Restore signed-in user's last active workspace tab across sign-out -> sign-in
+  useEffect(() => {
+    if (!isSignedIn || !currentUser?.uid) {
+      lastRestoredUidRef.current = null;
+      return;
+    }
+    if (lastRestoredUidRef.current === currentUser.uid) {
+      return;
+    }
+    lastRestoredUidRef.current = currentUser.uid;
+    if (new URLSearchParams(window.location.search).get('product')) {
+      return;
+    }
+    const snap = readUserDataSnapshot(currentUser.uid);
+    const savedTab = snap?.lastActiveTab;
+    if (!savedTab || savedTab === 'shop-product-detail') return;
+    if (isSuperAdmin && !savedTab.startsWith('shop-')) {
+      setActiveTab(savedTab);
+    } else if (!isSuperAdmin && SHOP_ALLOWED_TABS.has(savedTab)) {
+      setActiveTab(savedTab);
+    }
+  }, [isSignedIn, currentUser?.uid, isSuperAdmin]);
+
+  // Persist current signed-in user's active tab until sign-out -> re-sign-in or full web reset
+  useEffect(() => {
+    if (!isSignedIn || !currentUser?.uid) return;
+    if (lastRestoredUidRef.current !== currentUser.uid) return;
+    if (activeTab === 'shop-product-detail') return;
+    if (isSuperAdmin && activeTab.startsWith('shop-')) return;
+    if (!isSuperAdmin && !SHOP_ALLOWED_TABS.has(activeTab)) return;
+    updateUserSnapshotTab(currentUser.uid, activeTab);
+  }, [isSignedIn, currentUser?.uid, isSuperAdmin, activeTab]);
 
   // Strict role-based route enforcement & smooth guest-to-signed-in handoff
   useEffect(() => {

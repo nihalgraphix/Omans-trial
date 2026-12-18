@@ -23,11 +23,16 @@ describe('Safe App Cache Manager', () => {
     assert.equal(isProtectedStorageKey('theme'), true);
     assert.equal(isProtectedStorageKey(AUTO_BACKUP_STORAGE_KEY), true);
     assert.equal(isProtectedStorageKey(AUTO_JUNK_CLEANUP_STORAGE_KEY), true);
+    assert.equal(isProtectedStorageKey('omans_user_data_v1_shop123'), true);
+    assert.equal(isProtectedStorageKey('omans_chat_custom_stickers_v1_shop123'), true);
+    assert.equal(isProtectedStorageKey('omans_google_photo_v1_shop123'), true);
 
     assert.equal(isDisposableCacheKey('firebase:authUser:AIza:[DEFAULT]'), false);
     assert.equal(isDisposableCacheKey('verve_theme'), false);
     assert.equal(isDisposableCacheKey(AUTO_BACKUP_STORAGE_KEY), false);
     assert.equal(isDisposableCacheKey(AUTO_JUNK_CLEANUP_STORAGE_KEY), false);
+    assert.equal(isDisposableCacheKey('omans_user_data_v1_shop123'), false);
+    assert.equal(isDisposableCacheKey('omans_chat_custom_stickers_v1_shop123'), false);
   });
 
   it('preserves recent brand & accent startup caches when preserveRecentStartupCache is enabled', () => {

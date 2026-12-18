@@ -378,6 +378,18 @@ export interface Conversation {
   updatedAt: string;
 }
 
+export type ChatAttachmentType =
+  | 'image'
+  | 'pdf'
+  | 'document'
+  | 'video'
+  | 'camera'
+  | 'audio'
+  | 'contact'
+  | 'poll'
+  | 'event'
+  | 'sticker';
+
 export interface ChatMessage {
   id: string;
   senderUid: string;
@@ -386,7 +398,7 @@ export interface ChatMessage {
   text: string;
   orderNumber?: string;
   attachmentName?: string;
-  attachmentType?: 'image' | 'pdf';
+  attachmentType?: ChatAttachmentType;
   attachmentUrl?: string;
   replyToId?: string;
   replyToSender?: string;

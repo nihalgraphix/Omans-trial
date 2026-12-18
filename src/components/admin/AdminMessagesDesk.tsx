@@ -15,7 +15,6 @@ import {
   Flag,
   FolderCheck,
   FolderOpen,
-  Image as ImageIcon,
   Info,
   ListFilter,
   Mail,
@@ -47,6 +46,7 @@ import {
 } from 'lucide-react';
 import type {
   AppNotification,
+  ChatAttachmentType,
   ChatMessage,
   Conversation,
   Order,
@@ -60,13 +60,13 @@ import {
   ADMIN_TEAM_ASSIGNEES,
   buildShopActivityFeed,
   COMPOSER_QUICK_EMOJIS,
-  compressChatImageFile,
   computeAdminThreadFilterCounts,
   filterAndSortAdminConversations,
   filterChatMessages,
   formatCompactChatTime,
   formatMessageFooterTime,
   formatRelativeContactTime,
+  getEmojiReactionEntries,
   groupMessagesByDate,
   parseMessageTextSegments,
   QUICK_REACTION_EMOJIS,
@@ -78,6 +78,16 @@ import { resolveOrderCoordinates } from '../../utils/mapLocation';
 import { OrderDeliveryRouteMap } from '../maps/DetailedMapViews';
 import { Modal, UserAvatar } from '../ui/Primitives';
 import { ConfirmDeleteModal } from '../ui/ConfirmDeleteModal';
+import {
+  ChatAttachmentModalsAndPickers,
+  PendingAttachmentPreviewBar,
+  type PendingChatAttachment,
+  type SendRichAttachmentParams,
+} from '../chat/ChatAttachmentMenu';
+import {
+  ChatAttachmentMessageContent,
+  shouldRenderFallbackMessageText,
+} from '../chat/ChatAttachmentMessageContent';
 import { resolveEffectiveAvatarUrl } from '../../utils/profileUtils';
 
 export interface AdminMessagesDeskProps {
@@ -100,7 +110,7 @@ export interface AdminMessagesDeskProps {
     text: string;
     orderNumber?: string;
     attachmentName?: string;
-    attachmentType?: 'image' | 'pdf';
+    attachmentType?: ChatAttachmentType;
     attachmentUrl?: string;
     replyToId?: string;
     replyToSender?: string;
@@ -110,6 +120,12 @@ export interface AdminMessagesDeskProps {
   deleteChatMessage: (shopId: string, messageId: string) => Promise<void>;
   togglePinChatMessage: (shopId: string, messageId: string, pinned: boolean) => Promise<void>;
   toggleReactChatMessage: (shopId: string, messageId: string, emoji: string) => Promise<void>;
+  votePollOption: (
+    shopId: string,
+    messageId: string,
+    optionIndex: number,
+    allowMultiple: boolean
+  ) => Promise<void>;
   broadcastChatMessage: (params: { shopIds: string[]; text: string }) => Promise<number>;
   markConversationRead: (shopId: string) => Promise<void>;
   updateConversationMeta: (
@@ -160,6 +176,7 @@ export function AdminMessagesDesk({
   deleteChatMessage,
   togglePinChatMessage,
   toggleReactChatMessage,
+  votePollOption,
   broadcastChatMessage,
   markConversationRead,
   updateConversationMeta,
@@ -190,13 +207,10 @@ export function AdminMessagesDesk({
   // Composer state
   const [draft, setDraft] = useState('');
   const [linkedOrder, setLinkedOrder] = useState('');
-  const [attachment, setAttachment] = useState<{
-    name: string;
-    type: 'image' | 'pdf';
-    url?: string;
-  } | null>(null);
+  const [attachment, setAttachment] = useState<PendingChatAttachment | null>(null);
   const [attachmentError, setAttachmentError] = useState<string | null>(null);
   const [replyingTo, setReplyingTo] = useState<ChatMessage | null>(null);
+  const [attachMenuOpen, setAttachMenuOpen] = useState(false);
   const [plusMenuOpen, setPlusMenuOpen] = useState(false);
   const [isListeningVoice, setIsListeningVoice] = useState(false);
   const [sending, setSending] = useState(false);
@@ -229,7 +243,6 @@ export function AdminMessagesDesk({
 
   const streamEndRef = useRef<HTMLDivElement | null>(null);
   const composerRef = useRef<HTMLTextAreaElement | null>(null);
-  const fileInputRef = useRef<HTMLInputElement | null>(null);
   const recognitionRef = useRef<{ stop: () => void } | null>(null);
 
   useEffect(() => {
@@ -261,6 +274,7 @@ export function AdminMessagesDesk({
     setReactionPickerMsgId(null);
     setShowPinnedList(false);
     setAssigneeMenuOpen(false);
+    setAttachMenuOpen(false);
     setPlusMenuOpen(false);
     setEditingNote(false);
     setShowOpenOrdersPreview(false);
@@ -456,6 +470,7 @@ export function AdminMessagesDesk({
       setAttachment(null);
       setAttachmentError(null);
       setReplyingTo(null);
+      setAttachMenuOpen(false);
       setPlusMenuOpen(false);
     } finally {
       setSending(false);
@@ -467,23 +482,56 @@ export function AdminMessagesDesk({
     await submitMessage();
   };
 
-  const handleFilePick = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    e.target.value = '';
-    if (!file) return;
-    setAttachmentError(null);
-    const isPdf = file.type === 'application/pdf' || file.name.toLowerCase().endsWith('.pdf');
-    if (isPdf) {
-      setAttachment({ name: file.name, type: 'pdf' });
+  const handleSendImmediateAttachment = async (rich: SendRichAttachmentParams) => {
+    if (!selectedShopId) return;
+    if (activeConversation?.blocked) {
+      notifyToast('error', 'Unblock this shop before sending new messages.');
       return;
     }
-    try {
-      const dataUrl = await compressChatImageFile(file);
-      setAttachment({ name: file.name, type: 'image', url: dataUrl });
-    } catch (err) {
-      setAttachmentError(err instanceof Error ? err.message : 'Unable to attach image.');
-    }
+    await sendChatMessage({
+      shopId: selectedShopId,
+      shopName: activeShopName,
+      text: rich.text,
+      orderNumber: linkedOrder || undefined,
+      attachmentName: rich.attachmentName,
+      attachmentType: rich.attachmentType,
+      attachmentUrl: rich.attachmentUrl,
+      replyToId: replyingTo?.id,
+      replyToSender: replyingTo
+        ? replyingTo.senderRole === 'super_admin'
+          ? companyLabel
+          : activeShopName
+        : undefined,
+      replyToText: replyingTo?.text,
+    });
+    setLinkedOrder('');
+    setReplyingTo(null);
   };
+
+  const adminDirectoryContacts = useMemo(() => {
+    const list: { id: string; name: string; org?: string; phone: string; email?: string }[] = [];
+    if (currentUser?.phone || settings.contactPhone) {
+      list.push({
+        id: 'admin-self',
+        name: adminDisplayName,
+        org: settings.brandName || 'Headquarters',
+        phone: currentUser?.phone || settings.contactPhone,
+        email: currentUser?.email || settings.contactEmail,
+      });
+    }
+    shops.forEach((s) => {
+      if (s.phone) {
+        list.push({
+          id: s.uid,
+          name: s.shopName || s.fullName,
+          org: s.ownerName || s.businessTitle,
+          phone: s.phone,
+          email: s.email,
+        });
+      }
+    });
+    return list;
+  }, [adminDisplayName, currentUser, settings.brandName, settings.contactEmail, settings.contactPhone, shops]);
 
   const handleVoiceToggle = () => {
     if (isListeningVoice && recognitionRef.current) {
@@ -1770,9 +1818,7 @@ export function AdminMessagesDesk({
                     const linkedOrderObj = msg.orderNumber
                       ? ordersByNumber[msg.orderNumber]
                       : undefined;
-                    const reactionsEntries = Object.entries(msg.reactions || {}).filter(
-                      ([, uids]) => Array.isArray(uids) && uids.length > 0
-                    );
+                    const reactionsEntries = getEmojiReactionEntries(msg.reactions);
                     const isHighlighted = highlightedMsgId === msg.id;
                     const bubbleTopTime = new Date(msg.createdAt).toLocaleTimeString([], {
                       hour: '2-digit',
@@ -1851,60 +1897,55 @@ export function AdminMessagesDesk({
                                 </button>
                               )}
 
-                              {/* Inline Image Preview */}
-                              {msg.attachmentUrl && msg.attachmentType === 'image' && (
-                                <button
-                                  type="button"
-                                  onClick={() =>
-                                    setLightboxImage({
-                                      url: msg.attachmentUrl!,
-                                      name: msg.attachmentName || 'Shared image',
-                                    })
-                                  }
-                                  className="block rounded-xl overflow-hidden border border-black/10 max-w-[260px] hover:opacity-95 transition-opacity"
-                                >
-                                  <img
-                                    src={msg.attachmentUrl}
-                                    alt={msg.attachmentName || 'Shared image'}
-                                    referrerPolicy="no-referrer"
-                                    className="w-full max-h-52 object-cover"
-                                  />
-                                </button>
-                              )}
+                              {/* Rich Attachment Content */}
+                              <ChatAttachmentMessageContent
+                                msg={msg}
+                                isMineBubble={isCompanyMsg}
+                                currentUid={currentUser?.uid}
+                                onOpenLightbox={setLightboxImage}
+                                onVotePoll={(optionIndex, allowMultiple) =>
+                                  void votePollOption(
+                                    selectedShopId,
+                                    msg.id,
+                                    optionIndex,
+                                    allowMultiple
+                                  )
+                                }
+                                onToggleEventRsvp={() =>
+                                  void toggleReactChatMessage(
+                                    selectedShopId,
+                                    msg.id,
+                                    'rsvp:going'
+                                  )
+                                }
+                                onCopyText={(val, label) => void handleCopy(val, label)}
+                              />
 
                               {/* Message Body with Linkified URLs/Emails */}
-                              <p className="leading-relaxed whitespace-pre-wrap break-words">
-                                {renderMessageText(msg.text)}
-                              </p>
+                              {shouldRenderFallbackMessageText(msg) && (
+                                <p className="leading-relaxed whitespace-pre-wrap break-words">
+                                  {renderMessageText(msg.text)}
+                                </p>
+                              )}
 
-                              {/* Attachment / Order Reference Chips (Matching reference white pill chips) */}
-                              {(msg.orderNumber || (msg.attachmentName && !msg.attachmentUrl)) && (
+                              {/* Order Reference Chips */}
+                              {msg.orderNumber && (
                                 <div className="flex flex-wrap items-center gap-2 pt-0.5">
-                                  {msg.orderNumber && (
-                                    <button
-                                      type="button"
-                                      onClick={() => {
-                                        if (onNavigate) onNavigate('orders');
-                                      }}
-                                      className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-white dark:bg-[#16181D] border border-[#E5E7EB] dark:border-[#323642] text-xs font-medium text-[#17191C] dark:text-[#F5F6F8] hover:border-[var(--accent)] transition-colors shadow-2xs"
-                                    >
-                                      <Paperclip className="w-3 h-3 text-[#6B7280]" />
-                                      <span className="font-mono-num">{msg.orderNumber}</span>
-                                      {linkedOrderObj && (
-                                        <span className="text-[11px] text-[#6B7280] dark:text-[#9CA3AF]">
-                                          · {linkedOrderObj.status}
-                                        </span>
-                                      )}
-                                    </button>
-                                  )}
-                                  {msg.attachmentName && !msg.attachmentUrl && (
-                                    <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-white dark:bg-[#16181D] border border-[#E5E7EB] dark:border-[#323642] text-xs font-medium text-[#17191C] dark:text-[#F5F6F8] shadow-2xs">
-                                      <Paperclip className="w-3 h-3 text-[#6B7280]" />
-                                      <span className="truncate max-w-[180px]">
-                                        {msg.attachmentName}
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      if (onNavigate) onNavigate('orders');
+                                    }}
+                                    className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-white dark:bg-[#16181D] border border-[#E5E7EB] dark:border-[#323642] text-xs font-medium text-[#17191C] dark:text-[#F5F6F8] hover:border-[var(--accent)] transition-colors shadow-2xs"
+                                  >
+                                    <Paperclip className="w-3 h-3 text-[#6B7280]" />
+                                    <span className="font-mono-num">{msg.orderNumber}</span>
+                                    {linkedOrderObj && (
+                                      <span className="text-[11px] text-[#6B7280] dark:text-[#9CA3AF]">
+                                        · {linkedOrderObj.status}
                                       </span>
-                                    </span>
-                                  )}
+                                    )}
+                                  </button>
                                 </div>
                               )}
                             </div>
@@ -2082,8 +2123,8 @@ export function AdminMessagesDesk({
               </div>
             )}
 
-            {/* Reply / Linked Order / Pending Attachment Strip */}
-            {(replyingTo || linkedOrder || attachment) && (
+            {/* Reply / Linked Order Strip */}
+            {(replyingTo || linkedOrder) && (
               <div className="flex flex-wrap items-center gap-2">
                 {replyingTo && (
                   <div className="flex items-center gap-2 px-3 py-1.5 rounded-xl bg-[#F4F5F7] dark:bg-[#1E2128] text-xs max-w-full">
@@ -2116,26 +2157,14 @@ export function AdminMessagesDesk({
                     </button>
                   </div>
                 )}
-
-                {attachment && (
-                  <div className="inline-flex items-center gap-2 px-3 py-1.5 rounded-xl bg-[#F4F5F7] dark:bg-[#1E2128] text-xs">
-                    {attachment.type === 'image' ? (
-                      <ImageIcon className="w-3.5 h-3.5 text-[var(--accent)]" />
-                    ) : (
-                      <FileText className="w-3.5 h-3.5 text-[var(--accent)]" />
-                    )}
-                    <span className="truncate max-w-[180px] font-medium">{attachment.name}</span>
-                    <button
-                      type="button"
-                      onClick={() => setAttachment(null)}
-                      aria-label="Remove attachment"
-                      className="text-[#858B95] hover:text-red-500"
-                    >
-                      <X className="w-3.5 h-3.5" />
-                    </button>
-                  </div>
-                )}
               </div>
+            )}
+
+            {attachment && (
+              <PendingAttachmentPreviewBar
+                attachment={attachment}
+                onClear={() => setAttachment(null)}
+              />
             )}
 
             {attachmentError && (
@@ -2147,20 +2176,32 @@ export function AdminMessagesDesk({
               </div>
             )}
 
-            {/* Reference Chat Input Bar: [ (+) ]  [ Message...  (Mic) ]  [  (Send)  ] */}
+            {/* Reference Chat Input Bar: [ (+) ]  [ Message... (Sparkles) (Mic) ]  [ (Send) ] */}
             <div className="flex items-end gap-2 relative">
-              {/* Upward + Quick Insert Popover (Attachments, Emojis, Orders, Balance, Quick Replies) */}
+              <ChatAttachmentModalsAndPickers
+                menuOpen={attachMenuOpen}
+                onCloseMenu={() => setAttachMenuOpen(false)}
+                onStageAttachment={(att) => setAttachment(att)}
+                onSendImmediate={handleSendImmediateAttachment}
+                onAttachmentError={setAttachmentError}
+                availableContacts={adminDirectoryContacts}
+                defaultEventLocation={activeShop?.deliveryAddress || settings.businessAddress}
+                userUid={currentUser?.uid}
+                notifyToast={notifyToast}
+              />
+
+              {/* Upward Quick Insert Popover (Balance Summary, Orders, Emojis, Quick Replies) */}
               {plusMenuOpen && (
                 <>
                   <div
                     className="fixed inset-0 z-20"
                     onClick={() => setPlusMenuOpen(false)}
                   />
-                  <div className="absolute bottom-full left-0 right-0 sm:right-auto sm:w-[440px] mb-2 rounded-2xl bg-white dark:bg-[#1B1E26] border border-[#E6E8EC] dark:border-[#2E323C] shadow-2xl p-3.5 z-30 space-y-3">
+                  <div className="absolute bottom-full right-0 sm:right-auto sm:left-12 mb-2 w-full sm:w-[440px] rounded-2xl bg-white dark:bg-[#1B1E26] border border-[#E6E8EC] dark:border-[#2E323C] shadow-2xl p-3.5 z-30 space-y-3">
                     <div className="flex items-center justify-between gap-2">
                       <span className="text-xs font-semibold text-[#17191C] dark:text-[#F5F6F8] flex items-center gap-1.5">
                         <Sparkles className="w-3.5 h-3.5 text-[var(--accent)]" />
-                        Quick Insert &amp; Attachments
+                        Quick Insert, Orders &amp; Replies
                       </span>
                       <button
                         type="button"
@@ -2173,18 +2214,6 @@ export function AdminMessagesDesk({
                     </div>
 
                     <div className="flex flex-wrap items-center gap-2">
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setPlusMenuOpen(false);
-                          fileInputRef.current?.click();
-                        }}
-                        className="inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium rounded-lg border border-[#E6E8EC] dark:border-[#2E323C] bg-[#F8F9FB] dark:bg-[#14161B] hover:border-[var(--accent)] text-[#17191C] dark:text-[#F5F6F8]"
-                      >
-                        <Paperclip className="w-3.5 h-3.5 text-[var(--accent)]" />
-                        <span>Attach Photo / PDF</span>
-                      </button>
-
                       <button
                         type="button"
                         onClick={handleInsertLedgerSummary}
@@ -2257,33 +2286,34 @@ export function AdminMessagesDesk({
                 </>
               )}
 
-              <input
-                ref={fileInputRef}
-                type="file"
-                accept="image/*,.pdf"
-                onChange={(e) => void handleFilePick(e)}
-                className="hidden"
-              />
-
-              {/* Left Standalone Circular + Button */}
+              {/* Left Standalone Circular + Button -> Opens 8-item WhatsApp Attachment Popup */}
               <button
                 type="button"
+                data-testid="chat-attach-button"
                 disabled={!activeShop || Boolean(activeConversation?.blocked)}
-                onClick={() => setPlusMenuOpen((v) => !v)}
-                aria-label="Insert attachment, emoji, quick reply, or order reference"
-                aria-expanded={plusMenuOpen}
-                title="Attachments, quick replies & order link"
-                className={`w-11 h-11 rounded-full flex items-center justify-center shrink-0 transition-colors disabled:opacity-40 ${
-                  plusMenuOpen || linkedOrder || attachment
+                onClick={() => {
+                  setPlusMenuOpen(false);
+                  setAttachMenuOpen((v) => !v);
+                }}
+                aria-label="Attach document, photo, camera, audio, contact, poll, event, or sticker"
+                aria-expanded={attachMenuOpen}
+                title="Attach files & media"
+                className={`w-11 h-11 rounded-full flex items-center justify-center shrink-0 transition-all disabled:opacity-40 ${
+                  attachMenuOpen || attachment
                     ? 'bg-[var(--accent-soft)] border border-[var(--accent)] text-[var(--accent)]'
                     : 'bg-[#F4F5F7] dark:bg-[#22252B] border border-[#E6E8EC] dark:border-[#2E323C] text-[#17191C] dark:text-[#F5F6F8] hover:border-[var(--accent)]'
                 }`}
               >
-                <Plus className="w-5 h-5" strokeWidth={2} />
+                <Plus
+                  className={`w-5 h-5 transition-transform duration-200 ${
+                    attachMenuOpen ? 'rotate-45' : 'rotate-0'
+                  }`}
+                  strokeWidth={2}
+                />
               </button>
 
-              {/* Center Rounded Message Pill + Inline Voice Mic */}
-              <div className="flex-1 min-w-0 flex items-center gap-1 rounded-full bg-[#F4F5F7] dark:bg-[#22252B] border border-[#E6E8EC] dark:border-[#2E323C] pl-4 pr-1.5 py-0.5 min-h-[44px] focus-within:border-[var(--accent)] focus-within:bg-white dark:focus-within:bg-[#191B20] transition-colors">
+              {/* Center Rounded Message Pill + Quick Insert + Inline Voice Mic */}
+              <div className="flex-1 min-w-0 flex items-center gap-0.5 rounded-full bg-[#F4F5F7] dark:bg-[#22252B] border border-[#E6E8EC] dark:border-[#2E323C] pl-4 pr-1.5 py-0.5 min-h-[44px] focus-within:border-[var(--accent)] focus-within:bg-white dark:focus-within:bg-[#191B20] transition-colors">
                 <textarea
                   ref={composerRef}
                   rows={1}
@@ -2304,6 +2334,25 @@ export function AdminMessagesDesk({
                   aria-label="Type your message"
                   className="flex-1 min-w-0 w-full py-2 text-base sm:text-sm bg-transparent border-0 text-[#17191C] dark:text-[#F5F6F8] placeholder:text-[#8E939E] resize-none min-h-[40px] max-h-24 outline-none disabled:opacity-50 leading-snug"
                 />
+
+                <button
+                  type="button"
+                  disabled={!activeShop || Boolean(activeConversation?.blocked)}
+                  onClick={() => {
+                    setAttachMenuOpen(false);
+                    setPlusMenuOpen((v) => !v);
+                  }}
+                  aria-label="Quick replies, emojis, and order reference"
+                  aria-expanded={plusMenuOpen}
+                  title="Quick replies, emojis & link order"
+                  className={`w-9 h-9 rounded-full flex items-center justify-center shrink-0 transition-colors disabled:opacity-40 ${
+                    plusMenuOpen || linkedOrder
+                      ? 'text-[var(--accent)] bg-[var(--accent-soft)]'
+                      : 'text-[#374151] dark:text-[#C5CAD3] hover:text-[#17191C] dark:hover:text-white'
+                  }`}
+                >
+                  <Sparkles className="w-[17px] h-[17px]" />
+                </button>
 
                 <button
                   type="button"

@@ -455,3 +455,288 @@ export function compressChatImageFile(file: File): Promise<string> {
     reader.readAsDataURL(file);
   });
 }
+
+export const MAX_CHAT_MEDIA_DATA_URL_CHARS = 180_000;
+export const MAX_CHAT_STICKER_DATA_URL_CHARS = 65_000;
+
+export type ChatAttachmentMenuActionId =
+  | 'document'
+  | 'photos_videos'
+  | 'camera'
+  | 'audio'
+  | 'contact'
+  | 'poll'
+  | 'event'
+  | 'sticker';
+
+export interface ContactAttachmentPayload {
+  kind: 'contact';
+  name: string;
+  phone: string;
+  org?: string;
+  email?: string;
+}
+
+export interface PollAttachmentPayload {
+  kind: 'poll';
+  question: string;
+  options: string[];
+  allowMultiple: boolean;
+}
+
+export interface EventAttachmentPayload {
+  kind: 'event';
+  title: string;
+  date: string;
+  time?: string;
+  location?: string;
+  notes?: string;
+}
+
+export interface StickerAttachmentPayload {
+  kind: 'sticker';
+  id: string;
+  label: string;
+  emoji?: string;
+  imageUrl?: string;
+  accent?: string;
+}
+
+export interface FileMetaAttachmentPayload {
+  kind: 'filemeta';
+  mediaType: 'document' | 'audio' | 'video';
+  name: string;
+  sizeBytes: number;
+  mime?: string;
+  durationSec?: number;
+  posterUrl?: string;
+}
+
+export type ChatStructuredPayload =
+  | ContactAttachmentPayload
+  | PollAttachmentPayload
+  | EventAttachmentPayload
+  | StickerAttachmentPayload
+  | FileMetaAttachmentPayload;
+
+const CHAT_PAYLOAD_PREFIX = 'omans-chat://';
+
+export function serializeChatAttachmentPayload(payload: ChatStructuredPayload): string {
+  return `${CHAT_PAYLOAD_PREFIX}${payload.kind}/${JSON.stringify(payload)}`;
+}
+
+export function parseChatAttachmentPayload(url?: string): ChatStructuredPayload | null {
+  if (!url || !url.startsWith(CHAT_PAYLOAD_PREFIX)) return null;
+  const rest = url.slice(CHAT_PAYLOAD_PREFIX.length);
+  const slashIdx = rest.indexOf('/');
+  if (slashIdx === -1) return null;
+  const jsonPart = rest.slice(slashIdx + 1);
+  try {
+    const parsed = JSON.parse(jsonPart) as Partial<ChatStructuredPayload>;
+    if (!parsed || typeof parsed !== 'object' || typeof parsed.kind !== 'string') return null;
+    if (
+      parsed.kind === 'contact' &&
+      typeof parsed.name === 'string' &&
+      typeof parsed.phone === 'string'
+    ) {
+      return parsed as ContactAttachmentPayload;
+    }
+    if (
+      parsed.kind === 'poll' &&
+      typeof parsed.question === 'string' &&
+      Array.isArray(parsed.options)
+    ) {
+      return parsed as PollAttachmentPayload;
+    }
+    if (
+      parsed.kind === 'event' &&
+      typeof parsed.title === 'string' &&
+      typeof parsed.date === 'string'
+    ) {
+      return parsed as EventAttachmentPayload;
+    }
+    if (
+      parsed.kind === 'sticker' &&
+      typeof parsed.id === 'string' &&
+      typeof parsed.label === 'string'
+    ) {
+      return parsed as StickerAttachmentPayload;
+    }
+    if (
+      parsed.kind === 'filemeta' &&
+      typeof parsed.name === 'string' &&
+      typeof parsed.sizeBytes === 'number'
+    ) {
+      return parsed as FileMetaAttachmentPayload;
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}
+
+export function togglePollVoteMap(
+  existing: Record<string, string[]> | undefined,
+  optionIndex: number,
+  uid: string,
+  allowMultiple: boolean
+): Record<string, string[]> {
+  const next: Record<string, string[]> = {};
+  if (existing) {
+    Object.entries(existing).forEach(([k, list]) => {
+      if (Array.isArray(list) && list.length > 0) {
+        next[k] = [...list];
+      }
+    });
+  }
+  const targetKey = `poll:${optionIndex}`;
+  const currentForOption = next[targetKey] ?? [];
+  const alreadyVotedTarget = currentForOption.includes(uid);
+
+  if (!allowMultiple) {
+    Object.keys(next).forEach((key) => {
+      if (key.startsWith('poll:')) {
+        const filtered = next[key].filter((id) => id !== uid);
+        if (filtered.length === 0) {
+          delete next[key];
+        } else {
+          next[key] = filtered;
+        }
+      }
+    });
+    if (!alreadyVotedTarget) {
+      next[targetKey] = [...(next[targetKey] ?? []), uid];
+    }
+    return next;
+  }
+
+  if (alreadyVotedTarget) {
+    const filtered = currentForOption.filter((id) => id !== uid);
+    if (filtered.length === 0) {
+      delete next[targetKey];
+    } else {
+      next[targetKey] = filtered;
+    }
+  } else {
+    next[targetKey] = [...currentForOption, uid];
+  }
+  return next;
+}
+
+export function getPollStats(
+  reactions: Record<string, string[]> | undefined,
+  optionCount: number,
+  currentUid?: string
+): {
+  counts: number[];
+  votedByMe: boolean[];
+  totalVotes: number;
+} {
+  const counts: number[] = [];
+  const votedByMe: boolean[] = [];
+  let totalVotes = 0;
+
+  for (let i = 0; i < optionCount; i++) {
+    const voters = Array.isArray(reactions?.[`poll:${i}`]) ? reactions![`poll:${i}`] : [];
+    counts.push(voters.length);
+    totalVotes += voters.length;
+    votedByMe.push(Boolean(currentUid && voters.includes(currentUid)));
+  }
+
+  return { counts, votedByMe, totalVotes };
+}
+
+export function getEventRsvpStats(
+  reactions: Record<string, string[]> | undefined,
+  currentUid?: string
+): { goingCount: number; goingByMe: boolean } {
+  const goingList = Array.isArray(reactions?.['rsvp:going']) ? reactions!['rsvp:going'] : [];
+  return {
+    goingCount: goingList.length,
+    goingByMe: Boolean(currentUid && goingList.includes(currentUid)),
+  };
+}
+
+export function getEmojiReactionEntries(
+  reactions: Record<string, string[]> | undefined
+): [string, string[]][] {
+  if (!reactions) return [];
+  return Object.entries(reactions).filter(
+    ([key, uids]) =>
+      !key.startsWith('poll:') &&
+      !key.startsWith('rsvp:') &&
+      Array.isArray(uids) &&
+      uids.length > 0
+  );
+}
+
+export function formatBytesSize(bytes: number): string {
+  if (!Number.isFinite(bytes) || bytes <= 0) return '0 B';
+  if (bytes < 1024) return `${Math.round(bytes)} B`;
+  const kb = bytes / 1024;
+  if (kb < 1024) return `${kb.toFixed(kb >= 100 ? 0 : 1)} KB`;
+  const mb = kb / 1024;
+  return `${mb.toFixed(1)} MB`;
+}
+
+export function formatDurationSeconds(sec?: number): string {
+  if (typeof sec !== 'number' || !Number.isFinite(sec) || sec < 0) return '';
+  const rounded = Math.round(sec);
+  const mins = Math.floor(rounded / 60);
+  const secs = rounded % 60;
+  return `${mins}:${String(secs).padStart(2, '0')}`;
+}
+
+export function compressStickerImageFile(file: File): Promise<string> {
+  return new Promise((resolve, reject) => {
+    if (!file.type.startsWith('image/')) {
+      reject(new Error('Sticker file must be an image.'));
+      return;
+    }
+    const reader = new FileReader();
+    reader.onerror = () => reject(new Error('Could not read sticker image.'));
+    reader.onload = () => {
+      const img = new Image();
+      img.onerror = () => reject(new Error('Invalid sticker image.'));
+      img.onload = () => {
+        const size = 240;
+        const canvas = document.createElement('canvas');
+        canvas.width = size;
+        canvas.height = size;
+        const ctx = canvas.getContext('2d');
+        if (!ctx) {
+          reject(new Error('Canvas not supported.'));
+          return;
+        }
+        const scale = Math.min(size / Math.max(1, img.width), size / Math.max(1, img.height));
+        const w = Math.max(1, Math.round(img.width * scale));
+        const h = Math.max(1, Math.round(img.height * scale));
+        ctx.clearRect(0, 0, size, size);
+        ctx.drawImage(img, (size - w) / 2, (size - h) / 2, w, h);
+        let dataUrl = canvas.toDataURL('image/webp', 0.8);
+        if (dataUrl.length > MAX_CHAT_STICKER_DATA_URL_CHARS) {
+          dataUrl = canvas.toDataURL('image/webp', 0.55);
+        }
+        if (dataUrl.length > MAX_CHAT_STICKER_DATA_URL_CHARS) {
+          reject(new Error('Sticker image is too large. Please pick a smaller image.'));
+          return;
+        }
+        resolve(dataUrl);
+      };
+      img.src = String(reader.result || '');
+    };
+    reader.readAsDataURL(file);
+  });
+}
+
+export const PRESET_WHOLESALE_STICKERS: StickerAttachmentPayload[] = [
+  { kind: 'sticker', id: 'order-confirmed', label: 'Order Confirmed', emoji: '📦', accent: '#10B981' },
+  { kind: 'sticker', id: 'on-the-way', label: 'Out for Delivery', emoji: '🚚', accent: '#007BFC' },
+  { kind: 'sticker', id: 'paid-thanks', label: 'Payment Received', emoji: '💰', accent: '#FFBC38' },
+  { kind: 'sticker', id: 'fresh-stock', label: 'Fresh Stock In', emoji: '✨', accent: '#7F66FF' },
+  { kind: 'sticker', id: 'urgent-note', label: 'Priority Dispatch', emoji: '⚡', accent: '#F96B2F' },
+  { kind: 'sticker', id: 'approved', label: 'Approved!', emoji: '✅', accent: '#00D98B' },
+  { kind: 'sticker', id: 'namaste', label: 'Thank You!', emoji: '🙏', accent: '#FF2E74' },
+  { kind: 'sticker', id: 'top-shop', label: 'VIP Partner', emoji: '⭐', accent: '#009DE2' },
+];
+

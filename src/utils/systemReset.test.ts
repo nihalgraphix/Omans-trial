@@ -86,6 +86,8 @@ test('System Reset utilities', async (t) => {
       'omans_brand_cache_v1',
       'omans_daily_auto_backup_v1',
       'omans_guest_cart',
+      'omans_user_data_v1_shop123',
+      'omans_chat_custom_stickers_v1_shop123',
       'unrelated_app_key',
     ];
 
@@ -93,11 +95,15 @@ test('System Reset utilities', async (t) => {
       'omans_brand_cache_v1',
       'omans_daily_auto_backup_v1',
       'omans_guest_cart',
+      'omans_user_data_v1_shop123',
+      'omans_chat_custom_stickers_v1_shop123',
     ]);
 
     assert.deepEqual(collectLocalStorageKeysToClear(keys, { resetWebSettings: false }), [
       'omans_daily_auto_backup_v1',
       'omans_guest_cart',
+      'omans_user_data_v1_shop123',
+      'omans_chat_custom_stickers_v1_shop123',
     ]);
   });
 });

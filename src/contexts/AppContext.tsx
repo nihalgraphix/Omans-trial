@@ -50,7 +50,7 @@ import {
 } from '../firebase/config';
 import { validateProductImageUrl } from '../utils/productImage';
 import { filterCustomHeroSlides } from '../utils/heroSlides';
-import { toggleReactionMap } from '../utils/chatUtils';
+import { togglePollVoteMap, toggleReactionMap } from '../utils/chatUtils';
 import {
   applyOfflineDueCollection,
   validateAndBuildOfflineSaleItems,
@@ -74,6 +74,7 @@ import type {
   AuditLog,
   CartItem,
   Category,
+  ChatAttachmentType,
   ChatMessage,
   Conversation,
   DeliveryRoute,
@@ -120,6 +121,12 @@ import {
   writeLastSessionRole,
   writePublicCatalogCache,
 } from '../utils/publicCatalogCache';
+import {
+  mergeCartItems,
+  readUserDataSnapshot,
+  shouldPreserveHydratedRecordsOnCacheEmpty,
+  writeUserDataSnapshot,
+} from '../utils/userPersistence';
 import {
   buildBackupFilename,
   buildBackupPayload,
@@ -487,7 +494,7 @@ export interface AppContextValue {
     text: string;
     orderNumber?: string;
     attachmentName?: string;
-    attachmentType?: 'image' | 'pdf';
+    attachmentType?: ChatAttachmentType;
     attachmentUrl?: string;
     replyToId?: string;
     replyToSender?: string;
@@ -497,6 +504,12 @@ export interface AppContextValue {
   deleteChatMessage: (shopId: string, messageId: string) => Promise<void>;
   togglePinChatMessage: (shopId: string, messageId: string, pinned: boolean) => Promise<void>;
   toggleReactChatMessage: (shopId: string, messageId: string, emoji: string) => Promise<void>;
+  votePollOption: (
+    shopId: string,
+    messageId: string,
+    optionIndex: number,
+    allowMultiple: boolean
+  ) => Promise<void>;
   broadcastChatMessage: (params: { shopIds: string[]; text: string }) => Promise<number>;
   markConversationRead: (shopId: string) => Promise<void>;
   updateConversationMeta: (
@@ -614,6 +627,12 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const legacyDepotNeedsMigrationRef = useRef(false);
 
   const [cart, setCart] = useState<CartItem[]>([]);
+  const firebaseUidRef = useRef<string | null>(null);
+  firebaseUidRef.current = firebaseUid;
+  const ordersRef = useRef<Order[]>(orders);
+  ordersRef.current = orders;
+  const serverConfirmedRef = useRef<Record<string, boolean>>({});
+  const bootstrapInFlightRef = useRef<Record<string, Promise<void>>>({});
   const [toasts, setToasts] = useState<ToastItem[]>([]);
   const [autoBackupState, setAutoBackupState] = useState<DailyAutoBackupState>(() =>
     readAutoBackupState()
@@ -641,6 +660,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   const clearSessionState = useCallback(() => {
+    serverConfirmedRef.current = {};
+    firebaseUidRef.current = null;
     setFirebaseUid(null);
     setFirebaseEmail(null);
     setPendingVerificationEmail(null);
@@ -757,203 +778,274 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
 
   const bootstrapVerifiedUser = useCallback(
     async (fbUser: FirebaseUser, extraGooglePhoto?: string) => {
-      const isPrimaryAdminEmail =
-        fbUser.email?.toLowerCase() === SUPER_ADMIN_EMAIL.toLowerCase();
-
-      if (isPrimaryAdminEmail && !fbUser.emailVerified) {
-        setFirebaseUid(null);
-        setFirebaseEmail(fbUser.email);
-        setCurrentUser(null);
-        setPendingVerificationEmail(fbUser.email || 'your email');
-        setAuthReady(true);
+      const existingFlight = bootstrapInFlightRef.current[fbUser.uid];
+      if (existingFlight) {
+        await existingFlight;
         return;
       }
 
-      setPendingVerificationEmail(null);
-      setFirebaseUid(fbUser.uid);
-      setFirebaseEmail(fbUser.email);
+      const task = (async () => {
+        const isPrimaryAdminEmail =
+          fbUser.email?.toLowerCase() === SUPER_ADMIN_EMAIL.toLowerCase();
 
-      try {
-        const userRef = doc(db, 'users', fbUser.uid);
-        let snap;
-        if (typeof navigator !== 'undefined' && !navigator.onLine) {
-          snap = await getDocFromCache(userRef).catch(() => getDoc(userRef));
-        } else {
-          try {
-            snap = await getDoc(userRef);
-          } catch (readErr) {
-            snap = await getDocFromCache(userRef).catch(() => {
-              throw readErr;
-            });
-          }
+        if (isPrimaryAdminEmail && !fbUser.emailVerified) {
+          setFirebaseUid(null);
+          setFirebaseEmail(fbUser.email);
+          setCurrentUser(null);
+          setPendingVerificationEmail(fbUser.email || 'your email');
+          setAuthReady(true);
+          return;
         }
-        const now = new Date().toISOString();
-        const cachedPhoto = readCachedGooglePhotoUrl(fbUser.uid);
-        let googlePhoto = extractGooglePhotoUrl(
-          fbUser,
-          extraGooglePhoto || latestOAuthPhotoRef.current || cachedPhoto,
-          { preferFallback: Boolean(extraGooglePhoto || latestOAuthPhotoRef.current) }
-        );
-        if (
-          !googlePhoto &&
-          typeof navigator !== 'undefined' &&
-          navigator.onLine &&
-          fbUser.providerData?.some((p) => p?.providerId === 'google.com')
-        ) {
-          await fbUser.reload().catch(() => {});
-          googlePhoto = extractGooglePhotoUrl(
-            auth.currentUser || fbUser,
-            extraGooglePhoto || latestOAuthPhotoRef.current || cachedPhoto
+
+        const pendingGuestCart =
+          !firebaseUidRef.current && cartRef.current.length > 0 ? [...cartRef.current] : [];
+
+        setPendingVerificationEmail(null);
+        firebaseUidRef.current = fbUser.uid;
+        setFirebaseUid(fbUser.uid);
+        setFirebaseEmail(fbUser.email);
+
+        // Immediately restore any persisted per-UID workspace snapshot before live Firestore sync finishes
+        const cachedSnapshot = readUserDataSnapshot(fbUser.uid);
+        if (cachedSnapshot && cachedSnapshot.uid === fbUser.uid) {
+          setCurrentUser(cachedSnapshot.profile);
+          setCart(mergeCartItems(cachedSnapshot.cart, pendingGuestCart));
+          setOrders(cachedSnapshot.orders);
+          setPayments(cachedSnapshot.payments);
+          setShopLedgers(cachedSnapshot.shopLedgers);
+          setConversations(cachedSnapshot.conversations);
+          setMessagesByConversation(cachedSnapshot.messagesByConversation);
+          setNotifications(cachedSnapshot.notifications);
+          if (isPrimaryAdminEmail && cachedSnapshot.profile.role === 'super_admin') {
+            if (cachedSnapshot.users) setUsers(cachedSnapshot.users);
+            if (cachedSnapshot.stockMovements) setStockMovements(cachedSnapshot.stockMovements);
+            if (cachedSnapshot.offlineSales) setOfflineSales(cachedSnapshot.offlineSales);
+            if (cachedSnapshot.expenses) setExpenses(cachedSnapshot.expenses);
+            if (cachedSnapshot.deliveryRoutes) setDeliveryRoutes(cachedSnapshot.deliveryRoutes);
+            if (cachedSnapshot.auditLogs) setAuditLogs(cachedSnapshot.auditLogs);
+          }
+          writeLastSessionRole(
+            cachedSnapshot.profile.role === 'super_admin' ? 'super_admin' : 'shop'
           );
         }
-        if (googlePhoto) {
-          latestOAuthPhotoRef.current = googlePhoto;
-          writeCachedGooglePhotoUrl(fbUser.uid, googlePhoto);
-          void cacheRemoteAvatarDataUrl(googlePhoto, fbUser.uid);
-        }
-        const isDesignatedAdmin =
-          fbUser.email?.toLowerCase() === SUPER_ADMIN_EMAIL.toLowerCase() &&
-          fbUser.emailVerified;
 
-        if (!snap.exists()) {
-          const newProfile: UserProfile = isDesignatedAdmin
-            ? {
-                uid: fbUser.uid,
-                email: fbUser.email || SUPER_ADMIN_EMAIL,
-                fullName: fbUser.displayName || 'Super Admin',
-                role: 'super_admin',
-                businessTitle: 'Super Administrator',
-                accountStatus: 'active',
-                profileComplete: true,
-                shopName: "Oman's HQ",
-                deliveryAddress: DEFAULT_DEPOT_ADDRESS,
-                deliveryLat: DEFAULT_MAP_COORDS.lat,
-                deliveryLng: DEFAULT_MAP_COORDS.lng,
-                creditLimit: 0,
-                avatarUrl: googlePhoto,
-                googlePhotoUrl: googlePhoto,
-                avatarCustomized: false,
+        try {
+          const userRef = doc(db, 'users', fbUser.uid);
+          let snap;
+          if (typeof navigator !== 'undefined' && !navigator.onLine) {
+            snap = await getDocFromCache(userRef).catch(() => getDoc(userRef));
+          } else {
+            try {
+              snap = await getDoc(userRef);
+            } catch (readErr) {
+              snap = await getDocFromCache(userRef).catch(() => {
+                throw readErr;
+              });
+            }
+          }
+          const now = new Date().toISOString();
+          const cachedPhoto = readCachedGooglePhotoUrl(fbUser.uid);
+          let googlePhoto = extractGooglePhotoUrl(
+            fbUser,
+            extraGooglePhoto || latestOAuthPhotoRef.current || cachedPhoto,
+            { preferFallback: Boolean(extraGooglePhoto || latestOAuthPhotoRef.current) }
+          );
+          if (
+            !googlePhoto &&
+            typeof navigator !== 'undefined' &&
+            navigator.onLine &&
+            fbUser.providerData?.some((p) => p?.providerId === 'google.com')
+          ) {
+            await fbUser.reload().catch(() => {});
+            googlePhoto = extractGooglePhotoUrl(
+              auth.currentUser || fbUser,
+              extraGooglePhoto || latestOAuthPhotoRef.current || cachedPhoto
+            );
+          }
+          if (googlePhoto) {
+            latestOAuthPhotoRef.current = googlePhoto;
+            writeCachedGooglePhotoUrl(fbUser.uid, googlePhoto);
+            void cacheRemoteAvatarDataUrl(googlePhoto, fbUser.uid);
+          }
+          const isDesignatedAdmin =
+            fbUser.email?.toLowerCase() === SUPER_ADMIN_EMAIL.toLowerCase() &&
+            fbUser.emailVerified;
+
+          if (!snap.exists()) {
+            const newProfile: UserProfile = isDesignatedAdmin
+              ? {
+                  uid: fbUser.uid,
+                  email: fbUser.email || SUPER_ADMIN_EMAIL,
+                  fullName: fbUser.displayName || 'Super Admin',
+                  role: 'super_admin',
+                  businessTitle: 'Super Administrator',
+                  accountStatus: 'active',
+                  profileComplete: true,
+                  shopName: "Oman's HQ",
+                  deliveryAddress: DEFAULT_DEPOT_ADDRESS,
+                  deliveryLat: DEFAULT_MAP_COORDS.lat,
+                  deliveryLng: DEFAULT_MAP_COORDS.lng,
+                  creditLimit: 0,
+                  avatarUrl: googlePhoto,
+                  googlePhotoUrl: googlePhoto,
+                  avatarCustomized: false,
+                  createdAt: now,
+                  updatedAt: now,
+                }
+              : {
+                  uid: fbUser.uid,
+                  email: fbUser.email || '',
+                  fullName: fbUser.displayName || 'Shop Owner',
+                  role: 'shop',
+                  businessTitle: 'Registered Shop',
+                  accountStatus: 'active',
+                  profileComplete: false,
+                  creditLimit: 0,
+                  avatarUrl: googlePhoto,
+                  googlePhotoUrl: googlePhoto,
+                  avatarCustomized: false,
+                  notifyOrders: true,
+                  notifyPayments: true,
+                  notifyChat: true,
+                  createdAt: now,
+                  updatedAt: now,
+                };
+            await setDoc(userRef, newProfile);
+            setCurrentUser(newProfile);
+            writeLastSessionRole(newProfile.role === 'super_admin' ? 'super_admin' : 'shop');
+
+            if (!isDesignatedAdmin) {
+              const notifId = makeId('notif');
+              await setDoc(doc(db, 'adminNotifications', notifId), {
+                id: notifId,
+                recipientUid: 'super_admin',
+                recipientRole: 'super_admin',
+                title: 'New Shop Registration',
+                body: `${newProfile.fullName} (${newProfile.email}) registered as a wholesale shop.`,
+                category: 'shop',
+                referenceId: fbUser.uid,
+                read: false,
                 createdAt: now,
-                updatedAt: now,
-              }
-            : {
-                uid: fbUser.uid,
-                email: fbUser.email || '',
-                fullName: fbUser.displayName || 'Shop Owner',
-                role: 'shop',
-                businessTitle: 'Registered Shop',
-                accountStatus: 'active',
-                profileComplete: false,
-                creditLimit: 0,
-                avatarUrl: googlePhoto,
+              });
+            }
+          } else {
+            const loadedProfile = snap.data() as UserProfile;
+            let finalProfile = loadedProfile;
+            const hasCustomWebAvatar = Boolean(
+              loadedProfile.avatarCustomized &&
+                loadedProfile.avatarUrl?.trim() &&
+                !isGoogleHostedPhotoUrl(loadedProfile.avatarUrl)
+            );
+            if (!googlePhoto && loadedProfile.googlePhotoUrl) {
+              writeCachedGooglePhotoUrl(fbUser.uid, loadedProfile.googlePhotoUrl);
+              void cacheRemoteAvatarDataUrl(loadedProfile.googlePhotoUrl, fbUser.uid);
+            }
+            const adminDepotResolved = isDesignatedAdmin
+              ? resolveDepotDefaults({
+                  businessAddress: loadedProfile.deliveryAddress,
+                  depotLat: loadedProfile.deliveryLat,
+                  depotLng: loadedProfile.deliveryLng,
+                })
+              : null;
+            const adminLocationPatch: Partial<UserProfile> =
+              adminDepotResolved &&
+              (adminDepotResolved.migratedFromLegacy ||
+                !loadedProfile.deliveryAddress?.trim() ||
+                typeof loadedProfile.deliveryLat !== 'number' ||
+                typeof loadedProfile.deliveryLng !== 'number')
+                ? {
+                    deliveryAddress: adminDepotResolved.businessAddress,
+                    deliveryLat: adminDepotResolved.depotLat,
+                    deliveryLng: adminDepotResolved.depotLng,
+                  }
+                : {};
+
+            if (
+              googlePhoto &&
+              ((!hasCustomWebAvatar &&
+                (loadedProfile.avatarUrl !== googlePhoto || Boolean(loadedProfile.avatarCustomized))) ||
+                loadedProfile.googlePhotoUrl !== googlePhoto)
+            ) {
+              const patch: Partial<UserProfile> = {
                 googlePhotoUrl: googlePhoto,
-                avatarCustomized: false,
-                notifyOrders: true,
-                notifyPayments: true,
-                notifyChat: true,
-                createdAt: now,
+                ...(!hasCustomWebAvatar ? { avatarUrl: googlePhoto, avatarCustomized: false } : {}),
+                ...adminLocationPatch,
                 updatedAt: now,
               };
-          await setDoc(userRef, newProfile);
-          setCurrentUser(newProfile);
-          writeLastSessionRole(newProfile.role === 'super_admin' ? 'super_admin' : 'shop');
-
-          if (!isDesignatedAdmin) {
-            const notifId = makeId('notif');
-            await setDoc(doc(db, 'adminNotifications', notifId), {
-              id: notifId,
-              recipientUid: 'super_admin',
-              recipientRole: 'super_admin',
-              title: 'New Shop Registration',
-              body: `${newProfile.fullName} (${newProfile.email}) registered as a wholesale shop.`,
-              category: 'shop',
-              referenceId: fbUser.uid,
-              read: false,
-              createdAt: now,
-            });
-          }
-        } else {
-          const loadedProfile = snap.data() as UserProfile;
-          let finalProfile = loadedProfile;
-          const hasCustomWebAvatar = Boolean(
-            loadedProfile.avatarCustomized &&
-              loadedProfile.avatarUrl?.trim() &&
-              !isGoogleHostedPhotoUrl(loadedProfile.avatarUrl)
-          );
-          if (!googlePhoto && loadedProfile.googlePhotoUrl) {
-            writeCachedGooglePhotoUrl(fbUser.uid, loadedProfile.googlePhotoUrl);
-            void cacheRemoteAvatarDataUrl(loadedProfile.googlePhotoUrl, fbUser.uid);
-          }
-          const adminDepotResolved = isDesignatedAdmin
-            ? resolveDepotDefaults({
-                businessAddress: loadedProfile.deliveryAddress,
-                depotLat: loadedProfile.deliveryLat,
-                depotLng: loadedProfile.deliveryLng,
-              })
-            : null;
-          const adminLocationPatch: Partial<UserProfile> =
-            adminDepotResolved &&
-            (adminDepotResolved.migratedFromLegacy ||
-              !loadedProfile.deliveryAddress?.trim() ||
-              typeof loadedProfile.deliveryLat !== 'number' ||
-              typeof loadedProfile.deliveryLng !== 'number')
-              ? {
-                  deliveryAddress: adminDepotResolved.businessAddress,
-                  deliveryLat: adminDepotResolved.depotLat,
-                  deliveryLng: adminDepotResolved.depotLng,
-                }
-              : {};
-
-          if (
-            googlePhoto &&
-            ((!hasCustomWebAvatar &&
-              (loadedProfile.avatarUrl !== googlePhoto || Boolean(loadedProfile.avatarCustomized))) ||
-              loadedProfile.googlePhotoUrl !== googlePhoto)
-          ) {
-            const patch: Partial<UserProfile> = {
-              googlePhotoUrl: googlePhoto,
-              ...(!hasCustomWebAvatar ? { avatarUrl: googlePhoto, avatarCustomized: false } : {}),
-              ...adminLocationPatch,
-              updatedAt: now,
-            };
-            finalProfile = { ...loadedProfile, ...patch };
-            try {
-              await updateDoc(userRef, patch);
-            } catch {
-              // Non-blocking Google profile photo sync
+              finalProfile = { ...loadedProfile, ...patch };
+              try {
+                await updateDoc(userRef, patch);
+              } catch {
+                // Non-blocking Google profile photo sync
+              }
+            } else if (
+              (loadedProfile.googlePhotoUrl &&
+                !hasCustomWebAvatar &&
+                (loadedProfile.avatarUrl !== loadedProfile.googlePhotoUrl ||
+                  Boolean(loadedProfile.avatarCustomized))) ||
+              Object.keys(adminLocationPatch).length > 0
+            ) {
+              const patch: Partial<UserProfile> = {
+                ...(loadedProfile.googlePhotoUrl && !hasCustomWebAvatar
+                  ? {
+                      avatarUrl: loadedProfile.googlePhotoUrl,
+                      avatarCustomized: false,
+                    }
+                  : {}),
+                ...adminLocationPatch,
+                updatedAt: now,
+              };
+              finalProfile = { ...loadedProfile, ...patch };
+              try {
+                await updateDoc(userRef, patch);
+              } catch {
+                // Non-blocking Google profile photo sync
+              }
             }
-          } else if (
-            (loadedProfile.googlePhotoUrl &&
-              !hasCustomWebAvatar &&
-              (loadedProfile.avatarUrl !== loadedProfile.googlePhotoUrl ||
-                Boolean(loadedProfile.avatarCustomized))) ||
-            Object.keys(adminLocationPatch).length > 0
-          ) {
-            const patch: Partial<UserProfile> = {
-              ...(loadedProfile.googlePhotoUrl && !hasCustomWebAvatar
-                ? {
-                    avatarUrl: loadedProfile.googlePhotoUrl,
-                    avatarCustomized: false,
-                  }
-                : {}),
-              ...adminLocationPatch,
-              updatedAt: now,
-            };
-            finalProfile = { ...loadedProfile, ...patch };
+            setCurrentUser(finalProfile);
+            writeLastSessionRole(finalProfile.role === 'super_admin' ? 'super_admin' : 'shop');
+          }
+
+          // Preserve any guest cart items added right before signing in without overwriting saved account cart
+          if (pendingGuestCart.length > 0 && !isDesignatedAdmin) {
             try {
-              await updateDoc(userRef, patch);
+              const savedCartSnap = await getDocs(collection(db, 'users', fbUser.uid, 'cart'));
+              const savedCart = savedCartSnap.docs.map((d) => {
+                const row = d.data() as { productId: string; quantity: number };
+                return { productId: row.productId, quantity: row.quantity };
+              });
+              const merged = mergeCartItems(savedCart, pendingGuestCart);
+              const batch = writeBatch(db);
+              merged.forEach((item) => {
+                batch.set(doc(db, 'users', fbUser.uid, 'cart', item.productId), {
+                  productId: item.productId,
+                  quantity: item.quantity,
+                  updatedAt: now,
+                });
+              });
+              await batch.commit();
+              setCart(merged);
             } catch {
-              // Non-blocking Google profile photo sync
+              // Non-blocking cart merge
             }
           }
-          setCurrentUser(finalProfile);
-          writeLastSessionRole(finalProfile.role === 'super_admin' ? 'super_admin' : 'shop');
+        } catch (err) {
+          console.error('Auth profile bootstrap error:', err);
+          if (!cachedSnapshot?.profile) {
+            notifyToast('error', 'Failed to load account profile from Cloud Firestore.');
+          }
+        } finally {
+          setAuthReady(true);
         }
-      } catch (err) {
-        console.error('Auth profile bootstrap error:', err);
-        notifyToast('error', 'Failed to load account profile from Cloud Firestore.');
+      })();
+
+      bootstrapInFlightRef.current[fbUser.uid] = task;
+      try {
+        await task;
       } finally {
-        setAuthReady(true);
+        if (bootstrapInFlightRef.current[fbUser.uid] === task) {
+          delete bootstrapInFlightRef.current[fbUser.uid];
+        }
       }
     },
     [notifyToast]
@@ -1043,21 +1135,21 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     };
   }, [isSuperAdmin]);
 
-  // Clear any temporary guest cart when transitioning into an authenticated session;
-  // only signed-in user/shop data from Firestore is persisted.
-  useEffect(() => {
-    if (!authReady || !firebaseUid || !currentUser || pendingVerificationEmail) return;
-    setCart([]);
-  }, [authReady, firebaseUid, currentUser?.uid, pendingVerificationEmail]);
-
   // Live Cloud Firestore Listeners (strictly isolated per-user subcollections)
   useEffect(() => {
     if (!authReady || !firebaseUid || !currentUser || pendingVerificationEmail) return;
 
+    serverConfirmedRef.current = {};
     setNotificationsHydrated(false);
     knownNotifIdsRef.current = new Set();
     notifBaselineReadyRef.current = false;
     const unsubs: (() => void)[] = [];
+
+    const markConfirmed = (key: string, fromCache: boolean) => {
+      if (!fromCache) {
+        serverConfirmedRef.current[key] = true;
+      }
+    };
 
     // Own user profile listener
     unsubs.push(
@@ -1106,7 +1198,19 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       unsubs.push(
         onSnapshot(
           query(collection(db, 'users'), limit(200)),
-          (snap) => setUsers(snap.docs.map((d) => d.data() as UserProfile)),
+          (snap) => {
+            markConfirmed('users', snap.metadata.fromCache);
+            setUsers((prev) =>
+              shouldPreserveHydratedRecordsOnCacheEmpty({
+                snapEmpty: snap.empty,
+                fromCache: snap.metadata.fromCache,
+                hasServerConfirmed: Boolean(serverConfirmedRef.current.users),
+                currentCount: prev.length,
+              })
+                ? prev
+                : snap.docs.map((d) => d.data() as UserProfile)
+            );
+          },
           (err) => handleFirestoreError(err, OperationType.LIST, 'users')
         )
       );
@@ -1140,6 +1244,17 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         onSnapshot(
           query(collection(db, 'adminOrders'), limit(250)),
           (snap) => {
+            markConfirmed('adminOrders', snap.metadata.fromCache);
+            if (
+              shouldPreserveHydratedRecordsOnCacheEmpty({
+                snapEmpty: snap.empty,
+                fromCache: snap.metadata.fromCache,
+                hasServerConfirmed: Boolean(serverConfirmedRef.current.adminOrders),
+                currentCount: ordersRef.current.length,
+              })
+            ) {
+              return;
+            }
             adminOrdersMap.clear();
             snap.docs.forEach((d) => {
               const ord = d.data() as Order;
@@ -1155,6 +1270,17 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         onSnapshot(
           query(collectionGroup(db, 'orders'), limit(250)),
           (snap) => {
+            markConfirmed('groupOrders', snap.metadata.fromCache);
+            if (
+              shouldPreserveHydratedRecordsOnCacheEmpty({
+                snapEmpty: snap.empty,
+                fromCache: snap.metadata.fromCache,
+                hasServerConfirmed: Boolean(serverConfirmedRef.current.groupOrders),
+                currentCount: ordersRef.current.length,
+              })
+            ) {
+              return;
+            }
             groupOrdersMap.clear();
             snap.docs.forEach((d) => {
               const ord = d.data() as Order;
@@ -1171,12 +1297,21 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       unsubs.push(
         onSnapshot(
           query(collectionGroup(db, 'payments'), limit(250)),
-          (snap) =>
-            setPayments(
-              snap.docs
-                .map((d) => d.data() as PaymentRecord)
-                .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
-            ),
+          (snap) => {
+            markConfirmed('payments', snap.metadata.fromCache);
+            setPayments((prev) =>
+              shouldPreserveHydratedRecordsOnCacheEmpty({
+                snapEmpty: snap.empty,
+                fromCache: snap.metadata.fromCache,
+                hasServerConfirmed: Boolean(serverConfirmedRef.current.payments),
+                currentCount: prev.length,
+              })
+                ? prev
+                : snap.docs
+                    .map((d) => d.data() as PaymentRecord)
+                    .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
+            );
+          },
           (err) => handleFirestoreError(err, OperationType.LIST, 'users/*/payments')
         )
       );
@@ -1184,7 +1319,19 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       unsubs.push(
         onSnapshot(
           query(collectionGroup(db, 'ledgers'), limit(300)),
-          (snap) => setShopLedgers(snap.docs.map((d) => d.data() as ShopLedgerEntry)),
+          (snap) => {
+            markConfirmed('ledgers', snap.metadata.fromCache);
+            setShopLedgers((prev) =>
+              shouldPreserveHydratedRecordsOnCacheEmpty({
+                snapEmpty: snap.empty,
+                fromCache: snap.metadata.fromCache,
+                hasServerConfirmed: Boolean(serverConfirmedRef.current.ledgers),
+                currentCount: prev.length,
+              })
+                ? prev
+                : snap.docs.map((d) => d.data() as ShopLedgerEntry)
+            );
+          },
           (err) => handleFirestoreError(err, OperationType.LIST, 'users/*/ledgers')
         )
       );
@@ -1192,12 +1339,21 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       unsubs.push(
         onSnapshot(
           query(collectionGroup(db, 'conversations'), limit(100)),
-          (snap) =>
-            setConversations(
-              snap.docs
-                .map((d) => d.data() as Conversation)
-                .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))
-            ),
+          (snap) => {
+            markConfirmed('conversations', snap.metadata.fromCache);
+            setConversations((prev) =>
+              shouldPreserveHydratedRecordsOnCacheEmpty({
+                snapEmpty: snap.empty,
+                fromCache: snap.metadata.fromCache,
+                hasServerConfirmed: Boolean(serverConfirmedRef.current.conversations),
+                currentCount: prev.length,
+              })
+                ? prev
+                : snap.docs
+                    .map((d) => d.data() as Conversation)
+                    .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))
+            );
+          },
           (err) => handleFirestoreError(err, OperationType.LIST, 'users/*/conversations')
         )
       );
@@ -1206,10 +1362,18 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         onSnapshot(
           query(collection(db, 'adminNotifications'), limit(100)),
           (snap) => {
-            setNotifications(
-              snap.docs
-                .map((d) => ({ ...(d.data() as AppNotification), id: d.id }))
-                .sort((a, b) => (b.createdAt || '').localeCompare(a.createdAt || ''))
+            markConfirmed('notifications', snap.metadata.fromCache);
+            setNotifications((prev) =>
+              shouldPreserveHydratedRecordsOnCacheEmpty({
+                snapEmpty: snap.empty,
+                fromCache: snap.metadata.fromCache,
+                hasServerConfirmed: Boolean(serverConfirmedRef.current.notifications),
+                currentCount: prev.length,
+              })
+                ? prev
+                : snap.docs
+                    .map((d) => ({ ...(d.data() as AppNotification), id: d.id }))
+                    .sort((a, b) => (b.createdAt || '').localeCompare(a.createdAt || ''))
             );
             setNotificationsHydrated(true);
           },
@@ -1221,12 +1385,21 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       unsubs.push(
         onSnapshot(
           query(collection(db, 'offlineSales'), limit(200)),
-          (snap) =>
-            setOfflineSales(
-              snap.docs
-                .map((d) => d.data() as OfflineSale)
-                .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
-            ),
+          (snap) => {
+            markConfirmed('offlineSales', snap.metadata.fromCache);
+            setOfflineSales((prev) =>
+              shouldPreserveHydratedRecordsOnCacheEmpty({
+                snapEmpty: snap.empty,
+                fromCache: snap.metadata.fromCache,
+                hasServerConfirmed: Boolean(serverConfirmedRef.current.offlineSales),
+                currentCount: prev.length,
+              })
+                ? prev
+                : snap.docs
+                    .map((d) => d.data() as OfflineSale)
+                    .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
+            );
+          },
           (err) => handleFirestoreError(err, OperationType.LIST, 'offlineSales')
         )
       );
@@ -1234,12 +1407,21 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       unsubs.push(
         onSnapshot(
           query(collection(db, 'expenses'), limit(200)),
-          (snap) =>
-            setExpenses(
-              snap.docs
-                .map((d) => d.data() as Expense)
-                .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
-            ),
+          (snap) => {
+            markConfirmed('expenses', snap.metadata.fromCache);
+            setExpenses((prev) =>
+              shouldPreserveHydratedRecordsOnCacheEmpty({
+                snapEmpty: snap.empty,
+                fromCache: snap.metadata.fromCache,
+                hasServerConfirmed: Boolean(serverConfirmedRef.current.expenses),
+                currentCount: prev.length,
+              })
+                ? prev
+                : snap.docs
+                    .map((d) => d.data() as Expense)
+                    .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
+            );
+          },
           (err) => handleFirestoreError(err, OperationType.LIST, 'expenses')
         )
       );
@@ -1247,12 +1429,21 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       unsubs.push(
         onSnapshot(
           query(collection(db, 'deliveryRoutes'), limit(100)),
-          (snap) =>
-            setDeliveryRoutes(
-              snap.docs
-                .map((d) => d.data() as DeliveryRoute)
-                .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
-            ),
+          (snap) => {
+            markConfirmed('deliveryRoutes', snap.metadata.fromCache);
+            setDeliveryRoutes((prev) =>
+              shouldPreserveHydratedRecordsOnCacheEmpty({
+                snapEmpty: snap.empty,
+                fromCache: snap.metadata.fromCache,
+                hasServerConfirmed: Boolean(serverConfirmedRef.current.deliveryRoutes),
+                currentCount: prev.length,
+              })
+                ? prev
+                : snap.docs
+                    .map((d) => d.data() as DeliveryRoute)
+                    .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
+            );
+          },
           (err) => handleFirestoreError(err, OperationType.LIST, 'deliveryRoutes')
         )
       );
@@ -1260,12 +1451,21 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       unsubs.push(
         onSnapshot(
           query(collection(db, 'stockMovements'), limit(200)),
-          (snap) =>
-            setStockMovements(
-              snap.docs
-                .map((d) => d.data() as StockMovement)
-                .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
-            ),
+          (snap) => {
+            markConfirmed('stockMovements', snap.metadata.fromCache);
+            setStockMovements((prev) =>
+              shouldPreserveHydratedRecordsOnCacheEmpty({
+                snapEmpty: snap.empty,
+                fromCache: snap.metadata.fromCache,
+                hasServerConfirmed: Boolean(serverConfirmedRef.current.stockMovements),
+                currentCount: prev.length,
+              })
+                ? prev
+                : snap.docs
+                    .map((d) => d.data() as StockMovement)
+                    .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
+            );
+          },
           (err) => handleFirestoreError(err, OperationType.LIST, 'stockMovements')
         )
       );
@@ -1273,12 +1473,21 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       unsubs.push(
         onSnapshot(
           query(collection(db, 'auditLogs'), limit(150)),
-          (snap) =>
-            setAuditLogs(
-              snap.docs
-                .map((d) => ({ ...(d.data() as AuditLog), id: d.id }))
-                .sort((a, b) => (b.createdAt || '').localeCompare(a.createdAt || ''))
-            ),
+          (snap) => {
+            markConfirmed('auditLogs', snap.metadata.fromCache);
+            setAuditLogs((prev) =>
+              shouldPreserveHydratedRecordsOnCacheEmpty({
+                snapEmpty: snap.empty,
+                fromCache: snap.metadata.fromCache,
+                hasServerConfirmed: Boolean(serverConfirmedRef.current.auditLogs),
+                currentCount: prev.length,
+              })
+                ? prev
+                : snap.docs
+                    .map((d) => ({ ...(d.data() as AuditLog), id: d.id }))
+                    .sort((a, b) => (b.createdAt || '').localeCompare(a.createdAt || ''))
+            );
+          },
           (err) => handleFirestoreError(err, OperationType.LIST, 'auditLogs')
         )
       );
@@ -1289,13 +1498,22 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       unsubs.push(
         onSnapshot(
           query(collection(db, 'users', firebaseUid, 'cart'), limit(100)),
-          (snap) =>
-            setCart(
-              snap.docs.map((d) => {
-                const data = d.data() as { productId: string; quantity: number };
-                return { productId: data.productId, quantity: data.quantity };
+          (snap) => {
+            markConfirmed('cart', snap.metadata.fromCache);
+            setCart((prev) =>
+              shouldPreserveHydratedRecordsOnCacheEmpty({
+                snapEmpty: snap.empty,
+                fromCache: snap.metadata.fromCache,
+                hasServerConfirmed: Boolean(serverConfirmedRef.current.cart),
+                currentCount: prev.length,
               })
-            ),
+                ? prev
+                : snap.docs.map((d) => {
+                    const data = d.data() as { productId: string; quantity: number };
+                    return { productId: data.productId, quantity: data.quantity };
+                  })
+            );
+          },
           (err) => handleFirestoreError(err, OperationType.LIST, `users/${firebaseUid}/cart`)
         )
       );
@@ -1303,19 +1521,28 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       unsubs.push(
         onSnapshot(
           query(collection(db, 'users', firebaseUid, 'orders'), limit(150)),
-          (snap) =>
-            setOrders(
-              snap.docs
-                .map((d) => {
-                  const ord = d.data() as Order;
-                  const rawStatus = ord.status as string;
-                  if (rawStatus === 'Processing' || rawStatus === 'Packed' || rawStatus === 'Dispatched') {
-                    return { ...ord, status: 'Approved' as OrderStatus };
-                  }
-                  return ord;
-                })
-                .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
-            ),
+          (snap) => {
+            markConfirmed('orders', snap.metadata.fromCache);
+            setOrders((prev) =>
+              shouldPreserveHydratedRecordsOnCacheEmpty({
+                snapEmpty: snap.empty,
+                fromCache: snap.metadata.fromCache,
+                hasServerConfirmed: Boolean(serverConfirmedRef.current.orders),
+                currentCount: prev.length,
+              })
+                ? prev
+                : snap.docs
+                    .map((d) => {
+                      const ord = d.data() as Order;
+                      const rawStatus = ord.status as string;
+                      if (rawStatus === 'Processing' || rawStatus === 'Packed' || rawStatus === 'Dispatched') {
+                        return { ...ord, status: 'Approved' as OrderStatus };
+                      }
+                      return ord;
+                    })
+                    .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
+            );
+          },
           (err) => handleFirestoreError(err, OperationType.LIST, `users/${firebaseUid}/orders`)
         )
       );
@@ -1323,12 +1550,21 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       unsubs.push(
         onSnapshot(
           query(collection(db, 'users', firebaseUid, 'payments'), limit(150)),
-          (snap) =>
-            setPayments(
-              snap.docs
-                .map((d) => d.data() as PaymentRecord)
-                .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
-            ),
+          (snap) => {
+            markConfirmed('payments', snap.metadata.fromCache);
+            setPayments((prev) =>
+              shouldPreserveHydratedRecordsOnCacheEmpty({
+                snapEmpty: snap.empty,
+                fromCache: snap.metadata.fromCache,
+                hasServerConfirmed: Boolean(serverConfirmedRef.current.payments),
+                currentCount: prev.length,
+              })
+                ? prev
+                : snap.docs
+                    .map((d) => d.data() as PaymentRecord)
+                    .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
+            );
+          },
           (err) => handleFirestoreError(err, OperationType.LIST, `users/${firebaseUid}/payments`)
         )
       );
@@ -1336,7 +1572,19 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       unsubs.push(
         onSnapshot(
           query(collection(db, 'users', firebaseUid, 'ledgers'), limit(200)),
-          (snap) => setShopLedgers(snap.docs.map((d) => d.data() as ShopLedgerEntry)),
+          (snap) => {
+            markConfirmed('ledgers', snap.metadata.fromCache);
+            setShopLedgers((prev) =>
+              shouldPreserveHydratedRecordsOnCacheEmpty({
+                snapEmpty: snap.empty,
+                fromCache: snap.metadata.fromCache,
+                hasServerConfirmed: Boolean(serverConfirmedRef.current.ledgers),
+                currentCount: prev.length,
+              })
+                ? prev
+                : snap.docs.map((d) => d.data() as ShopLedgerEntry)
+            );
+          },
           (err) => handleFirestoreError(err, OperationType.LIST, `users/${firebaseUid}/ledgers`)
         )
       );
@@ -1344,14 +1592,52 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       unsubs.push(
         onSnapshot(
           query(collection(db, 'users', firebaseUid, 'conversations'), limit(5)),
-          (snap) =>
-            setConversations(
-              snap.docs
-                .map((d) => d.data() as Conversation)
-                .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))
-            ),
+          (snap) => {
+            markConfirmed('conversations', snap.metadata.fromCache);
+            setConversations((prev) =>
+              shouldPreserveHydratedRecordsOnCacheEmpty({
+                snapEmpty: snap.empty,
+                fromCache: snap.metadata.fromCache,
+                hasServerConfirmed: Boolean(serverConfirmedRef.current.conversations),
+                currentCount: prev.length,
+              })
+                ? prev
+                : snap.docs
+                    .map((d) => d.data() as Conversation)
+                    .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))
+            );
+          },
           (err) =>
             handleFirestoreError(err, OperationType.LIST, `users/${firebaseUid}/conversations`)
+        )
+      );
+
+      // Pre-load shop's own messages automatically upon sign-in (even before visiting Messages tab)
+      unsubs.push(
+        onSnapshot(
+          query(collection(db, 'users', firebaseUid, 'messages'), limit(150)),
+          (snap) => {
+            markConfirmed(`messages_${firebaseUid}`, snap.metadata.fromCache);
+            setMessagesByConversation((prev) => {
+              const existing = prev[firebaseUid] ?? [];
+              if (
+                shouldPreserveHydratedRecordsOnCacheEmpty({
+                  snapEmpty: snap.empty,
+                  fromCache: snap.metadata.fromCache,
+                  hasServerConfirmed: Boolean(serverConfirmedRef.current[`messages_${firebaseUid}`]),
+                  currentCount: existing.length,
+                })
+              ) {
+                return prev;
+              }
+              const msgs = snap.docs
+                .map((d) => d.data() as ChatMessage)
+                .sort((a, b) => a.createdAt.localeCompare(b.createdAt));
+              return { ...prev, [firebaseUid]: msgs };
+            });
+          },
+          (err) =>
+            handleFirestoreError(err, OperationType.LIST, `users/${firebaseUid}/messages`)
         )
       );
 
@@ -1359,10 +1645,18 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         onSnapshot(
           query(collection(db, 'users', firebaseUid, 'notifications'), limit(100)),
           (snap) => {
-            setNotifications(
-              snap.docs
-                .map((d) => d.data() as AppNotification)
-                .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
+            markConfirmed('notifications', snap.metadata.fromCache);
+            setNotifications((prev) =>
+              shouldPreserveHydratedRecordsOnCacheEmpty({
+                snapEmpty: snap.empty,
+                fromCache: snap.metadata.fromCache,
+                hasServerConfirmed: Boolean(serverConfirmedRef.current.notifications),
+                currentCount: prev.length,
+              })
+                ? prev
+                : snap.docs
+                    .map((d) => d.data() as AppNotification)
+                    .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
             );
             setNotificationsHydrated(true);
           },
@@ -1376,6 +1670,53 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       unsubs.forEach((u) => u());
     };
   }, [authReady, firebaseUid, currentUser?.uid, isSuperAdmin, pendingVerificationEmail]);
+
+  // Persist signed-in user's workspace snapshot per UID so all saved user data restores
+  // cleanly across sign-out and sign-in until the web is fully reset.
+  useEffect(() => {
+    if (!authReady || !firebaseUid || !currentUser || pendingVerificationEmail) return;
+    if (currentUser.uid !== firebaseUid) return;
+    writeUserDataSnapshot({
+      uid: firebaseUid,
+      profile: currentUser,
+      cart,
+      orders,
+      payments,
+      shopLedgers,
+      conversations,
+      messagesByConversation,
+      notifications,
+      ...(isSuperAdmin
+        ? {
+            users,
+            stockMovements,
+            offlineSales,
+            expenses,
+            deliveryRoutes,
+            auditLogs,
+          }
+        : {}),
+    });
+  }, [
+    authReady,
+    firebaseUid,
+    currentUser,
+    pendingVerificationEmail,
+    isSuperAdmin,
+    cart,
+    orders,
+    payments,
+    shopLedgers,
+    conversations,
+    messagesByConversation,
+    notifications,
+    users,
+    stockMovements,
+    offlineSales,
+    expenses,
+    deliveryRoutes,
+    auditLogs,
+  ]);
 
   // Sync PWA App Badge Bubble + Dispatch Real-Time OS Notifications
   useEffect(() => {
@@ -1422,7 +1763,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     conversations,
   ]);
 
-  // Active Per-User Chat Messages Subcollection Listener
+  // Active Per-User Chat Messages Subcollection Listener (for Admin thread switching & explicit shop view)
   useEffect(() => {
     if (!firebaseUid || !activeConvSub || pendingVerificationEmail) return;
     if (!isSuperAdmin && activeConvSub !== firebaseUid) return;
@@ -1430,13 +1771,30 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       collection(db, 'users', activeConvSub, 'messages'),
       limit(150)
     );
+    const key = `messages_${activeConvSub}`;
     const unsub = onSnapshot(
       msgRef,
       (snap) => {
-        const msgs = snap.docs
-          .map((d) => d.data() as ChatMessage)
-          .sort((a, b) => a.createdAt.localeCompare(b.createdAt));
-        setMessagesByConversation((prev) => ({ ...prev, [activeConvSub]: msgs }));
+        if (!snap.metadata.fromCache) {
+          serverConfirmedRef.current[key] = true;
+        }
+        setMessagesByConversation((prev) => {
+          const existing = prev[activeConvSub] ?? [];
+          if (
+            shouldPreserveHydratedRecordsOnCacheEmpty({
+              snapEmpty: snap.empty,
+              fromCache: snap.metadata.fromCache,
+              hasServerConfirmed: Boolean(serverConfirmedRef.current[key]),
+              currentCount: existing.length,
+            })
+          ) {
+            return prev;
+          }
+          const msgs = snap.docs
+            .map((d) => d.data() as ChatMessage)
+            .sort((a, b) => a.createdAt.localeCompare(b.createdAt));
+          return { ...prev, [activeConvSub]: msgs };
+        });
       },
       (err) =>
         handleFirestoreError(err, OperationType.LIST, `users/${activeConvSub}/messages`)
@@ -1615,6 +1973,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
           setPendingVerificationEmail(cred.user.email || email.trim());
           notifyToast('info', 'Please verify your administrator email address to unlock the Admin Panel.');
         } else {
+          await bootstrapVerifiedUser(cred.user);
           notifyToast('success', 'Signed in cleanly.');
         }
       } catch (err) {
@@ -1623,7 +1982,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         throw new Error(msg);
       }
     },
-    [notifyToast]
+    [bootstrapVerifiedUser, notifyToast]
   );
 
   const signUpWithEmail = useCallback(
@@ -1860,15 +2219,17 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       const existing = cartRef.current.find((i) => i.productId === productId);
       const maxAllowed = enforceStock ? prod.availableStock : MAX_UNRESTRICTED_ORDER_QTY;
       const nextQty = Math.min(maxAllowed, Math.max(1, (existing?.quantity ?? 0) + Math.max(1, Math.floor(qty))));
+      const nextCart = existing
+        ? cartRef.current.map((i) => (i.productId === productId ? { ...i, quantity: nextQty } : i))
+        : [...cartRef.current, { productId, quantity: nextQty }];
       if (!firebaseUid) {
-        const nextCart = existing
-          ? cartRef.current.map((i) => (i.productId === productId ? { ...i, quantity: nextQty } : i))
-          : [...cartRef.current, { productId, quantity: nextQty }];
         setTemporaryGuestCart(nextCart);
         playCartAddSound();
         notifyToast('info', `Added ${prod.name} temporarily — sign in to save your data and place orders.`);
         return;
       }
+      cartRef.current = nextCart;
+      setCart(nextCart);
       const now = new Date().toISOString();
       setDoc(doc(db, 'users', firebaseUid, 'cart', productId), {
         productId,
@@ -1901,6 +2262,9 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         return;
       }
       if (normalized <= 0 || (enforceStock && prod && prod.availableStock <= 0)) {
+        const nextCart = cartRef.current.filter((i) => i.productId !== productId);
+        cartRef.current = nextCart;
+        setCart(nextCart);
         deleteDoc(doc(db, 'users', firebaseUid, 'cart', productId)).catch((err) =>
           handleFirestoreError(err, OperationType.DELETE, `users/${firebaseUid}/cart/${productId}`)
         );
@@ -1908,6 +2272,12 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       }
       const maxAllowed = prod ? (enforceStock ? prod.availableStock : MAX_UNRESTRICTED_ORDER_QTY) : MAX_UNRESTRICTED_ORDER_QTY;
       const capped = Math.max(1, Math.min(maxAllowed, normalized));
+      const existing = cartRef.current.find((i) => i.productId === productId);
+      const nextCart = existing
+        ? cartRef.current.map((i) => (i.productId === productId ? { ...i, quantity: capped } : i))
+        : [...cartRef.current, { productId, quantity: capped }];
+      cartRef.current = nextCart;
+      setCart(nextCart);
       setDoc(doc(db, 'users', firebaseUid, 'cart', productId), {
         productId,
         quantity: capped,
@@ -1925,6 +2295,9 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         setTemporaryGuestCart(cartRef.current.filter((i) => i.productId !== productId));
         return;
       }
+      const nextCart = cartRef.current.filter((i) => i.productId !== productId);
+      cartRef.current = nextCart;
+      setCart(nextCart);
       deleteDoc(doc(db, 'users', firebaseUid, 'cart', productId)).catch((err) =>
         handleFirestoreError(err, OperationType.DELETE, `users/${firebaseUid}/cart/${productId}`)
       );
@@ -1938,8 +2311,11 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       return;
     }
     if (cartRef.current.length === 0) return;
+    const prevCart = [...cartRef.current];
+    cartRef.current = [];
+    setCart([]);
     const batch = writeBatch(db);
-    cartRef.current.forEach((item) => {
+    prevCart.forEach((item) => {
       batch.delete(doc(db, 'users', firebaseUid, 'cart', item.productId));
     });
     batch.commit().catch((err) =>
@@ -1966,6 +2342,9 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
           savedLists: nextLists,
           updatedAt: now,
         });
+        setCurrentUser((prev) =>
+          prev ? { ...prev, savedLists: nextLists, updatedAt: now } : prev
+        );
         notifyToast('success', `Saved reorder template "${cleanName}".`);
       } catch (err) {
         handleFirestoreError(err, OperationType.UPDATE, `users/${firebaseUid}`);
@@ -1997,6 +2376,9 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
           savedLists: nextLists,
           updatedAt: now,
         });
+        setCurrentUser((prev) =>
+          prev ? { ...prev, savedLists: nextLists, updatedAt: now } : prev
+        );
         notifyToast('success', `Updated saved list "${cleanName}".`);
       } catch (err) {
         handleFirestoreError(err, OperationType.UPDATE, `users/${firebaseUid}`);
@@ -2015,6 +2397,9 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
           savedLists: nextLists,
           updatedAt: now,
         });
+        setCurrentUser((prev) =>
+          prev ? { ...prev, savedLists: nextLists, updatedAt: now } : prev
+        );
         notifyToast('info', 'Removed saved reorder template.');
       } catch (err) {
         handleFirestoreError(err, OperationType.UPDATE, `users/${firebaseUid}`);
@@ -3275,7 +3660,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       text: string;
       orderNumber?: string;
       attachmentName?: string;
-      attachmentType?: 'image' | 'pdf';
+      attachmentType?: ChatAttachmentType;
       attachmentUrl?: string;
       replyToId?: string;
       replyToSender?: string;
@@ -4318,8 +4703,24 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         }
 
         // 6. Clean up local client state and cached browser storage
+        serverConfirmedRef.current = {};
+        setOrders([]);
+        setPayments([]);
+        setShopLedgers([]);
+        setStockMovements([]);
+        setOfflineSales([]);
+        setExpenses([]);
+        setDeliveryRoutes([]);
+        setConversations([]);
         setMessagesByConversation({});
+        setNotifications([]);
+        setAuditLogs([]);
         setCart([]);
+        if (opts.deleteShopAccounts) {
+          setUsers((prev) =>
+            prev.filter((u) => u.uid === currentUser.uid || u.role === 'super_admin')
+          );
+        }
 
         try {
           const allLocalKeys: string[] = [];
@@ -5226,6 +5627,30 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     [currentUser, isSuperAdmin, messagesByConversation]
   );
 
+  const votePollOption = useCallback(
+    async (shopId: string, messageId: string, optionIndex: number, allowMultiple: boolean) => {
+      if (!currentUser) return;
+      const targetShopId = isSuperAdmin ? shopId : currentUser.uid;
+      const existingMsg = (messagesByConversation[targetShopId] ?? []).find(
+        (m) => m.id === messageId
+      );
+      const nextReactions = togglePollVoteMap(
+        existingMsg?.reactions,
+        optionIndex,
+        currentUser.uid,
+        allowMultiple
+      );
+      try {
+        await updateDoc(doc(db, 'users', targetShopId, 'messages', messageId), {
+          reactions: nextReactions,
+        });
+      } catch (err) {
+        handleFirestoreError(err, OperationType.UPDATE, `users/${targetShopId}/messages/${messageId}`);
+      }
+    },
+    [currentUser, isSuperAdmin, messagesByConversation]
+  );
+
   const broadcastChatMessage = useCallback(
     async (params: { shopIds: string[]; text: string }): Promise<number> => {
       if (!currentUser || !isSuperAdmin) return 0;
@@ -5380,6 +5805,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     deleteChatMessage,
     togglePinChatMessage,
     toggleReactChatMessage,
+    votePollOption,
     broadcastChatMessage,
     markConversationRead,
     updateConversationMeta,
