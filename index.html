@@ -10,7 +10,7 @@
     <meta name="apple-mobile-web-app-title" content="Oman's" />
     <title>Oman's — Foods &amp; Beverages &amp; Business Management</title>
     <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
-    <link rel="icon" href="/assets/aistudio/Oman_s_Foods___Beverages_Logo-Photoroom_8919ecc3.png" />
+    <link rel="icon" href="/src/assets/images/Oman’s Foods & Beverages Logo-Photoroom.png" />
     <meta
       name="description"
       content="Centralized wholesale e-commerce and business management platform with real-time order lifecycle, cash ledger accounting, inventory control, delivery route optimization, and PDF invoicing."
@@ -73,8 +73,12 @@
           docRoot.style.setProperty('--accent-border', 'rgba(' + ar + ', ' + ag + ', ' + ab + ', 0.28)');
           docRoot.style.setProperty('--accent-rgb', ar + ', ' + ag + ', ' + ab);
           docRoot.style.setProperty('--accent-foreground', accentFg);
-          var defaultLogoUrl = '/assets/aistudio/Oman_s_Foods___Beverages_Logo-Photoroom_8919ecc3.png';
-          var logoUrl = (brand && typeof brand.logoUrl === 'string' && brand.logoUrl.trim()) || defaultLogoUrl;
+          var defaultLogoUrl = '/src/assets/images/Oman’s Foods & Beverages Logo-Photoroom.png';
+          var rawBrandLogo = (brand && typeof brand.logoUrl === 'string' && brand.logoUrl.trim()) || '';
+          var logoUrl =
+            rawBrandLogo && rawBrandLogo !== '/assets/aistudio/Oman_s_Foods___Beverages_Logo-Photoroom_8919ecc3.png'
+              ? rawBrandLogo
+              : defaultLogoUrl;
 
           var isSafeLogo =
             logoUrl &&

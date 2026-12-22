@@ -18,7 +18,7 @@ function collectOfflineWarmUrls(): string[] {
     '/pwa-192x192.png',
     '/pwa-512x512.png',
     '/apple-touch-icon.png',
-    '/assets/aistudio/Oman_s_Foods___Beverages_Logo-Photoroom_8919ecc3.png',
+    '/src/assets/images/Oman’s Foods & Beverages Logo-Photoroom.png',
     window.location.href,
   ]);
 

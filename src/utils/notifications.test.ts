@@ -6,6 +6,7 @@ import {
   getNotificationCategoryLabel,
   partitionNotifications,
   resolveNotificationDestination,
+  resolveNotificationToastType,
 } from './notifications';
 import { AppNotification } from '../types';
 
@@ -111,4 +112,43 @@ test('resolveNotificationDestination maps every category to valid Admin and Shop
   assert.equal(resolveNotificationDestination(makeNotif({ category: 'inventory' }), false).tab, 'shop-products');
   assert.equal(resolveNotificationDestination(makeNotif({ category: 'delivery' }), false).tab, 'shop-orders');
   assert.equal(resolveNotificationDestination(makeNotif({ category: 'system' }), false).tab, 'shop-dashboard');
+});
+
+test('resolveNotificationToastType maps notifications to info, success, warning, or error', () => {
+  assert.equal(
+    resolveNotificationToastType(
+      makeNotif({ category: 'order', title: 'Order Cancelled', body: 'OM-1002 was cancelled.' })
+    ),
+    'error'
+  );
+  assert.equal(
+    resolveNotificationToastType(
+      makeNotif({ category: 'inventory', title: 'Low Stock Alert', body: 'Masala Pack below min' })
+    ),
+    'warning'
+  );
+  assert.equal(
+    resolveNotificationToastType(
+      makeNotif({ category: 'payment', title: 'Payment Received', body: '₹1,200 collected' })
+    ),
+    'success'
+  );
+  assert.equal(
+    resolveNotificationToastType(
+      makeNotif({ category: 'order', title: 'Order Delivered', body: 'Delivered cleanly.' })
+    ),
+    'success'
+  );
+  assert.equal(
+    resolveNotificationToastType(
+      makeNotif({ category: 'chat', title: 'New Message', body: 'Hello from Fresh Mart' })
+    ),
+    'info'
+  );
+  assert.equal(
+    resolveNotificationToastType(
+      makeNotif({ category: 'system', title: 'Information', body: 'Sync complete.' })
+    ),
+    'info'
+  );
 });

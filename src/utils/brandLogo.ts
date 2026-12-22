@@ -1,7 +1,10 @@
 export const MAX_LOGO_DATA_URL_CHARS = 140_000;
 export const BRAND_CACHE_KEY = 'omans_brand_cache_v1';
 export const DEFAULT_BRAND_LOGO_URL =
-  '/assets/aistudio/Oman_s_Foods___Beverages_Logo-Photoroom_8919ecc3.png';
+  '/src/assets/images/Oman’s Foods & Beverages Logo-Photoroom.png';
+const LEGACY_DEFAULT_BRAND_LOGO_URLS = new Set([
+  '/assets/aistudio/Oman_s_Foods___Beverages_Logo-Photoroom_8919ecc3.png',
+]);
 
 export interface LogoValidationResult {
   valid: boolean;
@@ -32,7 +35,11 @@ export function normalizeBrandTagline(tagline?: string): string {
 
 export function resolveBrandLogoUrl(logoUrl?: string | null): string {
   const check = validateBrandLogoUrl(logoUrl);
-  if (check.valid && check.normalized) {
+  if (
+    check.valid &&
+    check.normalized &&
+    !LEGACY_DEFAULT_BRAND_LOGO_URLS.has(check.normalized)
+  ) {
     return check.normalized;
   }
   return DEFAULT_BRAND_LOGO_URL;
@@ -70,6 +77,12 @@ export function parseBrandCache(raw: string | null | undefined): CachedBrandIden
     const parsed = JSON.parse(raw) as Partial<CachedBrandIdentity> | null;
     if (!parsed || typeof parsed !== 'object') return null;
     const logoCheck = validateBrandLogoUrl(typeof parsed.logoUrl === 'string' ? parsed.logoUrl : '');
+    const resolvedCachedLogo =
+      logoCheck.valid && logoCheck.normalized
+        ? LEGACY_DEFAULT_BRAND_LOGO_URLS.has(logoCheck.normalized)
+          ? DEFAULT_BRAND_LOGO_URL
+          : logoCheck.normalized
+        : '';
     const rawBrandName = typeof parsed.brandName === 'string' ? parsed.brandName.trim().slice(0, 80) : '';
     const brandName = rawBrandName
       ? rawBrandName.toLowerCase() === 'omans' || rawBrandName.toLowerCase() === 'verve wholesale'
@@ -78,7 +91,7 @@ export function parseBrandCache(raw: string | null | undefined): CachedBrandIden
       : '';
     const rawTagline = typeof parsed.tagline === 'string' ? parsed.tagline.trim().slice(0, 140) : '';
     return {
-      logoUrl: logoCheck.valid ? logoCheck.normalized : '',
+      logoUrl: resolvedCachedLogo,
       brandName,
       tagline: rawTagline ? rawTagline.replace(/f(oo|od)d\s+products/gi, 'Foods & Beverages') : '',
       accentColor:

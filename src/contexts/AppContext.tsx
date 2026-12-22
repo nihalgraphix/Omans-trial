@@ -111,6 +111,10 @@ import {
   syncNavigatorAppBadge,
 } from '../utils/pwaNotifications';
 import {
+  resolveNotificationDestination,
+  resolveNotificationToastType,
+} from '../utils/notifications';
+import {
   normalizeBrandTagline,
   readCachedBrandIdentity,
   resolveBrandLogoUrl,
@@ -183,7 +187,7 @@ import {
   recalculateOrderAfterPaymentsChange,
   recalculateOrderItemsTotals,
 } from '../utils/recordEdits';
-import { ToastBar, type ToastItem } from '../components/ToastBar';
+import { ToastBar, type ToastItem, type ToastType } from '../components/ToastBar';
 
 function makeId(prefix: string): string {
   const rand = Math.random().toString(36).slice(2, 8);
@@ -562,7 +566,16 @@ export interface AppContextValue {
     byCategory: Record<JunkCategoryId, { items: number; bytes: number }>;
     error?: string;
   }>;
-  notifyToast: (type: 'success' | 'error' | 'info', message: string) => void;
+  notifyToast: (
+    type: ToastType,
+    message: string,
+    options?: {
+      title?: string;
+      durationMs?: number;
+      notificationId?: string;
+      onClick?: () => void;
+    }
+  ) => void;
 }
 
 const AppContext = createContext<AppContextValue | null>(null);
@@ -634,6 +647,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const serverConfirmedRef = useRef<Record<string, boolean>>({});
   const bootstrapInFlightRef = useRef<Record<string, Promise<void>>>({});
   const [toasts, setToasts] = useState<ToastItem[]>([]);
+  const markNotificationReadRef = useRef<(notifId: string) => Promise<void>>(async () => {});
   const [autoBackupState, setAutoBackupState] = useState<DailyAutoBackupState>(() =>
     readAutoBackupState()
   );
@@ -647,13 +661,41 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     return saved === 'dark' ? 'dark' : 'light';
   });
 
-  const notifyToast = useCallback((type: 'success' | 'error' | 'info', message: string) => {
-    const id = makeId('toast');
-    setToasts((prev) => [...prev.slice(-3), { id, type, message }]);
-    window.setTimeout(() => {
-      setToasts((prev) => prev.filter((t) => t.id !== id));
-    }, 4500);
-  }, []);
+  const notifyToast = useCallback(
+    (
+      type: ToastType,
+      message: string,
+      options?: {
+        title?: string;
+        durationMs?: number;
+        notificationId?: string;
+        onClick?: () => void;
+      }
+    ) => {
+      const id = makeId('toast');
+      setToasts((prev) => {
+        if (
+          options?.notificationId &&
+          prev.some((t) => t.notificationId === options.notificationId)
+        ) {
+          return prev;
+        }
+        return [
+          ...prev.slice(-3),
+          {
+            id,
+            type,
+            title: options?.title,
+            message,
+            durationMs: options?.durationMs,
+            notificationId: options?.notificationId,
+            onClick: options?.onClick,
+          },
+        ];
+      });
+    },
+    []
+  );
 
   const dismissToast = useCallback((id: string) => {
     setToasts((prev) => prev.filter((t) => t.id !== id));
@@ -1749,6 +1791,25 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
 
     for (const notif of newUnread.slice(0, 3)) {
       if (shouldSurfaceNotificationToUser(notif, currentUser)) {
+        const destination = resolveNotificationDestination(notif, isSuperAdmin);
+        const toastType = resolveNotificationToastType(notif);
+        notifyToast(toastType, notif.body || 'New update received', {
+          title: notif.title || "Oman's Foods & Beverages",
+          durationMs: 6000,
+          notificationId: notif.id,
+          onClick: () => {
+            void markNotificationReadRef.current(notif.id);
+            window.dispatchEvent(
+              new CustomEvent('omans:open-notification', {
+                detail: {
+                  tab: destination.tab,
+                  chatShopId: destination.chatShopId || null,
+                  notificationId: notif.id,
+                },
+              })
+            );
+          },
+        });
         void showPwaOsNotification(notif, isSuperAdmin);
       }
     }
@@ -1761,6 +1822,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     notifications,
     notificationsHydrated,
     conversations,
+    notifyToast,
   ]);
 
   // Active Per-User Chat Messages Subcollection Listener (for Admin thread switching & explicit shop view)
@@ -3803,6 +3865,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     },
     [currentUser, isSuperAdmin]
   );
+  markNotificationReadRef.current = markNotificationRead;
 
   const markAllNotificationsRead = useCallback(async () => {
     if (!currentUser) return;

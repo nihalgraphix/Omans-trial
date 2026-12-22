@@ -150,3 +150,42 @@ export function resolveNotificationDestination(
   }
 }
 
+export type NotificationToastType = 'info' | 'success' | 'warning' | 'error';
+
+/**
+ * Infers the semantic banner style (info, success, warning, error) for a live notification.
+ */
+export function resolveNotificationToastType(
+  notif: Pick<AppNotification, 'category' | 'title' | 'body'>
+): NotificationToastType {
+  const text = `${notif.title || ''} ${notif.body || ''}`.toLowerCase();
+
+  if (
+    /\b(cancel(?:led|ed)?|reject(?:ed)?|fail(?:ed|ure)?|declin(?:ed)?|overdue|deleted|error|denied|blocked|out of stock)\b/.test(
+      text
+    )
+  ) {
+    return 'error';
+  }
+
+  if (
+    /\b(low stock|minimum stock|alert|pending|amend(?:ment)?|expir(?:e|ed|ing)|warn(?:ing)?|due soon|reminder|insufficient)\b/.test(
+      text
+    )
+  ) {
+    return 'warning';
+  }
+
+  if (
+    /\b(paid|settled|delivered|approved|confirmed|received|verified|completed|success(?:fully)?|dispatched)\b/.test(
+      text
+    )
+  ) {
+    return 'success';
+  }
+
+  if (notif.category === 'payment') return 'success';
+  if (notif.category === 'inventory') return 'warning';
+  return 'info';
+}
+

@@ -3,6 +3,8 @@ import assert from 'node:assert/strict';
 import type { ChatMessage, Conversation, Order, PaymentRecord, UserProfile } from '../types';
 import {
   buildShopActivityFeed,
+  buildVoiceNoteFilename,
+  buildVoiceNoteLabel,
   computeAdminThreadFilterCounts,
   filterAndSortAdminConversations,
   filterChatMessages,
@@ -12,12 +14,17 @@ import {
   formatCompactChatTime,
   formatDurationSeconds,
   formatRelativeContactTime,
+  generateWaveformBars,
+  getAudioFileExtensionFromMime,
   getEmojiReactionEntries,
   getEventRsvpStats,
   getPollStats,
   groupMessagesByDate,
+  isVoiceNoteAttachment,
   parseChatAttachmentPayload,
   parseMessageTextSegments,
+  parseVoiceNoteDurationSec,
+  pickSupportedAudioMimeType,
   serializeChatAttachmentPayload,
   togglePollVoteMap,
   toggleReactionMap,
@@ -356,5 +363,40 @@ test('Chat utilities', async (t) => {
     assert.equal(formatBytesSize(1536), '1.5 KB');
     assert.equal(formatBytesSize(2 * 1024 * 1024), '2.0 MB');
     assert.equal(formatDurationSeconds(75), '1:15');
+  });
+
+  await t.test('handles voice note naming, MIME fallback, duration parsing, and deterministic waveforms', () => {
+    assert.equal(
+      pickSupportedAudioMimeType((m) => m === 'audio/ogg;codecs=opus'),
+      'audio/ogg;codecs=opus'
+    );
+    assert.equal(
+      pickSupportedAudioMimeType((m) => m === 'audio/mp4'),
+      'audio/mp4'
+    );
+    assert.equal(pickSupportedAudioMimeType(() => false), '');
+
+    assert.equal(getAudioFileExtensionFromMime('audio/webm;codecs=opus'), 'webm');
+    assert.equal(getAudioFileExtensionFromMime('audio/ogg;codecs=opus'), 'ogg');
+    assert.equal(getAudioFileExtensionFromMime('audio/mp4'), 'm4a');
+
+    assert.equal(buildVoiceNoteFilename(12, 'audio/webm;codecs=opus'), 'voice-note-0-12.webm');
+    assert.equal(buildVoiceNoteFilename(0, 'audio/mp4'), 'voice-note-0-01.m4a');
+    assert.equal(buildVoiceNoteLabel(12), 'Voice message (0:12)');
+    assert.equal(buildVoiceNoteLabel(75), 'Voice message (1:15)');
+
+    assert.equal(isVoiceNoteAttachment('voice-note-0-12.webm', 'Voice message (0:12)'), true);
+    assert.equal(isVoiceNoteAttachment('song.mp3', 'Check this jingle'), false);
+    assert.equal(parseVoiceNoteDurationSec('voice-note-0-18.webm', 'Voice message (0:18)'), 18);
+    assert.equal(parseVoiceNoteDurationSec('voice-note-1-05.m4a', undefined), 65);
+    assert.equal(parseVoiceNoteDurationSec('clip.mp3', 'Audio file'), undefined);
+
+    const waveA = generateWaveformBars('msg-123', 24);
+    const waveB = generateWaveformBars('msg-123', 24);
+    const waveC = generateWaveformBars('msg-999', 24);
+    assert.equal(waveA.length, 24);
+    assert.deepEqual(waveA, waveB);
+    assert.notDeepEqual(waveA, waveC);
+    assert.ok(waveA.every((h) => h >= 0.18 && h <= 1));
   });
 });

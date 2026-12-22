@@ -457,6 +457,9 @@ export function compressChatImageFile(file: File): Promise<string> {
 }
 
 export const MAX_CHAT_MEDIA_DATA_URL_CHARS = 180_000;
+export const MAX_CHAT_VOICE_DATA_URL_CHARS = 220_000;
+export const MAX_VOICE_NOTE_SECONDS = 45;
+export const VOICE_NOTE_AUDIO_BITRATE = 24_000;
 export const MAX_CHAT_STICKER_DATA_URL_CHARS = 65_000;
 
 export type ChatAttachmentMenuActionId =
@@ -685,6 +688,90 @@ export function formatDurationSeconds(sec?: number): string {
   const mins = Math.floor(rounded / 60);
   const secs = rounded % 60;
   return `${mins}:${String(secs).padStart(2, '0')}`;
+}
+
+export function pickSupportedAudioMimeType(
+  isTypeSupported?: (mime: string) => boolean
+): string {
+  const candidates = [
+    'audio/webm;codecs=opus',
+    'audio/webm',
+    'audio/ogg;codecs=opus',
+    'audio/mp4',
+  ];
+  const checker =
+    isTypeSupported ||
+    (typeof MediaRecorder !== 'undefined' && typeof MediaRecorder.isTypeSupported === 'function'
+      ? (m: string) => MediaRecorder.isTypeSupported(m)
+      : null);
+  if (!checker) return '';
+  for (const mime of candidates) {
+    try {
+      if (checker(mime)) return mime;
+    } catch {
+      // Ignore unsupported mime check errors
+    }
+  }
+  return '';
+}
+
+export function getAudioFileExtensionFromMime(mime?: string): string {
+  const lower = (mime || '').toLowerCase();
+  if (lower.includes('ogg')) return 'ogg';
+  if (lower.includes('mp4') || lower.includes('m4a') || lower.includes('aac')) return 'm4a';
+  if (lower.includes('mpeg') || lower.includes('mp3')) return 'mp3';
+  if (lower.includes('wav')) return 'wav';
+  return 'webm';
+}
+
+export function buildVoiceNoteFilename(durationSec: number, mime?: string): string {
+  const safeDur = Math.max(1, Math.round(durationSec || 0));
+  const formatted = formatDurationSeconds(safeDur).replace(':', '-');
+  return `voice-note-${formatted}.${getAudioFileExtensionFromMime(mime)}`;
+}
+
+export function buildVoiceNoteLabel(durationSec: number): string {
+  const formatted = formatDurationSeconds(Math.max(1, Math.round(durationSec || 0)));
+  return formatted ? `Voice message (${formatted})` : 'Voice message';
+}
+
+export function isVoiceNoteAttachment(attachmentName?: string, text?: string): boolean {
+  const name = (attachmentName || '').toLowerCase();
+  if (name.startsWith('voice-note-')) return true;
+  if (/^voice message(?:\s*\(\d+:\d{2}\))?$/i.test((text || '').trim())) return true;
+  return false;
+}
+
+export function parseVoiceNoteDurationSec(attachmentName?: string, text?: string): number | undefined {
+  const textMatch = (text || '').match(/\((\d+):([0-5]\d)\)/);
+  if (textMatch) {
+    return Number(textMatch[1]) * 60 + Number(textMatch[2]);
+  }
+  const nameMatch = (attachmentName || '').match(/voice-note-(\d+)[-:]([0-5]\d)/i);
+  if (nameMatch) {
+    return Number(nameMatch[1]) * 60 + Number(nameMatch[2]);
+  }
+  return undefined;
+}
+
+export function generateWaveformBars(seed: string, count = 28): number[] {
+  const safeSeed = seed || 'voice';
+  let hash = 2166136261;
+  for (let i = 0; i < safeSeed.length; i++) {
+    hash ^= safeSeed.charCodeAt(i);
+    hash = Math.imul(hash, 16777619);
+  }
+  const bars: number[] = [];
+  for (let i = 0; i < count; i++) {
+    hash ^= i + 0x9e3779b9;
+    hash = Math.imul(hash, 16777619);
+    const norm = ((hash >>> 0) % 1000) / 1000;
+    // Shape envelope slightly louder in middle, softer at ends
+    const envelope = 0.65 + 0.35 * Math.sin((i / Math.max(1, count - 1)) * Math.PI);
+    const height = Math.max(0.18, Math.min(1, (0.24 + norm * 0.76) * envelope));
+    bars.push(Number(height.toFixed(3)));
+  }
+  return bars;
 }
 
 export function compressStickerImageFile(file: File): Promise<string> {

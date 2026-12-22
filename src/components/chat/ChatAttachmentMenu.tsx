@@ -22,10 +22,15 @@ import type { ChatAttachmentType } from '../../types';
 import {
   PRESET_WHOLESALE_STICKERS,
   MAX_CHAT_MEDIA_DATA_URL_CHARS,
+  MAX_CHAT_VOICE_DATA_URL_CHARS,
+  MAX_VOICE_NOTE_SECONDS,
+  VOICE_NOTE_AUDIO_BITRATE,
+  buildVoiceNoteFilename,
   compressChatImageFile,
   compressStickerImageFile,
   formatBytesSize,
   formatDurationSeconds,
+  pickSupportedAudioMimeType,
   serializeChatAttachmentPayload,
   type ChatAttachmentMenuActionId,
   type StickerAttachmentPayload,
@@ -415,11 +420,13 @@ export function ChatAttachmentModalsAndPickers({
   const mediaRecorderRef = useRef<MediaRecorder | null>(null);
   const audioChunksRef = useRef<Blob[]>([]);
   const recordTimerRef = useRef<number | null>(null);
+  const recordStartedAtRef = useRef<number>(0);
+  const recordSecondsRef = useRef<number>(0);
   const [isRecordingAudio, setIsRecordingAudio] = useState(false);
   const [recordSeconds, setRecordSeconds] = useState(0);
   const [audioRecorderError, setAudioRecorderError] = useState<string | null>(null);
   const [recordedAudioDataUrl, setRecordedAudioDataUrl] = useState<string | null>(null);
-  const [recordedAudioName, setRecordedAudioName] = useState('voice-note.webm');
+  const [recordedAudioName, setRecordedAudioName] = useState('voice-note-0-01.webm');
 
   // Contact state
   const [contactSearch, setContactSearch] = useState('');
@@ -691,36 +698,73 @@ export function ChatAttachmentModalsAndPickers({
       return;
     }
     try {
-      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
-      const recorder = new MediaRecorder(stream);
+      const stream = await navigator.mediaDevices.getUserMedia({
+        audio: {
+          echoCancellation: true,
+          noiseSuppression: true,
+          autoGainControl: true,
+        },
+      });
+      const mimeType = pickSupportedAudioMimeType();
+      let recorder: MediaRecorder;
+      try {
+        recorder = new MediaRecorder(stream, {
+          audioBitsPerSecond: VOICE_NOTE_AUDIO_BITRATE,
+          ...(mimeType ? { mimeType } : {}),
+        });
+      } catch {
+        recorder = new MediaRecorder(stream);
+      }
+      const resolvedMime = recorder.mimeType || mimeType || 'audio/webm';
       audioChunksRef.current = [];
       recorder.ondataavailable = (ev) => {
         if (ev.data.size > 0) audioChunksRef.current.push(ev.data);
       };
       recorder.onstop = async () => {
         stream.getTracks().forEach((t) => t.stop());
-        const blob = new Blob(audioChunksRef.current, { type: recorder.mimeType || 'audio/webm' });
+        const elapsed = Math.max(
+          1,
+          Math.round(
+            Math.max(
+              recordSecondsRef.current,
+              recordStartedAtRef.current > 0
+                ? (Date.now() - recordStartedAtRef.current) / 1000
+                : 1
+            )
+          )
+        );
+        const blob = new Blob(audioChunksRef.current, { type: resolvedMime });
+        if (blob.size < 120) {
+          setAudioRecorderError('Recording was too short. Please speak for at least 1 second.');
+          return;
+        }
         const dataUrl = await readFileAsDataUrl(blob);
-        if (dataUrl.length <= MAX_CHAT_MEDIA_DATA_URL_CHARS) {
+        if (dataUrl.length <= MAX_CHAT_VOICE_DATA_URL_CHARS) {
           setRecordedAudioDataUrl(dataUrl);
-          setRecordedAudioName(`voice-note-${formatDurationSeconds(recordSeconds) || 'clip'}.webm`);
+          setRecordedAudioName(buildVoiceNoteFilename(elapsed, resolvedMime));
         } else {
-          setAudioRecorderError('Voice clip exceeded inline size limit. Record a shorter clip under 25 seconds.');
+          setAudioRecorderError(
+            `Voice clip exceeded inline size limit. Record a shorter clip under ${MAX_VOICE_NOTE_SECONDS} seconds.`
+          );
         }
       };
       mediaRecorderRef.current = recorder;
-      recorder.start();
+      recordStartedAtRef.current = Date.now();
+      recordSecondsRef.current = 0;
+      recorder.start(250);
       setRecordSeconds(0);
       setIsRecordingAudio(true);
       recordTimerRef.current = window.setInterval(() => {
-        setRecordSeconds((s) => {
-          if (s >= 24) {
-            stopAudioRecording();
-            return 25;
-          }
-          return s + 1;
-        });
-      }, 1000);
+        const next = Math.min(
+          MAX_VOICE_NOTE_SECONDS,
+          Math.floor((Date.now() - recordStartedAtRef.current) / 1000)
+        );
+        recordSecondsRef.current = next;
+        setRecordSeconds(next);
+        if (next >= MAX_VOICE_NOTE_SECONDS) {
+          stopAudioRecording();
+        }
+      }, 250);
     } catch {
       setAudioRecorderError('Microphone permission denied or unavailable. Choose an audio file below instead.');
     }
@@ -1053,7 +1097,7 @@ export function ChatAttachmentModalsAndPickers({
                 <span>Voice Recording</span>
               </div>
               <span className="text-xs font-mono-num text-[#858B95]">
-                {formatDurationSeconds(recordSeconds) || '0:00'} / 0:25
+                {formatDurationSeconds(recordSeconds) || '0:00'} / {formatDurationSeconds(MAX_VOICE_NOTE_SECONDS)}
               </span>
             </div>
 

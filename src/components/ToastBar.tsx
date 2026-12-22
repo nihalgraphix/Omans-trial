@@ -1,11 +1,147 @@
-import React from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
-import { CheckCircle2, AlertCircle, Info, X } from 'lucide-react';
+import { AlertCircle, AlertTriangle, CheckCircle2, Info, X } from 'lucide-react';
+
+export type ToastType = 'success' | 'error' | 'warning' | 'info';
 
 export interface ToastItem {
   id: string;
-  type: 'success' | 'error' | 'info';
+  type: ToastType;
+  title?: string;
   message: string;
+  durationMs?: number;
+  notificationId?: string;
+  onClick?: () => void;
+}
+
+const DEFAULT_TITLES: Record<ToastType, string> = {
+  info: 'Information',
+  success: 'Success',
+  warning: 'Warning',
+  error: 'Error',
+};
+
+const VARIANT_STYLES: Record<
+  ToastType,
+  {
+    surface: string;
+    iconColor: string;
+    ringHover: string;
+    Icon: React.ComponentType<{ className?: string; strokeWidth?: number }>;
+  }
+> = {
+  info: {
+    surface:
+      'bg-[linear-gradient(90deg,#E5F6FF_0%,#F3FBFF_30%,#FFFFFF_62%)] dark:bg-[linear-gradient(90deg,#0E293B_0%,#15212C_34%,#191B20_68%)]',
+    iconColor: 'text-[#0EA5E9] dark:text-[#38BDF8]',
+    ringHover: 'hover:border-[#BAE6FD] dark:hover:border-[#1D4E6F]',
+    Icon: Info,
+  },
+  success: {
+    surface:
+      'bg-[linear-gradient(90deg,#E3FAEE_0%,#F2FCF7_30%,#FFFFFF_62%)] dark:bg-[linear-gradient(90deg,#0D2A1C_0%,#14221C_34%,#191B20_68%)]',
+    iconColor: 'text-[#16A34A] dark:text-[#4ADE80]',
+    ringHover: 'hover:border-[#BBF7D0] dark:hover:border-[#1F5137]',
+    Icon: CheckCircle2,
+  },
+  warning: {
+    surface:
+      'bg-[linear-gradient(90deg,#FFF5D9_0%,#FFFCF2_30%,#FFFFFF_62%)] dark:bg-[linear-gradient(90deg,#2F2308_0%,#221D13_34%,#191B20_68%)]',
+    iconColor: 'text-[#D97706] dark:text-[#FBBF24]',
+    ringHover: 'hover:border-[#FDE68A] dark:hover:border-[#5B4514]',
+    Icon: AlertTriangle,
+  },
+  error: {
+    surface:
+      'bg-[linear-gradient(90deg,#FEEBE9_0%,#FFF6F5_30%,#FFFFFF_62%)] dark:bg-[linear-gradient(90deg,#301314_0%,#221819_34%,#191B20_68%)]',
+    iconColor: 'text-[#EF4444] dark:text-[#F87171]',
+    ringHover: 'hover:border-[#FECACA] dark:hover:border-[#5C2324]',
+    Icon: AlertCircle,
+  },
+};
+
+function ToastCard({
+  toast,
+  onDismiss,
+}: {
+  toast: ToastItem;
+  onDismiss: (id: string) => void;
+}) {
+  const [hovered, setHovered] = useState(false);
+  const remainingRef = useRef<number>(toast.durationMs ?? 5000);
+  const startedAtRef = useRef<number>(Date.now());
+
+  useEffect(() => {
+    if (hovered) return;
+    startedAtRef.current = Date.now();
+    const timer = window.setTimeout(() => {
+      onDismiss(toast.id);
+    }, Math.max(400, remainingRef.current));
+
+    return () => {
+      window.clearTimeout(timer);
+      const elapsed = Date.now() - startedAtRef.current;
+      remainingRef.current = Math.max(400, remainingRef.current - elapsed);
+    };
+  }, [hovered, onDismiss, toast.id]);
+
+  const style = VARIANT_STYLES[toast.type] ?? VARIANT_STYLES.info;
+  const Icon = style.Icon;
+  const heading = toast.title?.trim() || DEFAULT_TITLES[toast.type] || 'Information';
+  const clickable = typeof toast.onClick === 'function';
+
+  const handleCardClick = () => {
+    if (!clickable) return;
+    toast.onClick?.();
+    onDismiss(toast.id);
+  };
+
+  return (
+    <motion.div
+      layout
+      role={toast.type === 'error' ? 'alert' : 'status'}
+      data-testid="live-notification-bar"
+      data-toast-type={toast.type}
+      initial={{ opacity: 0, y: -20, scale: 0.96 }}
+      animate={{ opacity: 1, y: 0, scale: 1 }}
+      exit={{ opacity: 0, y: -14, scale: 0.96 }}
+      transition={{ duration: 0.22, ease: [0.16, 1, 0.3, 1] }}
+      onMouseEnter={() => setHovered(true)}
+      onMouseLeave={() => setHovered(false)}
+      onClick={clickable ? handleCardClick : undefined}
+      className={`pointer-events-auto relative w-full rounded-[26px] border border-black/[0.05] dark:border-white/[0.08] px-3.5 py-3 shadow-[0_14px_34px_-12px_rgba(15,23,42,0.16),0_4px_12px_-4px_rgba(15,23,42,0.06)] dark:shadow-[0_16px_38px_-10px_rgba(0,0,0,0.55)] flex items-center gap-3.5 transition-colors ${style.surface} ${
+        clickable ? `cursor-pointer ${style.ringHover}` : ''
+      }`}
+    >
+      {/* Rounded Icon Tile */}
+      <div className="w-11 h-11 rounded-[16px] bg-white dark:bg-[#22262F] shadow-[0_3px_12px_rgba(15,23,42,0.07)] dark:shadow-[0_3px_12px_rgba(0,0,0,0.32)] border border-black/[0.04] dark:border-white/[0.06] flex items-center justify-center shrink-0">
+        <Icon className={`w-[22px] h-[22px] ${style.iconColor}`} strokeWidth={1.85} />
+      </div>
+
+      {/* Title & Message */}
+      <div className="flex-1 min-w-0 pr-1">
+        <p className="text-[14.5px] font-bold text-[#14171A] dark:text-[#F5F7FA] leading-tight truncate">
+          {heading}
+        </p>
+        <p className="text-[13px] text-[#5B6472] dark:text-[#A6AFBC] leading-snug mt-0.5 line-clamp-2 break-words">
+          {toast.message}
+        </p>
+      </div>
+
+      {/* Dismiss X Button */}
+      <button
+        type="button"
+        onClick={(e) => {
+          e.stopPropagation();
+          onDismiss(toast.id);
+        }}
+        aria-label="Dismiss notification"
+        className="w-8 h-8 rounded-full text-[#8B93A1] hover:text-[#14171A] dark:hover:text-white hover:bg-black/[0.05] dark:hover:bg-white/[0.08] flex items-center justify-center shrink-0 transition-colors self-start mt-0.5"
+      >
+        <X className="w-4 h-4" strokeWidth={2} />
+      </button>
+    </motion.div>
+  );
 }
 
 export function ToastBar({
@@ -18,39 +154,12 @@ export function ToastBar({
   return (
     <div
       aria-live="polite"
-      className="fixed bottom-[calc(4.75rem+env(safe-area-inset-bottom,0px))] md:bottom-5 left-3 right-3 sm:left-auto sm:right-5 z-[70] sm:max-w-sm sm:w-full pointer-events-none flex flex-col gap-2.5"
+      aria-atomic="false"
+      className="fixed top-[max(1rem,env(safe-area-inset-top,0px))] left-1/2 -translate-x-1/2 z-[120] w-[calc(100%-1.5rem)] max-w-[440px] pointer-events-none flex flex-col items-center gap-2.5"
     >
-      <AnimatePresence>
+      <AnimatePresence initial={false}>
         {toasts.map((toast) => (
-          <motion.div
-            key={toast.id}
-            initial={{ opacity: 0, y: 12, scale: 0.98 }}
-            animate={{ opacity: 1, y: 0, scale: 1 }}
-            exit={{ opacity: 0, y: 8, scale: 0.98 }}
-            transition={{ duration: 0.18 }}
-            className="pointer-events-auto bg-white dark:bg-[#191B20] border border-[#E9EBEF] dark:border-[#30333A] rounded-2xl px-4 py-3 shadow-lg flex items-start gap-3"
-          >
-            {toast.type === 'success' && (
-              <CheckCircle2 className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0 mt-0.5" />
-            )}
-            {toast.type === 'error' && (
-              <AlertCircle className="w-4 h-4 text-red-600 dark:text-red-400 shrink-0 mt-0.5" />
-            )}
-            {toast.type === 'info' && (
-              <Info className="w-4 h-4 text-[var(--accent)] shrink-0 mt-0.5" />
-            )}
-            <p className="text-sm text-[#17191C] dark:text-[#F5F5F5] flex-1 leading-snug">
-              {toast.message}
-            </p>
-            <button
-              type="button"
-              onClick={() => onDismiss(toast.id)}
-              aria-label="Dismiss notification"
-              className="text-[#858B95] hover:text-[#17191C] dark:hover:text-white p-0.5 rounded-lg"
-            >
-              <X className="w-4 h-4" />
-            </button>
-          </motion.div>
+          <ToastCard key={toast.id} toast={toast} onDismiss={onDismiss} />
         ))}
       </AnimatePresence>
     </div>

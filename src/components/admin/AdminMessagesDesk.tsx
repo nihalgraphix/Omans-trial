@@ -23,7 +23,6 @@ import {
   MessageSquare,
   MessageSquareText,
   Mic,
-  MicOff,
   Package,
   Paperclip,
   Pencil,
@@ -36,7 +35,6 @@ import {
   Search,
   Settings,
   Smile,
-  Sparkles,
   Trash2,
   UserCheck,
   UserPlus,
@@ -56,10 +54,8 @@ import type {
   UserProfile,
 } from '../../types';
 import {
-  ADMIN_QUICK_REPLIES,
   ADMIN_TEAM_ASSIGNEES,
   buildShopActivityFeed,
-  COMPOSER_QUICK_EMOJIS,
   computeAdminThreadFilterCounts,
   filterAndSortAdminConversations,
   filterChatMessages,
@@ -88,6 +84,10 @@ import {
   ChatAttachmentMessageContent,
   shouldRenderFallbackMessageText,
 } from '../chat/ChatAttachmentMessageContent';
+import {
+  InlineVoiceRecorderBar,
+  type VoiceNotePayload,
+} from '../chat/InlineVoiceRecorder';
 import { resolveEffectiveAvatarUrl } from '../../utils/profileUtils';
 
 export interface AdminMessagesDeskProps {
@@ -206,13 +206,11 @@ export function AdminMessagesDesk({
 
   // Composer state
   const [draft, setDraft] = useState('');
-  const [linkedOrder, setLinkedOrder] = useState('');
   const [attachment, setAttachment] = useState<PendingChatAttachment | null>(null);
   const [attachmentError, setAttachmentError] = useState<string | null>(null);
   const [replyingTo, setReplyingTo] = useState<ChatMessage | null>(null);
   const [attachMenuOpen, setAttachMenuOpen] = useState(false);
-  const [plusMenuOpen, setPlusMenuOpen] = useState(false);
-  const [isListeningVoice, setIsListeningVoice] = useState(false);
+  const [voiceRecorderOpen, setVoiceRecorderOpen] = useState(false);
   const [sending, setSending] = useState(false);
 
   // Message interaction state
@@ -243,7 +241,6 @@ export function AdminMessagesDesk({
 
   const streamEndRef = useRef<HTMLDivElement | null>(null);
   const composerRef = useRef<HTMLTextAreaElement | null>(null);
-  const recognitionRef = useRef<{ stop: () => void } | null>(null);
 
   useEffect(() => {
     if (initialShopId) {
@@ -275,7 +272,7 @@ export function AdminMessagesDesk({
     setShowPinnedList(false);
     setAssigneeMenuOpen(false);
     setAttachMenuOpen(false);
-    setPlusMenuOpen(false);
+    setVoiceRecorderOpen(false);
     setEditingNote(false);
     setShowOpenOrdersPreview(false);
     setShowInspectorMap(false);
@@ -453,7 +450,6 @@ export function AdminMessagesDesk({
         shopId: selectedShopId,
         shopName: activeShopName,
         text: draft.trim() || `Shared attachment: ${attachment?.name}`,
-        orderNumber: linkedOrder || undefined,
         attachmentName: attachment?.name,
         attachmentType: attachment?.type,
         attachmentUrl: attachment?.url,
@@ -466,12 +462,10 @@ export function AdminMessagesDesk({
         replyToText: replyingTo?.text,
       });
       setDraft('');
-      setLinkedOrder('');
       setAttachment(null);
       setAttachmentError(null);
       setReplyingTo(null);
       setAttachMenuOpen(false);
-      setPlusMenuOpen(false);
     } finally {
       setSending(false);
     }
@@ -492,7 +486,6 @@ export function AdminMessagesDesk({
       shopId: selectedShopId,
       shopName: activeShopName,
       text: rich.text,
-      orderNumber: linkedOrder || undefined,
       attachmentName: rich.attachmentName,
       attachmentType: rich.attachmentType,
       attachmentUrl: rich.attachmentUrl,
@@ -504,7 +497,6 @@ export function AdminMessagesDesk({
         : undefined,
       replyToText: replyingTo?.text,
     });
-    setLinkedOrder('');
     setReplyingTo(null);
   };
 
@@ -533,60 +525,14 @@ export function AdminMessagesDesk({
     return list;
   }, [adminDisplayName, currentUser, settings.brandName, settings.contactEmail, settings.contactPhone, shops]);
 
-  const handleVoiceToggle = () => {
-    if (isListeningVoice && recognitionRef.current) {
-      recognitionRef.current.stop();
-      setIsListeningVoice(false);
-      return;
+  const handleSendVoiceNote = async (voice: VoiceNotePayload) => {
+    if (!selectedShopId) return;
+    if (activeConversation?.blocked) {
+      notifyToast('error', 'Unblock this shop before sending new messages.');
+      throw new Error('Unblock this shop before sending voice messages.');
     }
-    const SpeechRec =
-      (window as unknown as { SpeechRecognition?: new () => unknown; webkitSpeechRecognition?: new () => unknown })
-        .SpeechRecognition ||
-      (window as unknown as { webkitSpeechRecognition?: new () => unknown }).webkitSpeechRecognition;
-
-    if (!SpeechRec) {
-      notifyToast('info', 'Voice dictation is not supported in this browser.');
-      return;
-    }
-
-    try {
-      const recognition = new SpeechRec() as {
-        lang: string;
-        interimResults: boolean;
-        onresult: ((ev: { results: ArrayLike<ArrayLike<{ transcript: string }>> }) => void) | null;
-        onerror: (() => void) | null;
-        onend: (() => void) | null;
-        start: () => void;
-        stop: () => void;
-      };
-      recognition.lang = 'en-IN';
-      recognition.interimResults = false;
-      recognition.onresult = (event) => {
-        const transcript = event.results?.[0]?.[0]?.transcript;
-        if (transcript) {
-          setDraft((prev) => `${prev ? `${prev.trim()} ` : ''}${transcript}`.slice(0, 2000));
-        }
-      };
-      recognition.onerror = () => setIsListeningVoice(false);
-      recognition.onend = () => setIsListeningVoice(false);
-      recognitionRef.current = recognition;
-      setIsListeningVoice(true);
-      recognition.start();
-    } catch {
-      setIsListeningVoice(false);
-      notifyToast('info', 'Unable to start voice dictation.');
-    }
-  };
-
-  const handleInsertLedgerSummary = () => {
-    if (!activeShop) return;
-    const balance = activeLedgerSummary ?? 0;
-    const summaryLine = `Account summary for ${activeShopName}: ${openShopOrders.length} active order${
-      openShopOrders.length === 1 ? '' : 's'
-    }, current outstanding balance ${formatCurrency(balance, settings.currencySymbol)}.`;
-    setDraft((prev) => (prev.trim() ? `${prev.trim()}\n${summaryLine}` : summaryLine).slice(0, 2000));
-    setPlusMenuOpen(false);
-    composerRef.current?.focus();
+    setAttachmentError(null);
+    await handleSendImmediateAttachment(voice);
   };
 
   const handleToggleClosed = async () => {
@@ -1027,10 +973,14 @@ export function AdminMessagesDesk({
                       <button
                         type="button"
                         onClick={() => {
-                          setLinkedOrder(ord.orderNumber);
+                          setDraft((prev) =>
+                            (prev.trim() ? `${prev.trim()} ${ord.orderNumber}` : `${ord.orderNumber} `).slice(
+                              0,
+                              2000
+                            )
+                          );
                           setInspectorOpenMobile(false);
                           composerRef.current?.focus();
-                          notifyToast('info', `Linked ${ord.orderNumber} to message composer.`);
                         }}
                         className="font-mono-num font-semibold text-[var(--accent)] hover:underline truncate"
                       >
@@ -2123,40 +2073,23 @@ export function AdminMessagesDesk({
               </div>
             )}
 
-            {/* Reply / Linked Order Strip */}
-            {(replyingTo || linkedOrder) && (
+            {/* Reply Strip */}
+            {replyingTo && (
               <div className="flex flex-wrap items-center gap-2">
-                {replyingTo && (
-                  <div className="flex items-center gap-2 px-3 py-1.5 rounded-xl bg-[#F4F5F7] dark:bg-[#1E2128] text-xs max-w-full">
-                    <Reply className="w-3.5 h-3.5 text-[var(--accent)] shrink-0" />
-                    <span className="truncate max-w-[220px] text-[#374151] dark:text-[#D1D5DB]">
-                      {replyingTo.text}
-                    </span>
-                    <button
-                      type="button"
-                      onClick={() => setReplyingTo(null)}
-                      aria-label="Cancel reply"
-                      className="text-[#858B95] hover:text-red-500"
-                    >
-                      <X className="w-3.5 h-3.5" />
-                    </button>
-                  </div>
-                )}
-
-                {linkedOrder && (
-                  <div className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[var(--accent-soft)] text-[var(--accent)] text-xs font-medium">
-                    <Package className="w-3.5 h-3.5" />
-                    <span className="font-mono-num">Ref: {linkedOrder}</span>
-                    <button
-                      type="button"
-                      onClick={() => setLinkedOrder('')}
-                      aria-label="Remove linked order"
-                      className="hover:opacity-75"
-                    >
-                      <X className="w-3.5 h-3.5" />
-                    </button>
-                  </div>
-                )}
+                <div className="flex items-center gap-2 px-3 py-1.5 rounded-xl bg-[#F4F5F7] dark:bg-[#1E2128] text-xs max-w-full">
+                  <Reply className="w-3.5 h-3.5 text-[var(--accent)] shrink-0" />
+                  <span className="truncate max-w-[220px] text-[#374151] dark:text-[#D1D5DB]">
+                    {replyingTo.text}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => setReplyingTo(null)}
+                    aria-label="Cancel reply"
+                    className="text-[#858B95] hover:text-red-500"
+                  >
+                    <X className="w-3.5 h-3.5" />
+                  </button>
+                </div>
               </div>
             )}
 
@@ -2176,7 +2109,7 @@ export function AdminMessagesDesk({
               </div>
             )}
 
-            {/* Reference Chat Input Bar: [ (+) ]  [ Message... (Sparkles) (Mic) ]  [ (Send) ] */}
+            {/* Reference Chat Input Bar: [ (+) ]  [ Message... (Mic) ]  [ (Send) ] */}
             <div className="flex items-end gap-2 relative">
               <ChatAttachmentModalsAndPickers
                 menuOpen={attachMenuOpen}
@@ -2190,205 +2123,98 @@ export function AdminMessagesDesk({
                 notifyToast={notifyToast}
               />
 
-              {/* Upward Quick Insert Popover (Balance Summary, Orders, Emojis, Quick Replies) */}
-              {plusMenuOpen && (
+              {voiceRecorderOpen ? (
+                <InlineVoiceRecorderBar
+                  resetKey={selectedShopId}
+                  disabled={sending || !activeShop || Boolean(activeConversation?.blocked)}
+                  onCancel={() => setVoiceRecorderOpen(false)}
+                  onSend={handleSendVoiceNote}
+                  onError={(msg) => setAttachmentError(msg)}
+                />
+              ) : (
                 <>
-                  <div
-                    className="fixed inset-0 z-20"
-                    onClick={() => setPlusMenuOpen(false)}
-                  />
-                  <div className="absolute bottom-full right-0 sm:right-auto sm:left-12 mb-2 w-full sm:w-[440px] rounded-2xl bg-white dark:bg-[#1B1E26] border border-[#E6E8EC] dark:border-[#2E323C] shadow-2xl p-3.5 z-30 space-y-3">
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="text-xs font-semibold text-[#17191C] dark:text-[#F5F6F8] flex items-center gap-1.5">
-                        <Sparkles className="w-3.5 h-3.5 text-[var(--accent)]" />
-                        Quick Insert, Orders &amp; Replies
-                      </span>
-                      <button
-                        type="button"
-                        onClick={() => setPlusMenuOpen(false)}
-                        aria-label="Close quick tools"
-                        className="text-[#858B95] hover:text-[#17191C] dark:hover:text-white"
-                      >
-                        <X className="w-3.5 h-3.5" />
-                      </button>
-                    </div>
+                  {/* Left Standalone Circular + Button -> Opens 8-item WhatsApp Attachment Popup */}
+                  <button
+                    type="button"
+                    data-testid="chat-attach-button"
+                    disabled={!activeShop || Boolean(activeConversation?.blocked)}
+                    onClick={() => {
+                      setAttachMenuOpen((v) => !v);
+                    }}
+                    aria-label="Attach document, photo, camera, audio, contact, poll, event, or sticker"
+                    aria-expanded={attachMenuOpen}
+                    title="Attach files & media"
+                    className={`w-11 h-11 rounded-full flex items-center justify-center shrink-0 transition-all disabled:opacity-40 ${
+                      attachMenuOpen || attachment
+                        ? 'bg-[var(--accent-soft)] border border-[var(--accent)] text-[var(--accent)]'
+                        : 'bg-[#F4F5F7] dark:bg-[#22252B] border border-[#E6E8EC] dark:border-[#2E323C] text-[#17191C] dark:text-[#F5F6F8] hover:border-[var(--accent)]'
+                    }`}
+                  >
+                    <Plus
+                      className={`w-5 h-5 transition-transform duration-200 ${
+                        attachMenuOpen ? 'rotate-45' : 'rotate-0'
+                      }`}
+                      strokeWidth={2}
+                    />
+                  </button>
 
-                    <div className="flex flex-wrap items-center gap-2">
-                      <button
-                        type="button"
-                        onClick={handleInsertLedgerSummary}
-                        className="px-2.5 py-1.5 text-xs font-medium rounded-lg border border-[#E6E8EC] dark:border-[#2E323C] bg-[#F8F9FB] dark:bg-[#14161B] hover:border-[var(--accent)] text-[#17191C] dark:text-[#F5F6F8] whitespace-nowrap"
-                      >
-                        Insert Balance Summary
-                      </button>
-                    </div>
-
-                    <select
-                      value={linkedOrder}
-                      onChange={(e) => {
-                        setLinkedOrder(e.target.value);
-                        setPlusMenuOpen(false);
+                  {/* Center Rounded Message Pill + Inline Voice Record Mic */}
+                  <div className="flex-1 min-w-0 flex items-center gap-0.5 rounded-full bg-[#F4F5F7] dark:bg-[#22252B] border border-[#E6E8EC] dark:border-[#2E323C] pl-4 pr-1.5 py-0.5 min-h-[44px] focus-within:border-[var(--accent)] focus-within:bg-white dark:focus-within:bg-[#191B20] transition-colors">
+                    <textarea
+                      ref={composerRef}
+                      rows={1}
+                      disabled={!activeShop || Boolean(activeConversation?.blocked)}
+                      value={draft}
+                      onChange={(e) => setDraft(e.target.value.slice(0, 2000))}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter' && !e.shiftKey) {
+                          e.preventDefault();
+                          void submitMessage();
+                        }
                       }}
-                      aria-label="Link shop order"
-                      className="w-full px-2.5 py-1.5 text-xs rounded-lg border border-[#E6E8EC] dark:border-[#2E323C] bg-[#F8F9FB] dark:bg-[#14161B]"
+                      placeholder={
+                        activeConversation?.blocked
+                          ? 'Messaging paused while shop is blocked'
+                          : 'Message...'
+                      }
+                      aria-label="Type your message"
+                      className="flex-1 min-w-0 w-full py-2 text-base sm:text-sm bg-transparent border-0 text-[#17191C] dark:text-[#F5F6F8] placeholder:text-[#8E939E] resize-none min-h-[40px] max-h-24 outline-none disabled:opacity-50 leading-snug"
+                    />
+
+                    <button
+                      type="button"
+                      data-testid="chat-voice-record-button"
+                      disabled={!activeShop || Boolean(activeConversation?.blocked)}
+                      onClick={() => {
+                        setAttachMenuOpen(false);
+                        setAttachmentError(null);
+                        setVoiceRecorderOpen(true);
+                      }}
+                      aria-label="Record voice message"
+                      title="Record voice message"
+                      className="w-9 h-9 rounded-full flex items-center justify-center shrink-0 transition-colors disabled:opacity-40 text-[#374151] dark:text-[#C5CAD3] hover:text-red-500 hover:bg-red-50 dark:hover:bg-red-950/40"
                     >
-                      <option value="">Attach Order Reference...</option>
-                      {shopOrders.slice(0, 12).map((o) => (
-                        <option key={o.id} value={o.orderNumber}>
-                          {o.orderNumber} · {o.status} ({formatCurrency(o.grandTotal, settings.currencySymbol)})
-                        </option>
-                      ))}
-                    </select>
-
-                    {/* Quick Emojis Strip */}
-                    <div className="flex flex-wrap items-center gap-1">
-                      {COMPOSER_QUICK_EMOJIS.map((emoji) => (
-                        <button
-                          key={emoji}
-                          type="button"
-                          onClick={() => {
-                            setDraft((prev) => `${prev}${emoji}`.slice(0, 2000));
-                            setPlusMenuOpen(false);
-                            composerRef.current?.focus();
-                          }}
-                          className="w-8 h-8 rounded-lg hover:bg-[#F4F5F7] dark:hover:bg-[#252933] flex items-center justify-center text-base"
-                        >
-                          {emoji}
-                        </button>
-                      ))}
-                    </div>
-
-                    {/* Quick Reply Templates */}
-                    <div className="space-y-1">
-                      <div className="text-[10.5px] font-semibold uppercase tracking-wider text-[#8B919C]">
-                        Quick Replies
-                      </div>
-                      <div className="space-y-1 max-h-36 overflow-y-auto">
-                        {ADMIN_QUICK_REPLIES.map((tpl) => (
-                          <button
-                            key={tpl}
-                            type="button"
-                            onClick={() => {
-                              setDraft((prev) =>
-                                (prev.trim() ? `${prev.trim()} ${tpl}` : tpl).slice(0, 2000)
-                              );
-                              setPlusMenuOpen(false);
-                              composerRef.current?.focus();
-                            }}
-                            className="w-full text-left px-2.5 py-1.5 rounded-lg text-xs text-[#374151] dark:text-[#D1D5DB] hover:bg-[var(--accent-soft)] hover:text-[#17191C] dark:hover:text-white transition-colors"
-                          >
-                            {tpl}
-                          </button>
-                        ))}
-                      </div>
-                    </div>
+                      <Mic className="w-[18px] h-[18px]" />
+                    </button>
                   </div>
+
+                  {/* Right Dark Capsule Send Button */}
+                  <button
+                    type="submit"
+                    disabled={
+                      sending ||
+                      !activeShop ||
+                      Boolean(activeConversation?.blocked) ||
+                      (!draft.trim() && !attachment)
+                    }
+                    aria-label="Send message"
+                    title="Send message"
+                    className="h-11 min-w-[54px] px-4 rounded-full bg-[#17191C] dark:bg-[var(--accent)] text-white dark:text-[var(--accent-foreground)] hover:opacity-90 disabled:opacity-45 flex items-center justify-center shrink-0 transition-opacity shadow-xs"
+                  >
+                    <ArrowUp className="w-[18px] h-[18px]" strokeWidth={2.4} />
+                  </button>
                 </>
               )}
-
-              {/* Left Standalone Circular + Button -> Opens 8-item WhatsApp Attachment Popup */}
-              <button
-                type="button"
-                data-testid="chat-attach-button"
-                disabled={!activeShop || Boolean(activeConversation?.blocked)}
-                onClick={() => {
-                  setPlusMenuOpen(false);
-                  setAttachMenuOpen((v) => !v);
-                }}
-                aria-label="Attach document, photo, camera, audio, contact, poll, event, or sticker"
-                aria-expanded={attachMenuOpen}
-                title="Attach files & media"
-                className={`w-11 h-11 rounded-full flex items-center justify-center shrink-0 transition-all disabled:opacity-40 ${
-                  attachMenuOpen || attachment
-                    ? 'bg-[var(--accent-soft)] border border-[var(--accent)] text-[var(--accent)]'
-                    : 'bg-[#F4F5F7] dark:bg-[#22252B] border border-[#E6E8EC] dark:border-[#2E323C] text-[#17191C] dark:text-[#F5F6F8] hover:border-[var(--accent)]'
-                }`}
-              >
-                <Plus
-                  className={`w-5 h-5 transition-transform duration-200 ${
-                    attachMenuOpen ? 'rotate-45' : 'rotate-0'
-                  }`}
-                  strokeWidth={2}
-                />
-              </button>
-
-              {/* Center Rounded Message Pill + Quick Insert + Inline Voice Mic */}
-              <div className="flex-1 min-w-0 flex items-center gap-0.5 rounded-full bg-[#F4F5F7] dark:bg-[#22252B] border border-[#E6E8EC] dark:border-[#2E323C] pl-4 pr-1.5 py-0.5 min-h-[44px] focus-within:border-[var(--accent)] focus-within:bg-white dark:focus-within:bg-[#191B20] transition-colors">
-                <textarea
-                  ref={composerRef}
-                  rows={1}
-                  disabled={!activeShop || Boolean(activeConversation?.blocked)}
-                  value={draft}
-                  onChange={(e) => setDraft(e.target.value.slice(0, 2000))}
-                  onKeyDown={(e) => {
-                    if (e.key === 'Enter' && !e.shiftKey) {
-                      e.preventDefault();
-                      void submitMessage();
-                    }
-                  }}
-                  placeholder={
-                    activeConversation?.blocked
-                      ? 'Messaging paused while shop is blocked'
-                      : 'Message...'
-                  }
-                  aria-label="Type your message"
-                  className="flex-1 min-w-0 w-full py-2 text-base sm:text-sm bg-transparent border-0 text-[#17191C] dark:text-[#F5F6F8] placeholder:text-[#8E939E] resize-none min-h-[40px] max-h-24 outline-none disabled:opacity-50 leading-snug"
-                />
-
-                <button
-                  type="button"
-                  disabled={!activeShop || Boolean(activeConversation?.blocked)}
-                  onClick={() => {
-                    setAttachMenuOpen(false);
-                    setPlusMenuOpen((v) => !v);
-                  }}
-                  aria-label="Quick replies, emojis, and order reference"
-                  aria-expanded={plusMenuOpen}
-                  title="Quick replies, emojis & link order"
-                  className={`w-9 h-9 rounded-full flex items-center justify-center shrink-0 transition-colors disabled:opacity-40 ${
-                    plusMenuOpen || linkedOrder
-                      ? 'text-[var(--accent)] bg-[var(--accent-soft)]'
-                      : 'text-[#374151] dark:text-[#C5CAD3] hover:text-[#17191C] dark:hover:text-white'
-                  }`}
-                >
-                  <Sparkles className="w-[17px] h-[17px]" />
-                </button>
-
-                <button
-                  type="button"
-                  disabled={!activeShop || Boolean(activeConversation?.blocked)}
-                  onClick={handleVoiceToggle}
-                  aria-label={isListeningVoice ? 'Stop voice dictation' : 'Voice dictation'}
-                  title={isListeningVoice ? 'Listening... click to stop' : 'Voice dictation'}
-                  className={`w-9 h-9 rounded-full flex items-center justify-center shrink-0 transition-colors disabled:opacity-40 ${
-                    isListeningVoice
-                      ? 'text-red-500 bg-red-100 dark:bg-red-950/50'
-                      : 'text-[#374151] dark:text-[#C5CAD3] hover:text-[#17191C] dark:hover:text-white'
-                  }`}
-                >
-                  {isListeningVoice ? (
-                    <MicOff className="w-[18px] h-[18px]" />
-                  ) : (
-                    <Mic className="w-[18px] h-[18px]" />
-                  )}
-                </button>
-              </div>
-
-              {/* Right Dark Capsule Send Button */}
-              <button
-                type="submit"
-                disabled={
-                  sending ||
-                  !activeShop ||
-                  Boolean(activeConversation?.blocked) ||
-                  (!draft.trim() && !attachment)
-                }
-                aria-label="Send message"
-                title="Send message"
-                className="h-11 min-w-[54px] px-4 rounded-full bg-[#17191C] dark:bg-[var(--accent)] text-white dark:text-[var(--accent-foreground)] hover:opacity-90 disabled:opacity-45 flex items-center justify-center shrink-0 transition-opacity shadow-xs"
-              >
-                <ArrowUp className="w-[18px] h-[18px]" strokeWidth={2.4} />
-              </button>
             </div>
           </form>
         </section>

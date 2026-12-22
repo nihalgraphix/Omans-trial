@@ -102,6 +102,7 @@ import { ProfilePopover } from './components/profile/ProfilePopover';
 import type { ProfileTab } from './components/profile/UserProfileHub';
 import { BrandLogo, Modal, UserAvatar } from './components/ui/Primitives';
 import { AdminLowStockAlertModal } from './components/admin/AdminLowStockAlertModal';
+import { MobileFloatingBottomNav } from './components/layout/MobileFloatingBottomNav';
 import { ACCENT_THEME_PRESETS, normalizeHexColor } from './utils/themeColor';
 import { resolveBrandLogoUrl } from './utils/brandLogo';
 import { readLastSessionRole } from './utils/publicCatalogCache';
@@ -338,14 +339,11 @@ function AppShell() {
 
   // Listen for Service Worker notification clicks to route into the target section
   useEffect(() => {
-    if (typeof navigator === 'undefined' || !('serviceWorker' in navigator)) return;
-    const onSwMessage = (event: MessageEvent) => {
-      const payload = event.data as {
-        type?: string;
-        tab?: string | null;
-        chatShopId?: string | null;
-      } | null;
-      if (!payload || payload.type !== 'NOTIFICATION_CLICK') return;
+    const navigateFromNotification = (payload?: {
+      tab?: string | null;
+      chatShopId?: string | null;
+    } | null) => {
+      if (!payload) return;
       if (payload.chatShopId) {
         setChatShopFocus(payload.chatShopId);
       }
@@ -363,8 +361,36 @@ function AppShell() {
         }
       }
     };
+
+    const onCustomNotificationOpen = (event: Event) => {
+      const detail = (
+        event as CustomEvent<{ tab?: string | null; chatShopId?: string | null }>
+      ).detail;
+      navigateFromNotification(detail);
+    };
+
+    window.addEventListener('omans:open-notification', onCustomNotificationOpen);
+
+    if (typeof navigator === 'undefined' || !('serviceWorker' in navigator)) {
+      return () => {
+        window.removeEventListener('omans:open-notification', onCustomNotificationOpen);
+      };
+    }
+
+    const onSwMessage = (event: MessageEvent) => {
+      const payload = event.data as {
+        type?: string;
+        tab?: string | null;
+        chatShopId?: string | null;
+      } | null;
+      if (!payload || payload.type !== 'NOTIFICATION_CLICK') return;
+      navigateFromNotification(payload);
+    };
     navigator.serviceWorker.addEventListener('message', onSwMessage);
-    return () => navigator.serviceWorker.removeEventListener('message', onSwMessage);
+    return () => {
+      window.removeEventListener('omans:open-notification', onCustomNotificationOpen);
+      navigator.serviceWorker.removeEventListener('message', onSwMessage);
+    };
   }, [isSuperAdmin]);
 
   // Global Cmd+K shortcut
@@ -1518,9 +1544,9 @@ function AppShell() {
           className={
             isMessagesView
               ? isSuperAdmin
-                ? 'flex-1 flex flex-col w-full max-w-none mx-auto min-w-0 min-h-0 p-0 pb-[calc(4rem+env(safe-area-inset-bottom,0px))] md:p-0 overflow-hidden'
-                : 'flex-1 flex flex-col justify-center w-full max-w-[1600px] mx-auto min-w-0 min-h-0 px-2.5 pt-2.5 pb-[calc(4.75rem+env(safe-area-inset-bottom,0px))] md:p-5 lg:p-6 overflow-hidden'
-              : 'flex-1 p-3.5 sm:p-6 lg:p-8 pb-[calc(6rem+env(safe-area-inset-bottom,0px))] md:pb-8 max-w-[1600px] w-full mx-auto min-w-0'
+                ? 'flex-1 flex flex-col w-full max-w-none mx-auto min-w-0 min-h-0 p-0 pb-[calc(5.25rem+env(safe-area-inset-bottom,0px))] md:p-0 overflow-hidden'
+                : 'flex-1 flex flex-col justify-center w-full max-w-[1600px] mx-auto min-w-0 min-h-0 px-2.5 pt-2.5 pb-[calc(5.25rem+env(safe-area-inset-bottom,0px))] md:p-5 lg:p-6 overflow-hidden'
+              : 'flex-1 p-3.5 sm:p-6 lg:p-8 pb-[calc(6.25rem+env(safe-area-inset-bottom,0px))] md:pb-8 max-w-[1600px] w-full mx-auto min-w-0'
           }
         >
           <AnimatePresence mode="wait">
@@ -1546,89 +1572,35 @@ function AppShell() {
 
         <LiquidBackToTop hidden={isMessagesView} />
 
-        {/* Mobile Docked Bottom Navigation (icon-only quick bar) */}
-        <nav
-          aria-label="Mobile quick navigation"
-          className="md:hidden fixed bottom-0 inset-x-0 z-40 bg-white dark:bg-[#191B20] border-t border-[#E9EBEF] dark:border-[#30333A] pb-safe"
-        >
-          <div className="grid grid-cols-5 h-16 items-center px-1">
-            {(isSuperAdmin
-              ? [
-                  { id: 'overview', label: 'Overview', icon: LayoutDashboard, badge: 0 },
-                  { id: 'orders', label: 'Orders', icon: ShoppingBag, badge: pendingOrdersCount },
-                  { id: 'products', label: 'Products', icon: Package, badge: 0 },
-                  { id: 'payments', label: 'Payments', icon: Banknote, badge: 0 },
-                ]
-              : [
-                  { id: 'shop-products', label: 'Catalog', icon: Package, badge: 0 },
-                  { id: 'shop-categories', label: 'Categories', icon: FolderKanban, badge: 0 },
-                  { id: 'shop-cart', label: 'Cart', icon: ShoppingCart, badge: cartCount },
-                  { id: 'shop-dues', label: 'Due', icon: Wallet, badge: 0 },
-                ]
-            ).map((item) => {
-              const Icon = item.icon;
-              const isActive =
-                activeTab === item.id ||
-                (activeTab === 'shop-product-detail' && item.id === 'shop-products');
-              return (
-                <motion.button
-                  key={item.id}
-                  type="button"
-                  whileTap={{ scale: 0.9 }}
-                  transition={LIQUID_SPRING}
-                  aria-label={item.label}
-                  title={item.label}
-                  aria-current={isActive ? 'page' : undefined}
-                  onClick={() => handleNavigate(item.id)}
-                  className={`relative flex items-center justify-center min-h-[44px] mx-1 rounded-xl transition-colors duration-200 ${
-                    isActive
-                      ? 'text-[var(--accent)]'
-                      : 'text-[#5A6170] dark:text-[#A8B0BE] hover:text-[var(--accent)] dark:hover:text-white'
-                  }`}
-                >
-                  {isActive && (
-                    <motion.span
-                      layoutId="mobile-nav-active-pill"
-                      transition={LIQUID_SPRING}
-                      aria-hidden="true"
-                      className="pointer-events-none absolute inset-0 rounded-xl bg-[var(--accent-soft)]"
-                    />
-                  )}
-                  <motion.span
-                    animate={isActive ? { scale: 1.06, y: -1 } : { scale: 1, y: 0 }}
-                    transition={LIQUID_SPRING}
-                    className="relative z-10 flex items-center justify-center"
-                  >
-                    <Icon className="w-5 h-5" strokeWidth={isActive ? 2.25 : 1.9} />
-                    {item.id === 'shop-cart' ? (
-                      <AnimatedCartBadge
-                        count={item.badge}
-                        signature={cartSignature}
-                        wrapperClassName="absolute -top-1.5 -right-2.5 pointer-events-none"
-                        badgeClassName="min-w-[15px] h-[15px] px-1 rounded-full bg-[var(--accent)] text-[var(--accent-foreground)] text-[9px] font-mono-num font-semibold flex items-center justify-center shadow-xs"
-                      />
-                    ) : (
-                      item.badge > 0 && (
-                        <span className="absolute -top-1.5 -right-2.5 min-w-[15px] h-[15px] px-1 rounded-full bg-[var(--accent)] text-[var(--accent-foreground)] text-[9px] font-mono-num font-semibold flex items-center justify-center shadow-xs">
-                          {item.badge}
-                        </span>
-                      )
-                    )}
-                  </motion.span>
-                </motion.button>
-              );
-            })}
-            <button
-              type="button"
-              aria-label="Menu"
-              title="Menu"
-              onClick={() => setMobileNavOpen(true)}
-              className="relative flex items-center justify-center min-h-[44px] mx-1 rounded-xl text-[#5A6170] dark:text-[#A8B0BE] hover:text-[#111318] dark:hover:text-white transition-colors duration-150"
-            >
-              <Menu className="w-5 h-5" strokeWidth={1.9} />
-            </button>
-          </div>
-        </nav>
+        {/* Floating Mobile Bottom Navigation with expandable "+" grid */}
+        {(() => {
+          const primaryItems = isSuperAdmin
+            ? [
+                { id: 'overview', label: 'Overview', icon: LayoutDashboard, badge: 0 },
+                { id: 'orders', label: 'Orders', icon: ShoppingBag, badge: pendingOrdersCount },
+                { id: 'products', label: 'Products', icon: Package, badge: 0 },
+                { id: 'payments', label: 'Payments', icon: Banknote, badge: 0 },
+              ]
+            : [
+                { id: 'shop-products', label: 'Catalog', icon: Package, badge: 0 },
+                { id: 'shop-categories', label: 'Categories', icon: FolderKanban, badge: 0 },
+                { id: 'shop-cart', label: 'Cart', icon: ShoppingCart, badge: cartCount },
+                { id: 'shop-dues', label: 'Due', icon: Wallet, badge: 0 },
+              ];
+          const primaryIds = new Set(primaryItems.map((i) => i.id));
+          const otherItems = (isSuperAdmin ? adminNavGroups : shopNavGroups)
+            .flatMap((g) => g.items)
+            .filter((item) => !primaryIds.has(item.id));
+          return (
+            <MobileFloatingBottomNav
+              primaryItems={primaryItems}
+              otherItems={otherItems}
+              activeTab={activeTab}
+              cartSignature={cartSignature}
+              onNavigate={handleNavigate}
+            />
+          );
+        })()}
       </div>
 
       {/* Global Search & Command Palette */}

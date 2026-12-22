@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Calendar,
   Check,
@@ -9,17 +9,193 @@ import {
   FileText,
   Film,
   MapPin,
+  Mic,
+  Pause,
   Phone,
+  Play,
   UserRound,
 } from 'lucide-react';
 import type { ChatMessage } from '../../types';
 import {
   formatBytesSize,
   formatDurationSeconds,
+  generateWaveformBars,
   getEventRsvpStats,
   getPollStats,
+  isVoiceNoteAttachment,
   parseChatAttachmentPayload,
+  parseVoiceNoteDurationSec,
 } from '../../utils/chatUtils';
+
+const VOICE_PLAY_EVENT = 'omans-voice-note-play';
+
+function VoiceNotePlayer({
+  msg,
+  isMineBubble,
+}: {
+  msg: ChatMessage;
+  isMineBubble: boolean;
+}) {
+  const audioRef = useRef<HTMLAudioElement | null>(null);
+  const [playing, setPlaying] = useState(false);
+  const [currentTime, setCurrentTime] = useState(0);
+  const [duration, setDuration] = useState<number>(
+    () => parseVoiceNoteDurationSec(msg.attachmentName, msg.text) || 0
+  );
+  const [speed, setSpeed] = useState<1 | 1.5 | 2>(1);
+
+  const bars = useMemo(() => generateWaveformBars(msg.id || msg.attachmentName || 'voice', 26), [
+    msg.id,
+    msg.attachmentName,
+  ]);
+
+  useEffect(() => {
+    const handleOtherPlay = (ev: Event) => {
+      const detail = (ev as CustomEvent<{ id: string }>).detail;
+      if (detail?.id !== msg.id && audioRef.current && !audioRef.current.paused) {
+        audioRef.current.pause();
+      }
+    };
+    window.addEventListener(VOICE_PLAY_EVENT, handleOtherPlay);
+    return () => window.removeEventListener(VOICE_PLAY_EVENT, handleOtherPlay);
+  }, [msg.id]);
+
+  const progress = duration > 0 ? Math.min(1, currentTime / duration) : 0;
+
+  const togglePlay = () => {
+    const el = audioRef.current;
+    if (!el) return;
+    if (playing) {
+      el.pause();
+    } else {
+      window.dispatchEvent(new CustomEvent(VOICE_PLAY_EVENT, { detail: { id: msg.id } }));
+      el.playbackRate = speed;
+      void el.play().catch(() => setPlaying(false));
+    }
+  };
+
+  const cycleSpeed = () => {
+    const next: 1 | 1.5 | 2 = speed === 1 ? 1.5 : speed === 1.5 ? 2 : 1;
+    setSpeed(next);
+    if (audioRef.current) {
+      audioRef.current.playbackRate = next;
+    }
+  };
+
+  const handleSeek = (e: React.MouseEvent<HTMLDivElement>) => {
+    const el = audioRef.current;
+    const effectiveDur =
+      el && Number.isFinite(el.duration) && el.duration > 0 ? el.duration : duration;
+    if (!el || effectiveDur <= 0) return;
+    const rect = e.currentTarget.getBoundingClientRect();
+    const ratio = Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width));
+    el.currentTime = ratio * effectiveDur;
+    setCurrentTime(el.currentTime);
+  };
+
+  return (
+    <div
+      data-testid="voice-note-player"
+      className="flex items-center gap-2.5 min-w-[220px] sm:min-w-[250px] py-0.5"
+    >
+      <audio
+        ref={audioRef}
+        src={msg.attachmentUrl}
+        preload="metadata"
+        onLoadedMetadata={(e) => {
+          const d = e.currentTarget.duration;
+          if (Number.isFinite(d) && d > 0) {
+            setDuration(d);
+          }
+        }}
+        onTimeUpdate={(e) => {
+          setCurrentTime(e.currentTarget.currentTime);
+        }}
+        onPlay={() => setPlaying(true)}
+        onPause={() => setPlaying(false)}
+        onEnded={() => {
+          setPlaying(false);
+          setCurrentTime(0);
+        }}
+        className="hidden"
+      />
+
+      <button
+        type="button"
+        onClick={togglePlay}
+        aria-label={playing ? 'Pause voice message' : 'Play voice message'}
+        className={`w-9 h-9 rounded-full flex items-center justify-center shrink-0 transition-opacity hover:opacity-90 ${
+          isMineBubble
+            ? 'bg-white/20 text-white'
+            : 'bg-[var(--accent)] text-[var(--accent-foreground)]'
+        }`}
+      >
+        {playing ? (
+          <Pause className="w-4 h-4 fill-current" />
+        ) : (
+          <Play className="w-4 h-4 fill-current ml-0.5" />
+        )}
+      </button>
+
+      <div className="flex-1 min-w-0 space-y-1">
+        <div
+          onClick={handleSeek}
+          role="slider"
+          aria-label="Voice message progress"
+          aria-valuemin={0}
+          aria-valuemax={Math.max(1, Math.round(duration))}
+          aria-valuenow={Math.round(currentTime)}
+          tabIndex={0}
+          className="flex items-center gap-[2.5px] h-6 cursor-pointer"
+        >
+          {bars.map((h, idx) => {
+            const passed = progress > 0 && idx / bars.length <= progress;
+            return (
+              <span
+                key={idx}
+                className={`flex-1 max-w-[4px] min-w-[2px] rounded-full transition-colors ${
+                  passed
+                    ? isMineBubble
+                      ? 'bg-white'
+                      : 'bg-[var(--accent)]'
+                    : isMineBubble
+                    ? 'bg-white/35'
+                    : 'bg-[#CBD2DC] dark:bg-[#3A3F4B]'
+                }`}
+                style={{ height: `${Math.round(h * 100)}%` }}
+              />
+            );
+          })}
+        </div>
+
+        <div className="flex items-center justify-between gap-2 text-[10.5px] font-mono-num opacity-80">
+          <span className="inline-flex items-center gap-1">
+            <Mic className="w-3 h-3 shrink-0" />
+            <span>
+              {playing || currentTime > 0
+                ? formatDurationSeconds(currentTime)
+                : formatDurationSeconds(duration) || '0:01'}
+            </span>
+          </span>
+
+          <button
+            type="button"
+            onClick={cycleSpeed}
+            aria-label={`Playback speed ${speed}x`}
+            title="Change playback speed"
+            className={`px-1.5 py-0.5 rounded-md font-semibold text-[10px] leading-none transition-colors ${
+              isMineBubble
+                ? 'bg-white/15 hover:bg-white/25 text-white'
+                : 'bg-black/5 dark:bg-white/10 hover:bg-black/10 dark:hover:bg-white/20'
+            }`}
+          >
+            {speed}×
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
 
 export function ChatAttachmentMessageContent({
   msg,
@@ -108,9 +284,12 @@ export function ChatAttachmentMessageContent({
     }
   }
 
-  // 3. Inline Audio Clip or Audio Metadata Card
+  // 3. Inline Voice Note Player, Audio Clip, or Audio Metadata Card
   if (msg.attachmentType === 'audio') {
     if (msg.attachmentUrl?.startsWith('data:audio/')) {
+      if (isVoiceNoteAttachment(msg.attachmentName, msg.text)) {
+        return <VoiceNotePlayer msg={msg} isMineBubble={isMineBubble} />;
+      }
       return (
         <div
           className={`rounded-xl px-3 py-2.5 border space-y-1.5 min-w-[220px] ${
@@ -119,9 +298,19 @@ export function ChatAttachmentMessageContent({
               : 'border-[#E5E7EB] dark:border-[#30333A] bg-[#F7F8FA] dark:bg-[#101114]'
           }`}
         >
-          <div className="flex items-center gap-2 text-xs font-medium">
-            <FileAudio className="w-4 h-4 text-[#FA6533] shrink-0" />
-            <span className="truncate">{msg.attachmentName || 'Voice note'}</span>
+          <div className="flex items-center justify-between gap-2 text-xs font-medium">
+            <span className="inline-flex items-center gap-2 min-w-0">
+              <FileAudio className="w-4 h-4 text-[#FA6533] shrink-0" />
+              <span className="truncate">{msg.attachmentName || 'Audio clip'}</span>
+            </span>
+            <a
+              href={msg.attachmentUrl}
+              download={msg.attachmentName || 'audio-clip'}
+              aria-label={`Download ${msg.attachmentName || 'audio clip'}`}
+              className="p-1 rounded hover:bg-black/10 dark:hover:bg-white/10 shrink-0"
+            >
+              <Download className="w-3.5 h-3.5" />
+            </a>
           </div>
           <audio controls src={msg.attachmentUrl} className="w-full h-8" />
         </div>
@@ -410,6 +599,13 @@ export function shouldRenderFallbackMessageText(msg: ChatMessage): boolean {
     msg.attachmentType === 'sticker'
   ) {
     // Rich cards already display full question/title/contact/sticker details natively
+    return false;
+  }
+  if (
+    msg.attachmentType === 'audio' &&
+    msg.attachmentUrl?.startsWith('data:audio/') &&
+    /^voice message(?:\s*\(\d+:\d{2}\))?$/i.test(msg.text.trim())
+  ) {
     return false;
   }
   return true;
