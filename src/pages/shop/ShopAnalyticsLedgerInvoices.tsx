@@ -11,13 +11,20 @@ import {
   XAxis,
   YAxis,
 } from 'recharts';
-import { CheckCircle2, Clock, Download, Eye, FileText, Wallet } from 'lucide-react';
+import { CheckCircle2, Clock, Download, Eye, FileText, Plus, Wallet } from 'lucide-react';
 import { useApp } from '../../contexts/AppContext';
 import { formatCurrency } from '../../utils/accounting';
 import { generateOrderInvoicePdf } from '../../utils/pdf';
 import { computeShopPendingDuesSummary } from '../../utils/shopDues';
 import { UserProfileHub, type ProfileTab } from '../../components/profile/UserProfileHub';
 import { EmptyState, Modal, SectionHeader, StatCard, StatusText } from '../../components/ui/Primitives';
+import {
+  BentoDashedButton,
+  BentoHeroCard,
+  BentoTile,
+  LiquidReveal,
+  LiquidSegmentedControl,
+} from '../../components/ui/LiquidBento';
 
 export function ShopAnalyticsView() {
   const { orders, products, settings } = useApp();
@@ -145,7 +152,83 @@ export function ShopDuesView({ onNavigate }: { onNavigate?: (tab: string) => voi
         description="Track orders with unpaid or partial balances and download wholesale invoices."
       />
 
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
+      {/* Mobile Bills-inspired Monochrome Bento */}
+      <div className="md:hidden space-y-4">
+        <BentoHeroCard
+          eyebrow="Total pending due"
+          amount={summary.totalDue}
+          currencySymbol={sym}
+          metaText={
+            summary.dueOrders.length > 0
+              ? `${summary.unpaidCount} unpaid · ${summary.partialCount} partial`
+              : 'All wholesale invoices settled'
+          }
+          primaryAction={
+            onNavigate
+              ? {
+                  label: 'Browse products',
+                  icon: <Plus className="w-3.5 h-3.5" />,
+                  onClick: () => onNavigate('shop-products'),
+                }
+              : undefined
+          }
+        />
+
+        <LiquidReveal delay={0.07}>
+          <div className="space-y-2.5">
+            <h2 className="text-[15px] font-bold tracking-tight text-[#0B0B0D] dark:text-white px-0.5">
+              Account dues
+            </h2>
+            <div className="grid grid-cols-2 gap-2.5">
+              <BentoTile
+                icon={<Clock className="w-4 h-4" />}
+                title="Unpaid orders"
+                value={String(summary.unpaidCount)}
+                subtext="Zero cash confirmed"
+                tag={summary.unpaidCount > 0 ? 'Due' : 'Clear'}
+                tagTone={summary.unpaidCount > 0 ? 'warning' : 'positive'}
+              />
+              <BentoTile
+                icon={<FileText className="w-4 h-4" />}
+                title="Partial orders"
+                value={String(summary.partialCount)}
+                subtext="Remaining balance"
+                tag={summary.partialCount > 0 ? 'Open' : undefined}
+                tagTone="accent"
+              />
+              <BentoTile
+                icon={<CheckCircle2 className="w-4 h-4" />}
+                title="Total paid"
+                value={formatCurrency(summary.totalPaid, sym)}
+                subtext="Confirmed to date"
+                tag="Verified"
+                tagTone="positive"
+              />
+              <BentoTile
+                icon={<Wallet className="w-4 h-4" />}
+                title="Credit limit"
+                value={creditLimit > 0 ? formatCurrency(creditLimit, sym) : 'None'}
+                subtext={
+                  creditLimit > 0
+                    ? `${summary.creditUtilizationPct ?? 0}% used`
+                    : 'Cash on delivery'
+                }
+              />
+            </div>
+          </div>
+        </LiquidReveal>
+
+        {onNavigate && (
+          <BentoDashedButton
+            icon={<Plus className="w-4 h-4" />}
+            label="Browse products"
+            onClick={() => onNavigate('shop-products')}
+          />
+        )}
+      </div>
+
+      {/* Desktop KPI Grid */}
+      <div className="hidden md:grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
         <StatCard
           label="Total Pending Due"
           value={formatCurrency(summary.totalDue, sym)}
@@ -177,7 +260,7 @@ export function ShopDuesView({ onNavigate }: { onNavigate?: (tab: string) => voi
       </div>
 
       {creditLimit > 0 && (
-        <div className="card-shell p-4 space-y-2 text-xs">
+        <div className="hidden md:block card-shell p-4 space-y-2 text-xs">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <span className="font-semibold text-[#5B606A] dark:text-[#A1A5AE]">
               Wholesale Credit Utilization
@@ -203,28 +286,16 @@ export function ShopDuesView({ onNavigate }: { onNavigate?: (tab: string) => voi
       )}
 
       {summary.dueOrders.length > 0 && (
-        <div className="inline-flex flex-wrap p-1 rounded-xl bg-white dark:bg-[#191B20] border border-[#E9EBEF] dark:border-[#30333A] gap-1">
-          {(
-            [
-              { id: 'all', label: `All Dues (${summary.dueOrders.length})` },
-              { id: 'unpaid', label: `Unpaid (${summary.unpaidCount})` },
-              { id: 'partial', label: `Partial (${summary.partialCount})` },
-            ] as const
-          ).map((tab) => (
-            <button
-              key={tab.id}
-              type="button"
-              onClick={() => setFilter(tab.id)}
-              className={`px-3 py-1.5 rounded-lg text-xs font-semibold whitespace-nowrap ${
-                filter === tab.id
-                  ? 'bg-[var(--accent)] text-[var(--accent-foreground)]'
-                  : 'text-[#858B95] hover:text-[#17191C] dark:hover:text-white'
-              }`}
-            >
-              {tab.label}
-            </button>
-          ))}
-        </div>
+        <LiquidSegmentedControl
+          value={filter}
+          onChange={setFilter}
+          variant="dark-thumb"
+          options={[
+            { id: 'all', label: `All (${summary.dueOrders.length})` },
+            { id: 'unpaid', label: `Unpaid (${summary.unpaidCount})` },
+            { id: 'partial', label: `Partial (${summary.partialCount})` },
+          ]}
+        />
       )}
 
       {filteredDues.length === 0 ? (

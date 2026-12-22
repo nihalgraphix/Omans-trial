@@ -19,6 +19,7 @@ import {
   ArrowDownRight,
   ArrowUpRight,
   Banknote,
+  Bell,
   Building2,
   CheckCircle2,
   Download,
@@ -70,6 +71,15 @@ import { resolveEffectiveAvatarUrl } from '../../utils/profileUtils';
 import { ConfirmDeleteModal } from '../../components/ui/ConfirmDeleteModal';
 import { OrderProductsPopup } from '../../components/admin/OrderProductsPopup';
 import { getChartPalette } from '../../utils/themeColor';
+import {
+  BentoHeroCard,
+  BentoReminderRow,
+  BentoTile,
+  LiquidReveal,
+  LiquidSegmentedControl,
+  SemiCircleGauge,
+  SplitAmount,
+} from '../../components/ui/LiquidBento';
 
 const EXPENSE_CATEGORIES: ExpenseCategory[] = [
   'Fuel',
@@ -271,17 +281,164 @@ export function AdminOverview({ onNavigate }: { onNavigate: (tab: string) => voi
         }
       />
 
-      <DateFilterBar
-        preset={preset}
-        onPresetChange={setPreset}
-        customStart={customStart}
-        customEnd={customEnd}
-        onCustomStartChange={setCustomStart}
-        onCustomEndChange={setCustomEnd}
-      />
+      {/* Mobile Monochrome Bento Executive Home */}
+      <div className="md:hidden space-y-4">
+        <div className="flex items-center justify-between gap-2 overflow-x-auto no-scrollbar">
+          <LiquidSegmentedControl
+            value={preset === 'today' || preset === 'last7' || preset === 'thisMonth' || preset === 'all' ? preset : 'all'}
+            onChange={(next) => setPreset(next)}
+            options={[
+              { id: 'all', label: 'All' },
+              { id: 'today', label: 'Today' },
+              { id: 'last7', label: '7D' },
+              { id: 'thisMonth', label: 'Month' },
+            ]}
+          />
+          <button
+            type="button"
+            onClick={() =>
+              generateFinancialReportPdf(combined, expenses, offlineSales, settings, preset.toUpperCase())
+            }
+            aria-label="Export financial PDF"
+            className="w-9 h-9 rounded-full bg-[#F4F5F6] dark:bg-[#17191D] text-[#0B0B0D] dark:text-white flex items-center justify-center shrink-0"
+          >
+            <Download className="w-4 h-4" />
+          </button>
+        </div>
 
-      {/* Primary KPI Grid */}
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
+        <BentoHeroCard
+          eyebrow={`Recognized revenue · ${preset === 'all' ? 'All time' : preset === 'today' ? 'Today' : preset === 'last7' ? 'Last 7 days' : 'This month'}`}
+          amount={combined.combinedRevenue}
+          currencySymbol={sym}
+          hideable
+          metaText={`Net profit ${formatCurrency(combined.combinedNetProfit, sym)} · Expenses ${formatCurrency(combined.combinedExpenses, sym)}`}
+          secondaryAction={{
+            label: 'Manage orders',
+            icon: <ShoppingBag className="w-3.5 h-3.5" />,
+            onClick: () => onNavigate('orders'),
+          }}
+          primaryAction={{
+            label: 'Add product',
+            icon: <Plus className="w-3.5 h-3.5" />,
+            onClick: () => onNavigate('products'),
+          }}
+        />
+
+        <LiquidReveal delay={0.06}>
+          <div className="rounded-[26px] bg-[#F4F5F6] dark:bg-[#17191D] p-4 space-y-3">
+            <div className="flex items-start justify-between gap-2">
+              <div>
+                <h2 className="text-[15px] font-bold tracking-tight text-[#0B0B0D] dark:text-white">
+                  Collected
+                </h2>
+                <p className="text-[11.5px] text-[#7A818D] dark:text-[#9CA3AF]">
+                  Online &amp; counter settlements
+                </p>
+              </div>
+              <span className="px-2.5 py-1 rounded-full bg-white dark:bg-[#232730] text-[11px] font-semibold font-mono-num text-[#0B0B0D] dark:text-white shadow-[0_2px_6px_rgba(15,23,42,0.06)]">
+                {combined.combinedRevenue > 0
+                  ? `${Math.min(100, Math.round((combined.combinedCashReceived / combined.combinedRevenue) * 100))}%`
+                  : '0%'}
+              </span>
+            </div>
+
+            <SemiCircleGauge
+              primaryValue={combined.combinedCashReceived}
+              secondaryValue={combined.combinedOutstanding}
+              totalValue={Math.max(combined.combinedRevenue, combined.combinedCashReceived + combined.combinedOutstanding)}
+              currencySymbol={sym}
+              subtitle={`of ${formatCurrency(Math.max(combined.combinedRevenue, combined.combinedCashReceived + combined.combinedOutstanding), sym)} received`}
+            />
+
+            <div className="grid grid-cols-2 gap-2.5">
+              <div className="rounded-[18px] bg-white dark:bg-[#21242B] p-3 space-y-1 shadow-[0_2px_8px_rgba(15,23,42,0.04)]">
+                <SplitAmount amount={combined.combinedCashReceived} currencySymbol={sym} size="sm" />
+                <p className="text-[11px] text-[#7A818D] dark:text-[#9CA3AF] truncate">Cash received</p>
+                <span className="inline-block px-2 py-0.5 rounded-full text-[10px] font-semibold bg-[#DBEAFE] dark:bg-blue-500/15 text-[#1D4ED8] dark:text-blue-300">
+                  Confirmed
+                </span>
+              </div>
+              <div className="rounded-[18px] bg-white dark:bg-[#21242B] p-3 space-y-1 shadow-[0_2px_8px_rgba(15,23,42,0.04)]">
+                <SplitAmount amount={combined.combinedOutstanding} currencySymbol={sym} size="sm" />
+                <p className="text-[11px] text-[#7A818D] dark:text-[#9CA3AF] truncate">Receivables</p>
+                <span
+                  className={`inline-block px-2 py-0.5 rounded-full text-[10px] font-semibold ${
+                    combined.combinedOutstanding > 0
+                      ? 'bg-[#FEF3D1] dark:bg-amber-500/15 text-[#92400E] dark:text-amber-300'
+                      : 'bg-[#DCFCE7] dark:bg-emerald-500/15 text-[#166534] dark:text-emerald-300'
+                  }`}
+                >
+                  {combined.online.partialCollectionsCount > 0
+                    ? `${combined.online.partialCollectionsCount} partial`
+                    : combined.combinedOutstanding > 0
+                    ? 'Pending'
+                    : 'Clear'}
+                </span>
+              </div>
+            </div>
+          </div>
+        </LiquidReveal>
+
+        <LiquidReveal delay={0.11}>
+          <div className="grid grid-cols-2 gap-2.5">
+            <BentoTile
+              icon={<ShoppingBag className="w-4 h-4" />}
+              title="Orders"
+              value={String(combined.online.totalOrders)}
+              subtext={`${combined.online.pendingOrders} pending`}
+              tag={combined.online.pendingOrders > 0 ? 'Review' : undefined}
+              tagTone="accent"
+              onClick={() => onNavigate('orders')}
+            />
+            <BentoTile
+              icon={<Building2 className="w-4 h-4" />}
+              title="Shops"
+              value={String(shops.length)}
+              subtext={`${activeShops.length} active`}
+              onClick={() => onNavigate('shops')}
+            />
+            <BentoTile
+              icon={<Package className="w-4 h-4" />}
+              title="Catalog"
+              value={String(products.filter((p) => !p.archived).length)}
+              subtext={`${inventoryVal.totalUnitsAvailable} avail`}
+              onClick={() => onNavigate('products')}
+            />
+            <BentoTile
+              icon={<AlertTriangle className="w-4 h-4" />}
+              title="Low stock"
+              value={String(inventoryVal.lowStockProducts.length)}
+              subtext={`Val ${formatCurrency(inventoryVal.totalPurchaseValue, sym)}`}
+              tag={inventoryVal.lowStockProducts.length > 0 ? 'Alert' : 'OK'}
+              tagTone={inventoryVal.lowStockProducts.length > 0 ? 'warning' : 'positive'}
+              onClick={() => onNavigate('products')}
+            />
+          </div>
+        </LiquidReveal>
+
+        {incomingShopOrders.length > 0 && (
+          <BentoReminderRow
+            icon={<Bell className="w-4 h-4" />}
+            title={`${incomingShopOrders.length} incoming shop order${incomingShopOrders.length === 1 ? '' : 's'}`}
+            subtitle="Tap to review, approve, or manage orders"
+            onClick={() => onNavigate('orders')}
+          />
+        )}
+      </div>
+
+      <div className="hidden md:block">
+        <DateFilterBar
+          preset={preset}
+          onPresetChange={setPreset}
+          customStart={customStart}
+          customEnd={customEnd}
+          onCustomStartChange={setCustomStart}
+          onCustomEndChange={setCustomEnd}
+        />
+      </div>
+
+      {/* Desktop Primary KPI Grid */}
+      <div className="hidden md:grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
         <StatCard
           label="Combined Recognized Revenue"
           value={formatCurrency(combined.combinedRevenue, sym)}
@@ -311,8 +468,8 @@ export function AdminOverview({ onNavigate }: { onNavigate: (tab: string) => voi
         />
       </div>
 
-      {/* Operational KPIs */}
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
+      {/* Desktop Operational KPIs */}
+      <div className="hidden md:grid grid-cols-2 lg:grid-cols-4 gap-4">
         <StatCard
           label="Orders Pipeline"
           value={String(combined.online.totalOrders)}

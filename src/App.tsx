@@ -1265,17 +1265,17 @@ function AppShell() {
               initial={{ opacity: 0 }}
               animate={{ opacity: 1 }}
               exit={{ opacity: 0 }}
-              transition={{ duration: 0.2, ease: LIQUID_EASE }}
-              className="fixed inset-0 bg-black/50 backdrop-blur-xs"
+              transition={{ duration: 0.24, ease: LIQUID_EASE }}
+              className="fixed inset-0 bg-black/35 dark:bg-black/60 backdrop-blur-[4px]"
               onClick={() => setMobileNavOpen(false)}
             />
             <motion.aside
               data-lenis-prevent
-              initial={{ x: -290 }}
-              animate={{ x: 0 }}
-              exit={{ x: -290 }}
+              initial={{ x: -300, opacity: 0.8 }}
+              animate={{ x: 0, opacity: 1 }}
+              exit={{ x: -300, opacity: 0.8 }}
               transition={LIQUID_SPRING}
-              className="relative z-10 w-[276px] max-w-[85vw] h-full bg-white dark:bg-[#191B20] border-r border-[#E9EBEF] dark:border-[#30333A] shadow-2xl"
+              className="relative z-10 w-[282px] max-w-[85vw] h-full bg-white dark:bg-[#121418] border-r border-[#E9EBEF] dark:border-[#262A33] shadow-[0_24px_60px_-12px_rgba(0,0,0,0.3)] rounded-r-[28px] overflow-hidden"
             >
               <SidebarContent compact={false} layoutScope="mobile" />
             </motion.aside>
@@ -1286,43 +1286,29 @@ function AppShell() {
       {/* Main Column */}
       <div className="flex-1 min-w-0 min-h-0 flex flex-col">
         <header
-          className={`flex sticky top-0 z-30 bg-white/95 dark:bg-[#191B20]/95 backdrop-blur-sm border-b border-[#E9EBEF] dark:border-[#30333A] px-3 sm:px-6 ${
-            isMessagesView && isSuperAdmin ? 'h-[52px] md:h-16' : 'h-14 sm:h-16'
+          className={`flex sticky top-0 z-30 bg-white/92 dark:bg-[#0B0C0E]/92 md:bg-white/95 md:dark:bg-[#15171C]/95 backdrop-blur-xl md:border-b border-[#E9EBEF] dark:border-[#2A2E37] px-3 sm:px-6 ${
+            isMessagesView && isSuperAdmin ? 'h-[54px] md:h-16' : 'h-14 sm:h-16'
           } items-center justify-between gap-2 sm:gap-3 shrink-0`}
         >
           <LiquidScrollProgress />
-          <div className="flex items-center gap-2 sm:gap-3 min-w-0 flex-1">
+          <div className="flex items-center gap-1.5 sm:gap-3 min-w-0 shrink-0 md:flex-1">
             <button
               type="button"
               onClick={() => setMobileNavOpen(true)}
               aria-label="Open navigation menu"
-              className="hidden md:flex lg:hidden min-h-[40px] min-w-[40px] items-center justify-center rounded-xl border border-[#E9EBEF] dark:border-[#30333A] bg-white dark:bg-[#191B20] hover:border-[var(--accent)] shrink-0"
+              className="flex lg:hidden min-h-[38px] min-w-[38px] items-center justify-center rounded-full md:rounded-xl md:border border-[#E9EBEF] dark:border-[#30333A] bg-transparent hover:bg-[#F4F5F6] dark:hover:bg-[#1E2128] text-[#0B0B0D] dark:text-white shrink-0 transition-colors"
             >
-              <Menu className="w-4 h-4" />
+              <Menu className="w-[19px] h-[19px] md:w-4 md:h-4" strokeWidth={2} />
             </button>
-            <BrandLogo src={settings.logoUrl} brandName={settings.brandName} size="sm" className="lg:hidden shrink-0" />
-            <div className="min-w-0 flex-1 md:hidden overflow-hidden">
-              <AnimatePresence mode="wait" initial={false}>
-                <motion.div
-                  key={activeNavLabel}
-                  initial={{ opacity: 0, y: 5 }}
-                  animate={{ opacity: 1, y: 0 }}
-                  exit={{ opacity: 0, y: -5 }}
-                  transition={{ duration: 0.16, ease: LIQUID_EASE }}
-                  className="text-[13px] font-semibold truncate"
-                >
-                  {activeNavLabel}
-                </motion.div>
-              </AnimatePresence>
-            </div>
+            <BrandLogo src={settings.logoUrl} brandName={settings.brandName} size="sm" className="hidden sm:flex lg:hidden shrink-0" />
             <div className="min-w-0 hidden md:block">
               <AnimatePresence mode="wait" initial={false}>
                 <motion.div
                   key={activeNavLabel}
-                  initial={{ opacity: 0, y: 5 }}
-                  animate={{ opacity: 1, y: 0 }}
-                  exit={{ opacity: 0, y: -5 }}
-                  transition={{ duration: 0.16, ease: LIQUID_EASE }}
+                  initial={{ opacity: 0, y: 6, filter: 'blur(3px)' }}
+                  animate={{ opacity: 1, y: 0, filter: 'blur(0px)' }}
+                  exit={{ opacity: 0, y: -5, filter: 'blur(2px)' }}
+                  transition={{ duration: 0.2, ease: LIQUID_EASE }}
                   className="text-sm font-semibold truncate"
                 >
                   {activeNavLabel}
@@ -1339,15 +1325,31 @@ function AppShell() {
             </div>
           </div>
 
-          <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+          {/* Centered bold title on mobile matching reference image */}
+          <div className="flex-1 min-w-0 md:hidden flex justify-center overflow-hidden px-1">
+            <AnimatePresence mode="wait" initial={false}>
+              <motion.div
+                key={activeNavLabel}
+                initial={{ opacity: 0, y: 6, filter: 'blur(3px)' }}
+                animate={{ opacity: 1, y: 0, filter: 'blur(0px)' }}
+                exit={{ opacity: 0, y: -5, filter: 'blur(2px)' }}
+                transition={{ duration: 0.2, ease: LIQUID_EASE }}
+                className="text-[16px] font-bold tracking-[-0.02em] text-[#0B0B0D] dark:text-white truncate text-center"
+              >
+                {activeNavLabel}
+              </motion.div>
+            </AnimatePresence>
+          </div>
+
+          <div className="flex items-center gap-0.5 sm:gap-2 shrink-0 rounded-full bg-[#F4F5F6] dark:bg-[#17191D] p-1 md:p-0 md:bg-transparent md:dark:bg-transparent md:rounded-none">
             <PWAInstallButton compact />
             <button
               type="button"
               onClick={() => setSearchOpen(true)}
               aria-label="Global search"
-              className="inline-flex items-center justify-center gap-2 px-3 min-h-[40px] min-w-[40px] text-xs text-[#858B95] rounded-xl border border-[#E9EBEF] dark:border-[#30333A] bg-white dark:bg-[#191B20] hover:border-[var(--accent)] whitespace-nowrap hover:text-[#17191C] dark:hover:text-white transition-colors"
+              className="inline-flex items-center justify-center gap-2 px-0 md:px-3 min-h-[34px] min-w-[34px] md:min-h-[40px] md:min-w-[40px] text-xs text-[#4B5563] dark:text-[#A1A5AE] rounded-full md:rounded-xl md:border md:border-[#E9EBEF] md:dark:border-[#30333A] bg-transparent md:bg-white md:dark:bg-[#191B20] hover:bg-white dark:hover:bg-[#232730] md:hover:border-[var(--accent)] whitespace-nowrap hover:text-[#0B0B0D] dark:hover:text-white transition-colors"
             >
-              <Search className="w-3.5 h-3.5 shrink-0" />
+              <Search className="w-[15px] h-[15px] md:w-3.5 md:h-3.5 shrink-0" />
               <span className="hidden sm:inline">Search...</span>
               <kbd className="hidden md:inline-flex items-center px-1.5 py-0.5 rounded-md bg-[#F7F8FA] dark:bg-[#22252B] border border-[#E9EBEF] dark:border-[#30333A] text-[10px] font-sans font-medium leading-none tracking-normal text-[#858B95] whitespace-nowrap shrink-0">
                 Ctrl K
@@ -1531,9 +1533,9 @@ function AppShell() {
               <button
                 type="button"
                 onClick={() => setShowAuthScreen(true)}
-                className="inline-flex items-center gap-1.5 px-3.5 sm:px-4 min-h-[40px] rounded-xl text-xs font-semibold text-[var(--accent-foreground)] bg-[var(--accent)] hover:opacity-95 whitespace-nowrap shrink-0 transition-opacity"
+                className="inline-flex items-center gap-1.5 px-3 sm:px-4 min-h-[34px] md:min-h-[40px] rounded-full md:rounded-xl text-[11.5px] sm:text-xs font-semibold text-white bg-[#0B0B0D] dark:bg-white dark:text-[#0B0B0D] md:text-[var(--accent-foreground)] md:bg-[var(--accent)] md:dark:bg-[var(--accent)] md:dark:text-[var(--accent-foreground)] hover:opacity-90 whitespace-nowrap shrink-0 transition-opacity"
               >
-                <LogIn className="w-3.5 h-3.5" />
+                <LogIn className="w-3.5 h-3.5 hidden md:block" />
                 <span>Sign In</span>
               </button>
             )}

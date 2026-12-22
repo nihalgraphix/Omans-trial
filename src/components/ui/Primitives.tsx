@@ -113,10 +113,10 @@ export function Modal({
           aria-label={title}
         >
           <motion.div
-            initial={{ opacity: 0, scale: 0.96, y: isTop ? -14 : 18 }}
-            animate={{ opacity: 1, scale: 1, y: 0 }}
-            exit={{ opacity: 0, scale: 0.97, y: isTop ? -10 : 12 }}
-            transition={LIQUID_SPRING}
+            initial={{ opacity: 0, scale: 0.94, y: isTop ? -14 : 20, filter: 'blur(6px)' }}
+            animate={{ opacity: 1, scale: 1, y: 0, filter: 'blur(0px)' }}
+            exit={{ opacity: 0, scale: 0.96, y: isTop ? -10 : 14, filter: 'blur(4px)' }}
+            transition={{ ...LIQUID_SPRING, filter: { duration: 0.22, ease: LIQUID_EASE } }}
             style={topModalMaxHeight ? { maxHeight: `${topModalMaxHeight}px` } : undefined}
             className={`w-full ${maxWidth} ${
               isTop ? 'max-h-[calc(100dvh-24px)]' : 'max-h-[92dvh]'
@@ -181,21 +181,21 @@ export function StatCard({
 
   return (
     <motion.div
-      initial={{ opacity: 0, y: 8, scale: 0.985 }}
-      animate={{ opacity: 1, y: 0, scale: 1 }}
+      initial={{ opacity: 0, y: 12, scale: 0.98, filter: 'blur(3px)' }}
+      animate={{ opacity: 1, y: 0, scale: 1, filter: 'blur(0px)' }}
       whileHover={{ y: -3 }}
-      whileTap={{ scale: 0.99 }}
-      transition={LIQUID_SPRING}
-      className="card-shell liquid-card-hover p-4 sm:p-5 flex flex-col justify-between gap-2.5 sm:gap-3 min-w-0"
+      whileTap={{ scale: 0.98 }}
+      transition={{ ...LIQUID_SPRING, filter: { duration: 0.24, ease: LIQUID_EASE } }}
+      className="rounded-[22px] bg-[#F4F5F6] dark:bg-[#17191D] md:bg-white md:dark:bg-[#15171C] md:border md:border-[#E9EBEF] md:dark:border-[#2A2E37] md:shadow-[0_2px_6px_rgba(16,17,20,0.04)] liquid-card-hover p-4 sm:p-5 flex flex-col justify-between gap-3 min-w-0"
     >
       <div className="flex items-center justify-between gap-2">
-        <span className="text-xs font-medium text-[#858B95] dark:text-[#A1A5AE] truncate">{label}</span>
+        <span className="text-[12px] font-medium text-[#6B7280] dark:text-[#9CA3AF] truncate">{label}</span>
         {icon && (
           <div
-            className={`w-9 h-9 rounded-xl flex items-center justify-center shrink-0 transition-transform duration-200 ${
+            className={`w-8 h-8 sm:w-9 sm:h-9 rounded-full md:rounded-xl flex items-center justify-center shrink-0 transition-transform duration-200 ${
               tone === 'accent'
-                ? 'bg-[var(--accent-soft)] text-[var(--accent)] border border-[var(--accent-border)]'
-                : 'bg-[#F7F8FA] dark:bg-[#22252B] border border-[#E9EBEF] dark:border-[#30333A] text-[#858B95] dark:text-[#A1A5AE]'
+                ? 'bg-[var(--accent-soft)] text-[var(--accent)] md:border md:border-[var(--accent-border)]'
+                : 'bg-white dark:bg-[#232730] md:bg-[#F7F8FA] md:dark:bg-[#22252B] shadow-[0_2px_6px_rgba(15,23,42,0.06)] md:shadow-none md:border md:border-[#E9EBEF] md:dark:border-[#30333A] text-[#0B0B0D] dark:text-white md:text-[#858B95]'
             }`}
           >
             {icon}
@@ -203,11 +203,11 @@ export function StatCard({
         )}
       </div>
       <div className="min-w-0">
-        <div className={`text-xl sm:text-2xl font-semibold tracking-tight font-mono-num truncate ${toneClass}`}>
+        <div className={`text-lg sm:text-2xl font-bold tracking-tight font-mono-num truncate ${toneClass}`}>
           {value}
         </div>
         {subtext && (
-          <p className="text-xs text-[#858B95] dark:text-[#A1A5AE] mt-1 line-clamp-2">{subtext}</p>
+          <p className="text-[11px] sm:text-xs text-[#7A818D] dark:text-[#9CA3AF] mt-1 line-clamp-2">{subtext}</p>
         )}
       </div>
     </motion.div>
@@ -225,17 +225,17 @@ export function SectionHeader({
 }) {
   return (
     <motion.div
-      initial={{ opacity: 0, y: 8 }}
-      animate={{ opacity: 1, y: 0 }}
-      transition={{ duration: 0.24, ease: LIQUID_EASE }}
-      className="flex flex-col sm:flex-row sm:items-end justify-between gap-3 sm:gap-4 mb-5 sm:mb-6"
+      initial={{ opacity: 0, y: 10, filter: 'blur(3px)' }}
+      animate={{ opacity: 1, y: 0, filter: 'blur(0px)' }}
+      transition={{ duration: 0.28, ease: LIQUID_EASE }}
+      className="flex flex-col sm:flex-row sm:items-end justify-between gap-3 sm:gap-4 mb-4 sm:mb-6"
     >
       <div className="min-w-0">
-        <h1 className="text-xl sm:text-2xl font-semibold tracking-tight text-[#17191C] dark:text-[#F5F5F5]">
+        <h1 className="text-[22px] sm:text-2xl font-bold tracking-[-0.025em] text-[#0B0B0D] dark:text-[#F5F5F5]">
           {title}
         </h1>
         {description && (
-          <p className="text-xs sm:text-sm text-[#858B95] dark:text-[#A1A5AE] mt-1">{description}</p>
+          <p className="text-[12.5px] sm:text-sm text-[#6B7280] dark:text-[#9CA3AF] mt-1">{description}</p>
         )}
       </div>
       {actions && <div className="flex flex-wrap items-center gap-2 shrink-0">{actions}</div>}
@@ -361,16 +361,16 @@ export function EmptyState({
 }) {
   return (
     <motion.div
-      initial={{ opacity: 0, y: 8 }}
-      animate={{ opacity: 1, y: 0 }}
-      transition={{ duration: 0.24, ease: LIQUID_EASE }}
-      className="card-shell p-6 sm:p-10 text-center flex flex-col items-center justify-center gap-3"
+      initial={{ opacity: 0, y: 12, scale: 0.985, filter: 'blur(4px)' }}
+      animate={{ opacity: 1, y: 0, scale: 1, filter: 'blur(0px)' }}
+      transition={{ duration: 0.3, ease: LIQUID_EASE }}
+      className="rounded-[26px] bg-[#F4F5F6] dark:bg-[#17191D] md:bg-white md:dark:bg-[#15171C] md:border md:border-[#E9EBEF] md:dark:border-[#2A2E37] p-7 sm:p-10 text-center flex flex-col items-center justify-center gap-3"
     >
-      <div className="w-12 h-12 rounded-2xl border border-[#E9EBEF] dark:border-[#30333A] bg-[#F7F8FA] dark:bg-[#22252B] text-[#858B95] flex items-center justify-center">
+      <div className="w-12 h-12 rounded-full bg-white dark:bg-[#232730] shadow-[0_4px_14px_rgba(15,23,42,0.08)] md:border md:border-[#E9EBEF] md:dark:border-[#30333A] text-[#0B0B0D] dark:text-white flex items-center justify-center">
         <Package className="w-5 h-5" />
       </div>
-      <h3 className="text-base font-semibold">{title}</h3>
-      <p className="text-xs sm:text-sm text-[#858B95] dark:text-[#A1A5AE] max-w-md">{description}</p>
+      <h3 className="text-[16px] font-bold tracking-tight text-[#0B0B0D] dark:text-white">{title}</h3>
+      <p className="text-[12.5px] sm:text-sm text-[#6B7280] dark:text-[#9CA3AF] max-w-md leading-relaxed">{description}</p>
       {action && <div className="mt-2">{action}</div>}
     </motion.div>
   );

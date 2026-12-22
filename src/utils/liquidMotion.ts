@@ -1,41 +1,80 @@
-export const LIQUID_EASE = [0.22, 1, 0.36, 1] as const;
+export const LIQUID_EASE = [0.16, 1, 0.3, 1] as const;
 
 export const LIQUID_SPRING = {
   type: 'spring' as const,
-  stiffness: 360,
-  damping: 32,
-  mass: 0.78,
+  stiffness: 295,
+  damping: 26,
+  mass: 0.86,
+};
+
+export const LIQUID_GLASS_SPRING = {
+  type: 'spring' as const,
+  stiffness: 280,
+  damping: 25,
+  mass: 0.9,
+};
+
+export const LIQUID_THUMB_SPRING = {
+  type: 'spring' as const,
+  stiffness: 330,
+  damping: 27,
+  mass: 0.82,
 };
 
 export const LIQUID_GENTLE_SPRING = {
   type: 'spring' as const,
-  stiffness: 260,
-  damping: 28,
-  mass: 0.9,
+  stiffness: 215,
+  damping: 24,
+  mass: 0.96,
 };
 
 export const LIQUID_SNAPPY_SPRING = {
   type: 'spring' as const,
-  stiffness: 460,
-  damping: 34,
-  mass: 0.65,
+  stiffness: 390,
+  damping: 29,
+  mass: 0.72,
 };
 
 export const LIQUID_SCROLL_CONFIG = {
-  lerp: 0.082,
-  duration: 1.12,
-  wheelMultiplier: 0.92,
-  touchMultiplier: 1.05,
+  lerp: 0.068,
+  duration: 1.24,
+  wheelMultiplier: 0.9,
+  touchMultiplier: 1.08,
   smoothWheel: true,
   syncTouch: false,
 } as const;
 
 export const PAGE_TRANSITION = {
-  initial: { opacity: 0, y: 12, scale: 0.994 },
+  initial: { opacity: 0, y: 14, scale: 0.986, filter: 'blur(5px)' },
   animate: {
     opacity: 1,
     y: 0,
     scale: 1,
+    filter: 'blur(0px)',
+    transition: {
+      duration: 0.34,
+      ease: LIQUID_EASE,
+    },
+  },
+  exit: {
+    opacity: 0,
+    y: -8,
+    scale: 0.992,
+    filter: 'blur(3px)',
+    transition: {
+      duration: 0.16,
+      ease: LIQUID_EASE,
+    },
+  },
+} as const;
+
+export const TAB_PANEL_TRANSITION = {
+  initial: { opacity: 0, y: 10, scale: 0.99, filter: 'blur(4px)' },
+  animate: {
+    opacity: 1,
+    y: 0,
+    scale: 1,
+    filter: 'blur(0px)',
     transition: {
       duration: 0.26,
       ease: LIQUID_EASE,
@@ -43,30 +82,11 @@ export const PAGE_TRANSITION = {
   },
   exit: {
     opacity: 0,
-    y: -6,
-    scale: 0.997,
+    y: -5,
+    scale: 0.995,
+    filter: 'blur(2px)',
     transition: {
       duration: 0.14,
-      ease: LIQUID_EASE,
-    },
-  },
-} as const;
-
-export const TAB_PANEL_TRANSITION = {
-  initial: { opacity: 0, y: 8 },
-  animate: {
-    opacity: 1,
-    y: 0,
-    transition: {
-      duration: 0.2,
-      ease: LIQUID_EASE,
-    },
-  },
-  exit: {
-    opacity: 0,
-    y: -4,
-    transition: {
-      duration: 0.12,
       ease: LIQUID_EASE,
     },
   },

@@ -249,15 +249,15 @@ export function NotificationPopover({
         aria-label="Notifications"
         aria-expanded={open}
         aria-haspopup="dialog"
-        className={`relative w-10 h-10 min-h-[40px] min-w-[40px] flex items-center justify-center rounded-xl border border-[#E9EBEF] dark:border-[#30333A] bg-white dark:bg-[#191B20] hover:border-[var(--accent)] transition-colors ${
+        className={`relative w-[34px] h-[34px] min-h-[34px] min-w-[34px] md:w-10 md:h-10 md:min-h-[40px] md:min-w-[40px] flex items-center justify-center rounded-full md:rounded-xl md:border md:border-[#E9EBEF] md:dark:border-[#30333A] bg-transparent md:bg-white md:dark:bg-[#191B20] hover:bg-white dark:hover:bg-[#232730] md:hover:border-[var(--accent)] transition-colors ${
           open
-            ? 'border-[var(--accent)] ring-2 ring-[var(--accent-soft)] text-[var(--accent)]'
-            : ''
+            ? 'md:border-[var(--accent)] ring-2 ring-[var(--accent-soft)] text-[var(--accent)] bg-white dark:bg-[#232730]'
+            : 'text-[#0B0B0D] dark:text-white'
         }`}
       >
-        <Bell className="w-4 h-4" />
+        <Bell className="w-[15px] h-[15px] md:w-4 md:h-4" />
         {partitioned.unreadCount > 0 && (
-          <span className="absolute -top-1 -right-1 min-w-[18px] h-[18px] px-1 rounded-full bg-[var(--accent)] text-[var(--accent-foreground)] text-[10px] font-mono-num font-semibold flex items-center justify-center shadow-xs">
+          <span className="absolute -top-0.5 -right-0.5 md:-top-1 md:-right-1 min-w-[16px] h-[16px] md:min-w-[18px] md:h-[18px] px-1 rounded-full bg-[#0B0B0D] dark:bg-white md:bg-[var(--accent)] text-white dark:text-[#0B0B0D] md:text-[var(--accent-foreground)] text-[9px] md:text-[10px] font-mono-num font-bold flex items-center justify-center shadow-xs">
             {partitioned.unreadCount > 99 ? '99+' : partitioned.unreadCount}
           </span>
         )}
@@ -269,15 +269,15 @@ export function NotificationPopover({
             data-lenis-prevent
             role="dialog"
             aria-label="Notifications panel"
-            initial={{ opacity: 0, scale: 0.95, y: -8 }}
-            animate={{ opacity: 1, scale: 1, y: 0 }}
-            exit={{ opacity: 0, scale: 0.96, y: -6 }}
+            initial={{ opacity: 0, scale: 0.94, y: -10, filter: 'blur(6px)' }}
+            animate={{ opacity: 1, scale: 1, y: 0, filter: 'blur(0px)' }}
+            exit={{ opacity: 0, scale: 0.95, y: -8, filter: 'blur(4px)' }}
             transition={LIQUID_SPRING}
             style={{ transformOrigin: 'top right' }}
             className="fixed left-3 right-3 top-[64px] sm:absolute sm:left-auto sm:right-0 sm:top-full sm:mt-3 sm:w-[416px] sm:max-w-[416px] z-50"
           >
           {/* Notification popover container */}
-          <div className="relative max-h-[calc(100dvh-8.25rem)] sm:max-h-[82vh] flex flex-col rounded-2xl bg-white dark:bg-[#191B20] border border-[#E9EBEF] dark:border-[#30333A] shadow-2xl overflow-hidden">
+          <div className="relative max-h-[calc(100dvh-8.25rem)] sm:max-h-[82vh] flex flex-col rounded-[26px] md:rounded-2xl bg-white dark:bg-[#15171C] border border-[#E9EBEF] dark:border-[#2A2E37] shadow-2xl overflow-hidden">
             {/* Header */}
             <div className="px-5 pt-4 pb-3 flex items-center justify-between gap-3">
               <h2 className="text-[15px] font-semibold tracking-[-0.01em] text-[#17191C] dark:text-[#F5F5F5]">

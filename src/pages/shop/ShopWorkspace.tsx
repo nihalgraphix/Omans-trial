@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { motion } from 'motion/react';
-import { buildCartQuantitySignature, computeStaggerDelay, LIQUID_EASE, LIQUID_SPRING } from '../../utils/liquidMotion';
+import { buildCartQuantitySignature, computeStaggerDelay, LIQUID_EASE, LIQUID_GLASS_SPRING, LIQUID_SPRING, LIQUID_THUMB_SPRING } from '../../utils/liquidMotion';
 import {
   Area,
   AreaChart,
@@ -15,6 +15,7 @@ import {
   Award,
   Bookmark,
   CheckCircle2,
+  ChevronDown,
   ClipboardList,
   Clock,
   Download,
@@ -23,6 +24,7 @@ import {
   Lock,
   MapPin,
   Megaphone,
+  MessageSquare,
   Minus,
   Package,
   Plus,
@@ -54,6 +56,15 @@ import { HeroSlider } from '../../components/shop/HeroSlider';
 import { StockWarningBadge } from '../../components/admin/LowStockAlertControls';
 import { evaluateProductStockStatus, normalizeLowStockConfig } from '../../utils/lowStockAlerts';
 import { ProductShareButtons } from '../../components/shop/ProductShareButtons';
+import {
+  BentoDashedButton,
+  BentoHeroCard,
+  BentoReminderRow,
+  BentoTile,
+  LiquidReveal,
+  SemiCircleGauge,
+  SplitAmount,
+} from '../../components/ui/LiquidBento';
 
 const ORDER_PROGRESS_STEPS: { status: OrderStatus; label: string }[] = [
   { status: 'Pending', label: 'Submitted' },
@@ -176,7 +187,146 @@ export function ShopDashboardView({
         </div>
       )}
 
-      <div className="flex flex-col md:flex-row md:items-end justify-between gap-4">
+      {/* Mobile Monochrome Bento Dashboard */}
+      <div className="md:hidden space-y-4">
+        <BentoHeroCard
+          eyebrow={`${currentUser?.businessTitle || tier.title} · Pending due`}
+          amount={duesSummary.totalDue}
+          currencySymbol={settings.currencySymbol}
+          hideable
+          metaText={
+            duesSummary.dueOrders.length > 0
+              ? `${duesSummary.dueOrders.length} open invoice${duesSummary.dueOrders.length === 1 ? '' : 's'} · ${orders.length} total orders`
+              : `All settled · ${orders.length} total orders`
+          }
+          secondaryAction={{
+            label: 'View dues',
+            icon: <Wallet className="w-3.5 h-3.5" />,
+            onClick: () => onNavigate('shop-dues'),
+          }}
+          primaryAction={{
+            label: 'Order stock',
+            icon: <Plus className="w-3.5 h-3.5" />,
+            onClick: () => onNavigate('shop-products'),
+          }}
+        />
+
+        <LiquidReveal delay={0.06}>
+          <div className="rounded-[26px] bg-[#F4F5F6] dark:bg-[#17191D] p-4 space-y-3">
+            <div className="flex items-start justify-between gap-2">
+              <div>
+                <h2 className="text-[15px] font-bold tracking-tight text-[#0B0B0D] dark:text-white">
+                  Settled
+                </h2>
+                <p className="text-[11.5px] text-[#7A818D] dark:text-[#9CA3AF]">
+                  {currentUser?.shopName || currentUser?.fullName}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => onNavigate('shop-analytics')}
+                className="px-3 py-1 rounded-full bg-white dark:bg-[#232730] text-[11px] font-semibold text-[#0B0B0D] dark:text-white shadow-[0_2px_6px_rgba(15,23,42,0.06)]"
+              >
+                Analytics
+              </button>
+            </div>
+
+            <SemiCircleGauge
+              primaryValue={amountPaid}
+              secondaryValue={duesSummary.totalDue}
+              totalValue={Math.max(totalPurchases, amountPaid + duesSummary.totalDue)}
+              currencySymbol={settings.currencySymbol}
+              subtitle={`of ${formatCurrency(Math.max(totalPurchases, amountPaid + duesSummary.totalDue), settings.currencySymbol)} billed`}
+            />
+
+            <div className="grid grid-cols-2 gap-2.5">
+              <div className="rounded-[18px] bg-white dark:bg-[#21242B] p-3 space-y-1 shadow-[0_2px_8px_rgba(15,23,42,0.04)]">
+                <SplitAmount amount={amountPaid} currencySymbol={settings.currencySymbol} size="sm" />
+                <p className="text-[11px] text-[#7A818D] dark:text-[#9CA3AF] truncate">Cash paid</p>
+                <span className="inline-block px-2 py-0.5 rounded-full text-[10px] font-semibold bg-[#DBEAFE] dark:bg-blue-500/15 text-[#1D4ED8] dark:text-blue-300">
+                  Verified
+                </span>
+              </div>
+              <div className="rounded-[18px] bg-white dark:bg-[#21242B] p-3 space-y-1 shadow-[0_2px_8px_rgba(15,23,42,0.04)]">
+                <SplitAmount amount={duesSummary.totalDue} currencySymbol={settings.currencySymbol} size="sm" />
+                <p className="text-[11px] text-[#7A818D] dark:text-[#9CA3AF] truncate">Remaining due</p>
+                <span
+                  className={`inline-block px-2 py-0.5 rounded-full text-[10px] font-semibold ${
+                    duesSummary.totalDue > 0
+                      ? 'bg-[#FEF3D1] dark:bg-amber-500/15 text-[#92400E] dark:text-amber-300'
+                      : 'bg-[#DCFCE7] dark:bg-emerald-500/15 text-[#166534] dark:text-emerald-300'
+                  }`}
+                >
+                  {duesSummary.totalDue > 0 ? `${duesSummary.dueOrders.length} open` : 'Clear'}
+                </span>
+              </div>
+            </div>
+          </div>
+        </LiquidReveal>
+
+        <LiquidReveal delay={0.11}>
+          <div className="grid grid-cols-2 gap-2.5">
+            <BentoTile
+              icon={<Clock className="w-4 h-4" />}
+              title="My orders"
+              value={`${pendingCount} / ${completedCount}`}
+              subtext="Pending / completed"
+              tag={pendingCount > 0 ? 'Active' : undefined}
+              tagTone="accent"
+              onClick={() => onNavigate('shop-orders')}
+            />
+            <BentoTile
+              icon={<Wallet className="w-4 h-4" />}
+              title="Pending due"
+              value={formatCurrency(duesSummary.totalDue, settings.currencySymbol)}
+              subtext={duesSummary.dueOrders.length > 0 ? `${duesSummary.dueOrders.length} unpaid` : 'All settled'}
+              tag={duesSummary.totalDue > 0 ? 'Due' : 'Clear'}
+              tagTone={duesSummary.totalDue > 0 ? 'warning' : 'positive'}
+              onClick={() => onNavigate('shop-dues')}
+            />
+            <BentoTile
+              icon={<Package className="w-4 h-4" />}
+              title="Catalog"
+              value={String(products.filter((p) => !p.archived && p.enabled).length)}
+              subtext="Wholesale SKUs"
+              onClick={() => onNavigate('shop-products')}
+            />
+            <BentoTile
+              icon={<MessageSquare className="w-4 h-4" />}
+              title="Messages"
+              value="Chat"
+              subtext="Talk to admin"
+              onClick={() => onNavigate('shop-messages')}
+            />
+          </div>
+        </LiquidReveal>
+
+        <BentoDashedButton
+          icon={<Plus className="w-4 h-4" />}
+          label="Order stock"
+          onClick={() => onNavigate('shop-products')}
+        />
+
+        {(pendingCount > 0 || duesSummary.totalDue > 0) && (
+          <BentoReminderRow
+            icon={<Clock className="w-4 h-4" />}
+            title={
+              duesSummary.totalDue > 0
+                ? `${formatCurrency(duesSummary.totalDue, settings.currencySymbol)} pending settlement`
+                : `${pendingCount} order${pendingCount === 1 ? '' : 's'} in progress`
+            }
+            subtitle={
+              duesSummary.totalDue > 0
+                ? 'Tap to review unpaid invoices and download PDFs'
+                : 'Tap to track your active wholesale shipments'
+            }
+            onClick={() => onNavigate(duesSummary.totalDue > 0 ? 'shop-dues' : 'shop-orders')}
+          />
+        )}
+      </div>
+
+      {/* Desktop Header */}
+      <div className="hidden md:flex flex-row items-end justify-between gap-4">
         <div>
           <p className="text-xs font-medium text-[#858B95] uppercase tracking-wider">
             {currentUser?.businessTitle || tier.title} · {tier.creditTermsLabel}
@@ -200,7 +350,7 @@ export function ShopDashboardView({
       </div>
 
       {/* Role Privilege Strip */}
-      <div className="card-shell p-4 flex flex-wrap items-center justify-between gap-4 text-xs">
+      <div className="hidden md:flex card-shell p-4 flex-wrap items-center justify-between gap-4 text-xs">
         <div className="flex items-center gap-2.5">
           <Award className="w-4 h-4 text-[var(--accent)]" />
           <span>
@@ -224,7 +374,7 @@ export function ShopDashboardView({
         </div>
       </div>
 
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
+      <div className="hidden md:grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
         <StatCard
           label="Total Purchases"
           value={formatCurrency(totalPurchases, settings.currencySymbol)}
@@ -522,36 +672,37 @@ export function ShopCatalogView({
 
       {/* Filters */}
       <div ref={catalogSectionRef} className="flex flex-col lg:flex-row gap-3 items-stretch lg:items-center justify-between">
-        <div className="flex items-center gap-2 shrink-0">
+        <div className="relative flex items-center shrink-0 w-full sm:w-auto">
           <select
             aria-label="Sort products"
             value={!enforceStock && sortBy === 'inStock' ? 'default' : sortBy}
             onChange={(e) => setSortBy(e.target.value as typeof sortBy)}
-            className="w-full sm:w-auto px-3 py-2.5 min-h-[42px] text-xs rounded-xl border border-[#E9EBEF] dark:border-[#30333A] bg-white dark:bg-[#191B20]"
+            className="w-full sm:w-auto appearance-none pl-4 pr-10 py-2.5 min-h-[42px] text-xs font-medium rounded-full md:rounded-xl border-0 md:border md:border-[#E9EBEF] md:dark:border-[#30333A] bg-[#F4F5F6] dark:bg-[#17191D] md:bg-white md:dark:bg-[#191B20] focus:outline-none focus:ring-2 focus:ring-[#0B0B0D]/15 dark:focus:ring-white/20"
           >
             <option value="default">Default Order</option>
             <option value="priceAsc">Price: Low to High</option>
             <option value="priceDesc">Price: High to Low</option>
             {enforceStock && <option value="inStock">Highest Stock</option>}
           </select>
+          <ChevronDown className="w-4 h-4 text-[#6B7280] dark:text-[#9CA3AF] pointer-events-none absolute right-3.5" />
         </div>
 
-        <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5 lg:pb-0 lg:flex-wrap">
+        <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5 lg:pb-0 lg:flex-wrap no-scrollbar">
           <button
             type="button"
             onClick={() => setCategoryId('all')}
-            className={`relative px-3.5 py-2 text-xs font-medium rounded-xl whitespace-nowrap shrink-0 transition-colors ${
+            className={`relative px-4 py-2 text-xs font-semibold rounded-full md:rounded-xl whitespace-nowrap shrink-0 transition-colors ${
               categoryId === 'all'
-                ? 'text-[var(--accent-foreground)]'
-                : 'bg-white dark:bg-[#191B20] border border-[#E9EBEF] dark:border-[#30333A] text-[#858B95] hover:text-[#17191C] dark:hover:text-white'
+                ? 'text-white dark:text-[#0B0B0D] md:text-[var(--accent-foreground)] md:dark:text-[var(--accent-foreground)]'
+                : 'bg-[#F4F5F6] dark:bg-[#17191D] md:bg-white md:dark:bg-[#191B20] md:border md:border-[#E9EBEF] md:dark:border-[#30333A] text-[#525866] dark:text-[#9CA3AF] hover:text-[#17191C] dark:hover:text-white'
             }`}
           >
             {categoryId === 'all' && (
               <motion.span
                 layoutId="shop-catalog-category-pill"
-                transition={LIQUID_SPRING}
+                transition={LIQUID_THUMB_SPRING}
                 aria-hidden="true"
-                className="pointer-events-none absolute inset-0 rounded-xl bg-[var(--accent)] shadow-xs"
+                className="pointer-events-none absolute inset-0 rounded-full md:rounded-xl bg-[#0B0B0D] dark:bg-white md:bg-[var(--accent)] md:dark:bg-[var(--accent)] shadow-xs"
               />
             )}
             <span className="relative z-10">All Categories</span>
@@ -565,18 +716,18 @@ export function ShopCatalogView({
                   key={cat.id}
                   type="button"
                   onClick={() => setCategoryId(cat.id)}
-                  className={`relative px-3.5 py-2 text-xs font-medium rounded-xl inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-colors ${
+                  className={`relative px-4 py-2 text-xs font-semibold rounded-full md:rounded-xl inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-colors ${
                     isActive
-                      ? 'text-[var(--accent-foreground)]'
-                      : 'bg-white dark:bg-[#191B20] border border-[#E9EBEF] dark:border-[#30333A] text-[#858B95] hover:text-[#17191C] dark:hover:text-white'
+                      ? 'text-white dark:text-[#0B0B0D] md:text-[var(--accent-foreground)] md:dark:text-[var(--accent-foreground)]'
+                      : 'bg-[#F4F5F6] dark:bg-[#17191D] md:bg-white md:dark:bg-[#191B20] md:border md:border-[#E9EBEF] md:dark:border-[#30333A] text-[#525866] dark:text-[#9CA3AF] hover:text-[#17191C] dark:hover:text-white'
                   }`}
                 >
                   {isActive && (
                     <motion.span
                       layoutId="shop-catalog-category-pill"
-                      transition={LIQUID_SPRING}
+                      transition={LIQUID_THUMB_SPRING}
                       aria-hidden="true"
-                      className="pointer-events-none absolute inset-0 rounded-xl bg-[var(--accent)] shadow-xs"
+                      className="pointer-events-none absolute inset-0 rounded-full md:rounded-xl bg-[#0B0B0D] dark:bg-white md:bg-[var(--accent)] md:dark:bg-[var(--accent)] shadow-xs"
                     />
                   )}
                   <span className="relative z-10 inline-flex items-center gap-1.5">
@@ -598,14 +749,14 @@ export function ShopCatalogView({
           {Array.from({ length: 8 }).map((_, idx) => (
             <div
               key={idx}
-              className="card-shell p-2 sm:p-4 rounded-xl sm:rounded-2xl space-y-2.5 sm:space-y-3 animate-pulse"
+              className="rounded-[22px] md:rounded-2xl bg-[#F4F5F6] dark:bg-[#17191D] md:card-shell p-2.5 sm:p-4 space-y-2.5 sm:space-y-3 animate-pulse"
             >
-              <div className="aspect-[4/3] w-full rounded-lg sm:rounded-xl bg-[#EEF0F4] dark:bg-[#23262E]" />
+              <div className="aspect-[4/3] w-full rounded-[16px] sm:rounded-xl bg-[#E5E7EB] dark:bg-[#23262E]" />
               <div className="space-y-1.5">
-                <div className="h-3.5 w-3/4 rounded bg-[#EEF0F4] dark:bg-[#23262E]" />
-                <div className="h-3 w-1/2 rounded bg-[#F2F4F8] dark:bg-[#1E2128]" />
+                <div className="h-3.5 w-3/4 rounded-full bg-[#E5E7EB] dark:bg-[#23262E]" />
+                <div className="h-3 w-1/2 rounded-full bg-[#ECEEF2] dark:bg-[#1E2128]" />
               </div>
-              <div className="h-8 w-full rounded-xl bg-[#EEF0F4] dark:bg-[#23262E]" />
+              <div className="h-9 w-full rounded-full md:rounded-xl bg-[#E5E7EB] dark:bg-[#23262E]" />
             </div>
           ))}
         </div>
@@ -619,14 +770,15 @@ export function ShopCatalogView({
           }
           action={
             !isSignedIn && onRequireSignIn && categoryId === 'all' ? (
-              <button
+              <motion.button
                 type="button"
+                whileTap={{ scale: 0.96 }}
                 onClick={onRequireSignIn}
-                className="inline-flex items-center gap-2 px-4 py-2 text-xs font-semibold rounded-xl bg-[var(--accent)] text-[var(--accent-foreground)]"
+                className="inline-flex items-center gap-2 px-5 py-2.5 text-xs font-semibold rounded-full md:rounded-xl bg-[#0B0B0D] dark:bg-white text-white dark:text-[#0B0B0D] md:bg-[var(--accent)] md:text-[var(--accent-foreground)] md:dark:bg-[var(--accent)] md:dark:text-[var(--accent-foreground)]"
               >
                 <Lock className="w-3.5 h-3.5" />
                 Sign In to Account
-              </button>
+              </motion.button>
             ) : undefined
           }
         />
@@ -643,15 +795,15 @@ export function ShopCatalogView({
             return (
               <motion.article
                 key={prod.id}
-                initial={{ opacity: 0, y: 12, scale: 0.99 }}
-                animate={{ opacity: 1, y: 0, scale: 1 }}
+                initial={{ opacity: 0, y: 14, scale: 0.98, filter: 'blur(4px)' }}
+                animate={{ opacity: 1, y: 0, scale: 1, filter: 'blur(0px)' }}
                 whileHover={{ y: -3 }}
                 transition={{
-                  duration: 0.28,
+                  ...LIQUID_GLASS_SPRING,
                   delay: computeStaggerDelay(idx),
-                  ease: LIQUID_EASE,
+                  filter: { duration: 0.28, ease: LIQUID_EASE, delay: computeStaggerDelay(idx) },
                 }}
-                className="card-shell liquid-card-hover p-2.5 sm:p-4 rounded-2xl flex flex-col justify-between gap-2.5 sm:gap-4 hover:border-[var(--accent)]/60 group"
+                className="rounded-[22px] bg-[#F4F5F6] dark:bg-[#17191D] md:bg-white md:dark:bg-[#191B20] md:border md:border-[#E9EBEF] md:dark:border-[#30333A] md:rounded-2xl liquid-card-hover p-2.5 sm:p-4 flex flex-col justify-between gap-2.5 sm:gap-4 md:hover:border-[var(--accent)]/60 group"
               >
                 <div className="relative">
                   <ProductShareButtons
@@ -724,22 +876,23 @@ export function ShopCatalogView({
 
                   {/* Mobile compact quick-add button */}
                   <div className="sm:hidden">
-                    <button
+                    <motion.button
                       type="button"
+                      whileTap={{ scale: 0.95 }}
                       disabled={isOrderBlocked}
                       onClick={() => {
                         if (isOrderBlocked) return;
                         addToCart(prod.id, 1);
                       }}
                       aria-label={isOrderBlocked ? `${prod.name} is out of stock` : `Add ${prod.name} to cart`}
-                      className={`w-full py-2 min-h-[38px] px-2 text-xs font-semibold rounded-xl whitespace-nowrap truncate transition-opacity ${
+                      className={`w-full py-2 min-h-[38px] px-3 text-xs font-semibold rounded-full whitespace-nowrap truncate transition-opacity ${
                         isOrderBlocked
-                          ? 'bg-red-50 dark:bg-red-950/40 text-red-600 dark:text-red-400 border border-red-200 dark:border-red-900/50 cursor-not-allowed opacity-75'
-                          : 'bg-[var(--accent)] text-[var(--accent-foreground)] hover:opacity-95'
+                          ? 'bg-red-50 dark:bg-red-950/40 text-red-600 dark:text-red-400 cursor-not-allowed opacity-75'
+                          : 'bg-[#0B0B0D] dark:bg-white text-white dark:text-[#0B0B0D] hover:opacity-90'
                       }`}
                     >
                       {isOrderBlocked ? 'Out of Stock' : inCartQty > 0 ? `+ Add (${inCartQty})` : 'Add to Cart'}
-                    </button>
+                    </motion.button>
                   </div>
 
                   {/* Tablet & Desktop full quantity + Add to Cart controls */}

@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import { AlertCircle, AlertTriangle, CheckCircle2, Info, X } from 'lucide-react';
+import { LIQUID_EASE, LIQUID_GLASS_SPRING } from '../utils/liquidMotion';
 
 export type ToastType = 'success' | 'error' | 'warning' | 'info';
 
@@ -102,10 +103,10 @@ function ToastCard({
       role={toast.type === 'error' ? 'alert' : 'status'}
       data-testid="live-notification-bar"
       data-toast-type={toast.type}
-      initial={{ opacity: 0, y: -20, scale: 0.96 }}
-      animate={{ opacity: 1, y: 0, scale: 1 }}
-      exit={{ opacity: 0, y: -14, scale: 0.96 }}
-      transition={{ duration: 0.22, ease: [0.16, 1, 0.3, 1] }}
+      initial={{ opacity: 0, y: -22, scale: 0.92, filter: 'blur(7px)' }}
+      animate={{ opacity: 1, y: 0, scale: 1, filter: 'blur(0px)' }}
+      exit={{ opacity: 0, y: -16, scale: 0.94, filter: 'blur(5px)' }}
+      transition={{ ...LIQUID_GLASS_SPRING, filter: { duration: 0.22, ease: LIQUID_EASE } }}
       onMouseEnter={() => setHovered(true)}
       onMouseLeave={() => setHovered(false)}
       onClick={clickable ? handleCardClick : undefined}
