@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
-import { LIQUID_SPRING } from '../../utils/liquidMotion';
+import { LIQUID_EASE, LIQUID_SPRING } from '../../utils/liquidMotion';
 import {
   Archive,
   ArchiveRestore,
@@ -8,6 +8,7 @@ import {
   Bell,
   BellOff,
   Check,
+  ChevronDown,
   CreditCard,
   LogIn,
   MessageSquare,
@@ -22,6 +23,7 @@ import {
 import { useApp } from '../../contexts/AppContext';
 import { AppNotification } from '../../types';
 import { UserAvatar } from '../ui/Primitives';
+import { NotificationGlyphBadge } from './NotificationGlyphBadge';
 import { resolveEffectiveAvatarUrl } from '../../utils/profileUtils';
 import {
   extractOrderReference,
@@ -70,6 +72,7 @@ export function NotificationPopover({
   const [activeTab, setActiveTab] = useState<NotificationTab>('inbox');
   const [settingsMode, setSettingsMode] = useState(false);
   const [busyId, setBusyId] = useState<string | null>(null);
+  const [expandedId, setExpandedId] = useState<string | null>(null);
   const [savingPrefs, setSavingPrefs] = useState(false);
   const [osNotifPermission, setOsNotifPermission] =
     useState<BrowserNotificationPermissionState>(() => getBrowserNotificationPermission());
@@ -617,7 +620,7 @@ export function NotificationPopover({
                 </p>
               </div>
             ) : (
-              <div className="max-h-[410px] overflow-y-auto divide-y divide-[#ECEDF1] dark:divide-[#2B2E36]">
+              <div className="max-h-[430px] overflow-y-auto p-2.5 sm:p-0 space-y-2 sm:space-y-0 sm:divide-y divide-[#ECEDF1] dark:divide-[#2B2E36]">
                 {visibleList.slice(0, 25).map((notif) => {
                   const matchedOrder = notif.referenceId
                     ? ordersById[notif.referenceId]
@@ -644,14 +647,17 @@ export function NotificationPopover({
 
                   const refLinkLabel = getReferenceLinkLabel(notif, matchedOrder);
                   const isBusy = busyId === notif.id;
+                  const isExpanded = expandedId === notif.id;
 
                   return (
                     <div
                       key={notif.id}
-                      className="px-5 py-3.5 hover:bg-[#F7F8FA] dark:hover:bg-[#20232B] transition-colors group"
+                      className={`rounded-[28px] sm:rounded-none border border-black/[0.04] dark:border-white/[0.06] sm:border-0 bg-white dark:bg-[#1E2129] sm:bg-transparent sm:dark:bg-transparent shadow-[0_6px_18px_-10px_rgba(15,23,42,0.14)] sm:shadow-none px-3.5 py-2.5 sm:px-5 sm:py-3.5 hover:bg-[#F7F8FA] dark:hover:bg-[#20232B] transition-all group ${
+                        isExpanded ? 'rounded-[22px]' : ''
+                      }`}
                     >
                       <div className="flex items-start gap-3">
-                        {/* Avatar / Category Icon */}
+                        {/* Avatar / Glowing Category Icon */}
                         <div className="relative shrink-0 mt-0.5">
                           {isSuperAdmin && matchedShop ? (
                             <UserAvatar
@@ -668,9 +674,7 @@ export function NotificationPopover({
                               tone="accent"
                             />
                           ) : (
-                            <div className="w-9 h-9 rounded-full bg-[#F2F4F7] dark:bg-[#252831] text-[#4B5563] dark:text-[#D1D5DB] flex items-center justify-center">
-                              {renderCategoryIcon(notif.category)}
-                            </div>
+                            <NotificationGlyphBadge category={notif.category} size="sm" />
                           )}
                           {!notif.read && !notif.archived && (
                             <span
@@ -684,19 +688,61 @@ export function NotificationPopover({
                         <div className="flex-1 min-w-0">
                           <button
                             type="button"
-                            onClick={() => handleOpenNotification(notif)}
+                            aria-expanded={isExpanded}
+                            onClick={() => {
+                              setExpandedId((prev) => (prev === notif.id ? null : notif.id));
+                              if (!notif.read) {
+                                void markNotificationRead(notif.id);
+                              }
+                            }}
                             className="text-left block w-full"
                           >
-                            <p className="text-[13px] leading-[1.38] text-[#17191C] dark:text-[#F5F5F5]">
-                              <span className="font-semibold">{notif.title}</span>
-                              {notif.body && (
-                                <span className="text-[#5C6370] dark:text-[#A5AAB4] font-normal">
-                                  {' '}
-                                  — {notif.body}
-                                </span>
-                              )}
-                            </p>
+                            <div className="flex items-center justify-between gap-2">
+                              <span className="text-[13.5px] font-bold text-[#0B0B0D] dark:text-[#F5F5F5] truncate">
+                                {notif.title}
+                              </span>
+                              <motion.span
+                                animate={{ rotate: isExpanded ? 180 : 0 }}
+                                transition={LIQUID_SPRING}
+                                aria-hidden="true"
+                                className="text-[#9CA3AF] shrink-0"
+                              >
+                                <ChevronDown className="w-3.5 h-3.5" />
+                              </motion.span>
+                            </div>
+                            {!isExpanded && notif.body && (
+                              <p className="text-[12px] text-[#6B7280] dark:text-[#A5AAB4] truncate mt-0.5">
+                                {notif.body}
+                              </p>
+                            )}
                           </button>
+
+                          <AnimatePresence initial={false}>
+                            {isExpanded && (
+                              <motion.div
+                                key="pop-expand"
+                                initial={{ opacity: 0, height: 0 }}
+                                animate={{ opacity: 1, height: 'auto' }}
+                                exit={{ opacity: 0, height: 0 }}
+                                transition={{ duration: 0.2, ease: LIQUID_EASE }}
+                                className="overflow-hidden"
+                              >
+                                <p className="text-[12.5px] leading-relaxed text-[#374151] dark:text-[#D1D5DB] pt-1.5 pb-1">
+                                  {notif.body}
+                                </p>
+                                <div className="pt-1 pb-1.5">
+                                  <button
+                                    type="button"
+                                    onClick={() => handleOpenNotification(notif)}
+                                    className="inline-flex items-center gap-1 px-3 py-1.5 rounded-full text-[11px] font-semibold bg-[var(--accent)] text-[var(--accent-foreground)] hover:opacity-90"
+                                  >
+                                    <span>Open notification</span>
+                                    <ArrowRight className="w-3 h-3" />
+                                  </button>
+                                </div>
+                              </motion.div>
+                            )}
+                          </AnimatePresence>
 
                           <div className="mt-1 flex items-center gap-1.5 text-[11.5px] text-[#858B95]">
                             <span>{formatRelativeTime(notif.createdAt)}</span>

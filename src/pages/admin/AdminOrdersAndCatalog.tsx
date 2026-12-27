@@ -2865,68 +2865,77 @@ export function AdminCategoriesView() {
           }
         />
       ) : (
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+        <div className="grid grid-cols-2 lg:grid-cols-3 gap-3 sm:gap-4">
           {categories.map((cat) => {
             const count = products.filter((p) => !p.archived && p.categoryId === cat.id).length;
             return (
-              <div key={cat.id} className="card-shell p-5 flex items-start justify-between gap-3">
-                <div className="flex items-start gap-3.5 min-w-0">
+              <div
+                key={cat.id}
+                className="rounded-[22px] bg-[#F4F5F6] dark:bg-[#17191D] hover:bg-[#ECEEEF] dark:hover:bg-[#1E2127] liquid-card-hover p-4 sm:p-5 flex flex-col justify-between gap-3.5 transition-colors"
+              >
+                <div className="flex items-start justify-between gap-2 w-full">
                   <button
                     type="button"
                     onClick={() => openCategoryModal(cat)}
                     title={`Change icon image for ${cat.name}`}
                     aria-label={`Change icon image for ${cat.name}`}
-                    className="group relative shrink-0 rounded-2xl"
+                    className="group relative shrink-0 w-10 h-10 rounded-full bg-white dark:bg-[#232730] shadow-[0_2px_6px_rgba(15,23,42,0.06)] dark:shadow-none flex items-center justify-center overflow-hidden"
                   >
-                    <CategoryIcon src={cat.imageUrl} name={cat.name} size="md" />
-                    <span className="absolute inset-0 rounded-2xl bg-black/50 text-white opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center">
-                      <ImageIcon className="w-4 h-4" />
+                    <CategoryIcon src={cat.imageUrl} name={cat.name} size="sm" />
+                    <span className="absolute inset-0 rounded-full bg-black/50 text-white opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center">
+                      <ImageIcon className="w-3.5 h-3.5" />
                     </span>
                   </button>
-                  <div className="min-w-0">
-                    <div className="flex items-center gap-2">
-                      <h3 className="text-sm font-semibold truncate">{cat.name}</h3>
-                      {!cat.active && (
-                        <span className="text-[10px] font-semibold uppercase tracking-wide text-amber-600 dark:text-amber-400">
-                          Hidden
-                        </span>
-                      )}
-                    </div>
-                    <p className="text-xs text-[#858B95] mt-1 line-clamp-2">
-                      {cat.description || 'Wholesale product group'}
-                    </p>
-                    <div className="flex items-center gap-2 mt-2 text-xs">
-                      <span className="font-mono-num text-[var(--accent)]">{count} active SKUs</span>
-                      <span className="text-[#858B95]">·</span>
-                      <button
-                        type="button"
-                        onClick={() => openCategoryModal(cat)}
-                        className="text-[#858B95] hover:text-[var(--accent)] font-medium transition-colors"
-                      >
-                        {cat.imageUrl ? 'Change icon' : 'Add icon image'}
-                      </button>
-                    </div>
-                  </div>
+                  <span
+                    className={`px-2.5 py-0.5 rounded-full text-[10.5px] font-semibold font-mono-num whitespace-nowrap shrink-0 ${
+                      !cat.active
+                        ? 'bg-[#FEF3D1] dark:bg-amber-500/15 text-[#92400E] dark:text-amber-300'
+                        : count > 0
+                        ? 'bg-[#DCFCE7] dark:bg-emerald-500/15 text-[#15803D] dark:text-emerald-300'
+                        : 'bg-[#E8EAEE] dark:bg-white/10 text-[#4B5563] dark:text-[#D1D5DB]'
+                    }`}
+                  >
+                    {!cat.active ? 'Hidden' : `${count} SKU${count === 1 ? '' : 's'}`}
+                  </span>
                 </div>
-                <div className="flex items-center gap-1 shrink-0">
+
+                <div className="space-y-0.5 min-w-0">
+                  <h3 className="text-[14px] sm:text-[15px] font-bold tracking-tight text-[#0B0B0D] dark:text-white truncate">
+                    {cat.name}
+                  </h3>
+                  <p className="text-[11.5px] text-[#7A818D] dark:text-[#8E96A4] line-clamp-2">
+                    {cat.description || 'Wholesale product group'}
+                  </p>
+                </div>
+
+                <div className="flex items-center justify-between gap-2 pt-0.5">
                   <button
                     type="button"
                     onClick={() => openCategoryModal(cat)}
-                    aria-label={`Edit category ${cat.name}`}
-                    title="Edit Category & Icon"
-                    className="p-2 rounded-xl text-[#858B95] hover:text-[var(--accent)] hover:bg-[#F7F8FA] dark:hover:bg-[#22252B] transition-colors"
+                    className="text-[11.5px] font-semibold text-[var(--accent)] hover:underline truncate"
                   >
-                    <Edit3 className="w-4 h-4" />
+                    {cat.imageUrl ? 'Change icon' : 'Add icon'}
                   </button>
-                  <button
-                    type="button"
-                    onClick={() => setDeleteCatTarget(cat)}
-                    aria-label={`Delete category ${cat.name}`}
-                    title="Delete Category"
-                    className="p-2 rounded-xl text-[#858B95] hover:text-red-600 hover:bg-red-50 dark:hover:bg-red-500/10 transition-colors"
-                  >
-                    <Trash2 className="w-4 h-4" />
-                  </button>
+                  <div className="flex items-center gap-0.5 shrink-0">
+                    <button
+                      type="button"
+                      onClick={() => openCategoryModal(cat)}
+                      aria-label={`Edit category ${cat.name}`}
+                      title="Edit Category & Icon"
+                      className="w-7 h-7 rounded-full flex items-center justify-center text-[#7A818D] hover:text-[var(--accent)] hover:bg-white dark:hover:bg-[#232730] transition-colors"
+                    >
+                      <Edit3 className="w-3.5 h-3.5" />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setDeleteCatTarget(cat)}
+                      aria-label={`Delete category ${cat.name}`}
+                      title="Delete Category"
+                      className="w-7 h-7 rounded-full flex items-center justify-center text-[#7A818D] hover:text-red-600 hover:bg-white dark:hover:bg-[#232730] transition-colors"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
                 </div>
               </div>
             );

@@ -2103,16 +2103,19 @@ export function CombinedBusinessView() {
         description="Unified online and offline accounting without duplicate transactions. Clearly distinguishes recognized sales from cash collected."
         actions={
           <div className="flex flex-wrap items-center gap-2">
-            <LiquidSegmentedControl<'all' | 'online' | 'offline'>
-              value={sourceFilter}
-              onChange={setSourceFilter}
-              ariaLabel="Combined business channel filter"
-              options={[
-                { id: 'all', label: 'Combined' },
-                { id: 'online', label: 'Online' },
-                { id: 'offline', label: 'Offline' },
-              ]}
-            />
+            <div className="max-w-full overflow-x-auto no-scrollbar -mx-1 px-1">
+              <LiquidSegmentedControl<'all' | 'online' | 'offline'>
+                value={sourceFilter}
+                onChange={setSourceFilter}
+                className="flex-nowrap w-max"
+                ariaLabel="Combined business channel filter"
+                options={[
+                  { id: 'all', label: 'Combined' },
+                  { id: 'online', label: 'Online' },
+                  { id: 'offline', label: 'Offline' },
+                ]}
+              />
+            </div>
             <button
               type="button"
               onClick={() => generateFinancialReportPdf(combined, expenses, offlineSales, settings, `${sourceFilter.toUpperCase()} · ${preset}`)}

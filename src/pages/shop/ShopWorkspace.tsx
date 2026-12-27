@@ -963,7 +963,7 @@ export function ShopCategoriesView({
           description="Wholesale product categories will appear here once added by the administrator."
         />
       ) : (
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+        <div className="grid grid-cols-2 lg:grid-cols-3 gap-3 sm:gap-4">
           {activeCategories.map((cat, idx) => {
             const count = products.filter((p) => !p.archived && p.enabled && p.categoryId === cat.id).length;
             return (
@@ -972,31 +972,31 @@ export function ShopCategoriesView({
                 type="button"
                 initial={{ opacity: 0, y: 10 }}
                 animate={{ opacity: 1, y: 0 }}
-                whileHover={{ y: -3 }}
-                whileTap={{ scale: 0.99 }}
+                whileHover={{ y: -2 }}
+                whileTap={{ scale: 0.985 }}
                 transition={{
-                  duration: 0.26,
+                  duration: 0.24,
                   delay: computeStaggerDelay(idx),
                   ease: LIQUID_EASE,
                 }}
                 onClick={() => onSelectCategory(cat.id)}
-                className="rounded-[24px] bg-[#F4F5F6] dark:bg-[#17191D] hover:bg-[#ECEEEF] dark:hover:bg-[#1E2127] liquid-card-hover p-5 sm:p-6 text-left transition-colors flex flex-col justify-between gap-4 group"
+                className="rounded-[22px] bg-[#F4F5F6] dark:bg-[#17191D] hover:bg-[#ECEEEF] dark:hover:bg-[#1E2127] liquid-card-hover p-4 sm:p-5 text-left transition-colors flex flex-col justify-between gap-3.5 group"
               >
-                <div className="flex items-center justify-between gap-3 w-full">
-                  <div className="w-12 h-12 rounded-2xl bg-white dark:bg-[#232730] shadow-[0_2px_8px_rgba(15,23,42,0.06)] dark:shadow-none flex items-center justify-center overflow-hidden shrink-0">
-                    <CategoryIcon src={cat.imageUrl} name={cat.name} size="md" />
+                <div className="flex items-center justify-between gap-2 w-full">
+                  <div className="w-10 h-10 rounded-full bg-white dark:bg-[#232730] shadow-[0_2px_6px_rgba(15,23,42,0.06)] dark:shadow-none flex items-center justify-center overflow-hidden shrink-0">
+                    <CategoryIcon src={cat.imageUrl} name={cat.name} size="sm" />
                   </div>
-                  <span className="px-2.5 py-1 rounded-full bg-white dark:bg-[#232730] text-[11px] font-mono-num font-semibold text-[#0B0B0D] dark:text-white shadow-[0_2px_6px_rgba(15,23,42,0.05)] dark:shadow-none shrink-0">
-                    {count} SKUs
+                  <span className="px-2.5 py-0.5 rounded-full bg-white dark:bg-[#232730] text-[10.5px] font-mono-num font-semibold text-[#0B0B0D] dark:text-white shadow-[0_2px_6px_rgba(15,23,42,0.05)] dark:shadow-none shrink-0">
+                    {count} SKU{count === 1 ? '' : 's'}
                   </span>
                 </div>
-                <div>
-                  <h3 className="text-[16px] font-bold tracking-tight text-[#0B0B0D] dark:text-white transition-colors">{cat.name}</h3>
-                  <p className="text-xs text-[#6B7280] dark:text-[#9CA3AF] mt-1">{cat.description || 'Wholesale supply department'}</p>
+                <div className="space-y-0.5 min-w-0">
+                  <h3 className="text-[14px] sm:text-[15.5px] font-bold tracking-tight text-[#0B0B0D] dark:text-white truncate">{cat.name}</h3>
+                  <p className="text-[11.5px] text-[#7A818D] dark:text-[#8E96A4] line-clamp-2">{cat.description || 'Wholesale supply department'}</p>
                 </div>
-                <div className="text-xs font-semibold text-[#0B0B0D] dark:text-white flex items-center justify-between pt-1">
-                  <span>Browse collection</span>
-                  <ArrowRight className="w-4 h-4 transition-transform duration-200 group-hover:translate-x-1" />
+                <div className="text-[11.5px] font-semibold text-[var(--accent)] flex items-center justify-between pt-0.5">
+                  <span>Browse</span>
+                  <ArrowRight className="w-3.5 h-3.5 transition-transform duration-200 group-hover:translate-x-1" />
                 </div>
               </motion.button>
             );

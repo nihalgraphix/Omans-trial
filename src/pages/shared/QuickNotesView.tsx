@@ -8,14 +8,14 @@ export function QuickNotesView() {
   const { currentUser } = useApp();
 
   return (
-    <div className="space-y-6 max-w-4xl">
+    <div className="space-y-6 max-w-5xl">
       <SectionHeader
         title="Quick Notes"
-        description="Your private daily task reminders and auto-saving scratchpad stored on this device."
+        description="Manage prioritized daily reminders and color-tagged notes saved privately on this device."
       />
 
       <LiquidReveal delay={0.04}>
-        <QuickNotesWidget userId={currentUser?.uid} />
+        <QuickNotesWidget userId={currentUser?.uid} showSummaryTiles />
       </LiquidReveal>
     </div>
   );

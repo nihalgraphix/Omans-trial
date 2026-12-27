@@ -104,6 +104,7 @@ export interface AdminMessagesDeskProps {
   onBack?: () => void;
   onNavigate?: (tab: string) => void;
   onOpenLedger?: (shopId: string) => void;
+  onChatThreadOpenChange?: (isOpen: boolean) => void;
   sendChatMessage: (params: {
     shopId: string;
     shopName: string;
@@ -171,6 +172,7 @@ export function AdminMessagesDesk({
   onBack,
   onNavigate,
   onOpenLedger,
+  onChatThreadOpenChange,
   sendChatMessage,
   editChatMessage,
   deleteChatMessage,
@@ -248,6 +250,16 @@ export function AdminMessagesDesk({
       setMobilePane('chat');
     }
   }, [initialShopId]);
+
+  useEffect(() => {
+    onChatThreadOpenChange?.(mobilePane === 'chat' && Boolean(selectedShopId));
+  }, [mobilePane, selectedShopId, onChatThreadOpenChange]);
+
+  useEffect(() => {
+    return () => {
+      onChatThreadOpenChange?.(false);
+    };
+  }, [onChatThreadOpenChange]);
 
   useEffect(() => {
     if (!selectedShopId && (conversations[0]?.shopId || shops[0]?.uid)) {
@@ -2055,7 +2067,7 @@ export function AdminMessagesDesk({
           {/* Bottom Composer Dock */}
           <form
             onSubmit={handleSend}
-            className="px-3 sm:px-5 py-2.5 sm:py-3 border-t border-[#E9EBEF] dark:border-[#262932] bg-white dark:bg-[#16181D] space-y-2 shrink-0"
+            className="px-3 sm:px-5 pt-2.5 pb-[max(0.625rem,env(safe-area-inset-bottom,0px))] sm:py-3 border-t border-[#E9EBEF] dark:border-[#262932] bg-white dark:bg-[#16181D] space-y-2 shrink-0"
           >
             {/* Blocked Banner */}
             {activeConversation?.blocked && (

@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { AnimatePresence, motion } from 'motion/react';
 import { Calendar as CalendarIcon, ChevronLeft, ChevronRight, X } from 'lucide-react';
@@ -16,7 +16,7 @@ import {
   type FinanceCalendarValue,
   type FloatingPopoverPos,
 } from '../../utils/financeCalendar';
-import { LIQUID_EASE } from '../../utils/liquidMotion';
+import { LIQUID_EASE, LIQUID_SPRING } from '../../utils/liquidMotion';
 
 const PRESET_BUTTONS: { id: FinanceCalendarPreset; label: string }[] = [
   { id: 'all', label: 'All Time' },
@@ -53,6 +53,7 @@ export function FinanceCalendarFilter({
   compact = false,
   ariaLabel = 'Calendar date filter',
 }: FinanceCalendarFilterProps) {
+  const layoutGroupId = useId();
   const [open, setOpen] = useState(false);
   const [selectionMode, setSelectionMode] = useState<'single' | 'range'>(() =>
     value.preset === 'custom' && value.startDate && value.endDate && value.startDate !== value.endDate
@@ -220,14 +221,14 @@ export function FinanceCalendarFilter({
           : 'card-shell p-3 flex flex-wrap items-center justify-between gap-2.5'
       }`}
     >
-      <div className="flex flex-wrap items-center gap-2">
+      <div className="flex flex-col sm:flex-row sm:items-center gap-2 max-w-full min-w-0">
         <button
           ref={triggerRef}
           type="button"
           onClick={handleOpenToggle}
           aria-label={ariaLabel}
           aria-expanded={open}
-          className={`inline-flex items-center gap-2 px-3 py-2 text-xs font-semibold rounded-xl border transition-colors ${
+          className={`inline-flex items-center gap-2 px-3.5 py-2 text-xs font-semibold rounded-full border transition-colors self-start shrink-0 ${
             isFiltered || open
               ? 'border-[var(--accent)] bg-[var(--accent-soft)] text-[var(--accent)]'
               : 'border-[#E9EBEF] dark:border-[#30333A] bg-white dark:bg-[#191B20] text-[#17191C] dark:text-[#F5F5F5] hover:border-[var(--accent)]'
@@ -236,31 +237,41 @@ export function FinanceCalendarFilter({
           <CalendarIcon className="w-3.5 h-3.5 shrink-0" />
           <span className="whitespace-nowrap">{activeLabel}</span>
           {typeof matchCount === 'number' && (
-            <span className="px-1.5 py-0.5 rounded-md bg-white/80 dark:bg-[#101114]/80 text-[10px] font-mono-num text-[#17191C] dark:text-[#F5F5F5]">
+            <span className="px-2 py-0.5 rounded-full bg-white/80 dark:bg-[#101114]/80 text-[10px] font-mono-num text-[#17191C] dark:text-[#F5F5F5]">
               {matchCount} {itemLabel}
             </span>
           )}
         </button>
 
         {!compact && (
-          <div className="flex flex-wrap items-center gap-1">
-            {PRESET_BUTTONS.map((p) => {
-              const active = value.preset === p.id;
-              return (
-                <button
-                  key={p.id}
-                  type="button"
-                  onClick={() => handlePresetClick(p.id)}
-                  className={`px-2.5 py-1.5 text-xs font-medium rounded-lg transition-colors ${
-                    active
-                      ? 'bg-[var(--accent)] text-[var(--accent-foreground)]'
-                      : 'text-[#616771] dark:text-[#A0A5B1] hover:bg-[#F7F8FA] dark:hover:bg-[#22252B]'
-                  }`}
-                >
-                  {p.label}
-                </button>
-              );
-            })}
+          <div className="max-w-full overflow-x-auto no-scrollbar -mx-1 px-1">
+            <div className="inline-flex flex-nowrap items-center gap-0.5 p-1 rounded-full bg-[#EFEFF2] dark:bg-[#1E2128] w-max">
+              {PRESET_BUTTONS.map((p) => {
+                const active = value.preset === p.id;
+                return (
+                  <button
+                    key={p.id}
+                    type="button"
+                    onClick={() => handlePresetClick(p.id)}
+                    className={`relative px-3.5 py-1.5 text-xs font-semibold rounded-full whitespace-nowrap shrink-0 transition-colors duration-200 ${
+                      active
+                        ? 'text-[var(--accent-foreground)]'
+                        : 'text-[#6B7280] dark:text-[#9CA3AF] hover:text-[#0B0B0D] dark:hover:text-white'
+                    }`}
+                  >
+                    {active && (
+                      <motion.span
+                        layoutId={`fin-cal-preset-${layoutGroupId}`}
+                        transition={LIQUID_SPRING}
+                        aria-hidden="true"
+                        className="pointer-events-none absolute inset-0 rounded-full bg-[var(--accent)] shadow-xs"
+                      />
+                    )}
+                    <span className="relative z-10">{p.label}</span>
+                  </button>
+                );
+              })}
+            </div>
           </div>
         )}
       </div>
@@ -269,7 +280,7 @@ export function FinanceCalendarFilter({
         <button
           type="button"
           onClick={() => onChange(DEFAULT_FINANCE_CALENDAR)}
-          className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-medium rounded-lg text-[#858B95] hover:text-[#17191C] dark:hover:text-[#F5F5F5] hover:bg-[#F7F8FA] dark:hover:bg-[#22252B] transition-colors"
+          className="inline-flex items-center gap-1 px-3 py-1.5 text-xs font-semibold rounded-full text-[#858B95] hover:text-[#17191C] dark:hover:text-[#F5F5F5] hover:bg-[#F7F8FA] dark:hover:bg-[#22252B] transition-colors shrink-0"
         >
           <X className="w-3.5 h-3.5" />
           <span>Clear Date</span>
@@ -314,29 +325,34 @@ export function FinanceCalendarFilter({
                 >
             {/* Mode Toggle: Single Day vs Date Range */}
             <div className="flex items-center justify-between gap-2">
-              <div className="inline-flex p-0.5 rounded-xl bg-[#F7F8FA] dark:bg-[#101114] border border-[#E9EBEF] dark:border-[#30333A]">
-                <button
-                  type="button"
-                  onClick={() => setSelectionMode('single')}
-                  className={`px-2.5 py-1 text-[11px] font-semibold rounded-lg transition-colors ${
-                    selectionMode === 'single'
-                      ? 'bg-[var(--accent)] text-[var(--accent-foreground)]'
-                      : 'text-[#858B95] hover:text-[#17191C] dark:hover:text-[#F5F5F5]'
-                  }`}
-                >
-                  Single Day
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setSelectionMode('range')}
-                  className={`px-2.5 py-1 text-[11px] font-semibold rounded-lg transition-colors ${
-                    selectionMode === 'range'
-                      ? 'bg-[var(--accent)] text-[var(--accent-foreground)]'
-                      : 'text-[#858B95] hover:text-[#17191C] dark:hover:text-[#F5F5F5]'
-                  }`}
-                >
-                  Date Range
-                </button>
+              <div className="inline-flex p-1 rounded-full bg-[#EFEFF2] dark:bg-[#1E2128] gap-0.5">
+                {(['single', 'range'] as const).map((mode) => {
+                  const active = selectionMode === mode;
+                  return (
+                    <button
+                      key={mode}
+                      type="button"
+                      onClick={() => setSelectionMode(mode)}
+                      className={`relative px-3 py-1 text-[11px] font-semibold rounded-full whitespace-nowrap transition-colors ${
+                        active
+                          ? 'text-[var(--accent-foreground)]'
+                          : 'text-[#6B7280] dark:text-[#9CA3AF] hover:text-[#17191C] dark:hover:text-[#F5F5F5]'
+                      }`}
+                    >
+                      {active && (
+                        <motion.span
+                          layoutId={`fin-cal-mode-${layoutGroupId}`}
+                          transition={LIQUID_SPRING}
+                          aria-hidden="true"
+                          className="pointer-events-none absolute inset-0 rounded-full bg-[var(--accent)] shadow-xs"
+                        />
+                      )}
+                      <span className="relative z-10">
+                        {mode === 'single' ? 'Single Day' : 'Date Range'}
+                      </span>
+                    </button>
+                  );
+                })}
               </div>
               <button
                 type="button"
@@ -352,27 +368,37 @@ export function FinanceCalendarFilter({
 
             {/* Compact preset chips inside popover when toolbar is compact */}
             {compact && (
-              <div className="flex flex-wrap gap-1">
-                {PRESET_BUTTONS.map((p) => {
-                  const active = value.preset === p.id;
-                  return (
-                    <button
-                      key={p.id}
-                      type="button"
-                      onClick={() => {
-                        handlePresetClick(p.id);
-                        setOpen(false);
-                      }}
-                      className={`px-2 py-1 text-[11px] font-medium rounded-lg transition-colors ${
-                        active
-                          ? 'bg-[var(--accent)] text-[var(--accent-foreground)]'
-                          : 'bg-[#F7F8FA] dark:bg-[#101114] text-[#616771] dark:text-[#A0A5B1] hover:text-[#17191C] dark:hover:text-[#F5F5F5]'
-                      }`}
-                    >
-                      {p.label}
-                    </button>
-                  );
-                })}
+              <div className="max-w-full overflow-x-auto no-scrollbar -mx-1 px-1">
+                <div className="inline-flex flex-nowrap items-center gap-0.5 p-1 rounded-full bg-[#EFEFF2] dark:bg-[#1E2128] w-max">
+                  {PRESET_BUTTONS.map((p) => {
+                    const active = value.preset === p.id;
+                    return (
+                      <button
+                        key={p.id}
+                        type="button"
+                        onClick={() => {
+                          handlePresetClick(p.id);
+                          setOpen(false);
+                        }}
+                        className={`relative px-2.5 py-1 text-[11px] font-semibold rounded-full whitespace-nowrap shrink-0 transition-colors ${
+                          active
+                            ? 'text-[var(--accent-foreground)]'
+                            : 'text-[#6B7280] dark:text-[#9CA3AF] hover:text-[#17191C] dark:hover:text-[#F5F5F5]'
+                        }`}
+                      >
+                        {active && (
+                          <motion.span
+                            layoutId={`fin-cal-compact-${layoutGroupId}`}
+                            transition={LIQUID_SPRING}
+                            aria-hidden="true"
+                            className="pointer-events-none absolute inset-0 rounded-full bg-[var(--accent)] shadow-xs"
+                          />
+                        )}
+                        <span className="relative z-10">{p.label}</span>
+                      </button>
+                    );
+                  })}
+                </div>
               </div>
             )}
 

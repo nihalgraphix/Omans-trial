@@ -261,6 +261,7 @@ function AppShell() {
   const [ledgerShopFocus, setLedgerShopFocus] = useState<string | null>(null);
   const [paymentsTabFocus, setPaymentsTabFocus] = useState<UnifiedFinanceTab | null>(null);
   const [chatShopFocus, setChatShopFocus] = useState<string | null>(null);
+  const [adminChatThreadOpen, setAdminChatThreadOpen] = useState(false);
   const [catalogCategoryFocus, setCatalogCategoryFocus] = useState<string | null>(null);
   const [profileTabFocus, setProfileTabFocus] = useState<{ tab: ProfileTab; key: number }>({
     tab: 'overview',
@@ -271,6 +272,12 @@ function AppShell() {
   useEffect(() => {
     lastNonMessagesTabRef.current = isSuperAdmin ? 'overview' : 'shop-products';
   }, [isSuperAdmin]);
+
+  useEffect(() => {
+    if (activeTab !== 'messages' || !isSignedIn || !isSuperAdmin) {
+      setAdminChatThreadOpen(false);
+    }
+  }, [activeTab, isSignedIn, isSuperAdmin]);
 
   // Sync browser back/forward button with ?product= deep-link
   useEffect(() => {
@@ -860,6 +867,7 @@ function AppShell() {
           onBack={() => handleNavigate(lastNonMessagesTabRef.current)}
           onNavigate={handleNavigate}
           onOpenLedger={openShopPaymentsInHub}
+          onChatThreadOpenChange={setAdminChatThreadOpen}
         />
       );
     }
@@ -1247,6 +1255,7 @@ function AppShell() {
     googleAvatarFallback
   );
   const isMessagesView = activeTab === 'messages' && isSignedIn;
+  const hideMobileBottomNav = isMessagesView && (!isSuperAdmin || adminChatThreadOpen);
 
   return (
     <div
@@ -1538,8 +1547,12 @@ function AppShell() {
           className={
             isMessagesView
               ? isSuperAdmin
-                ? 'flex-1 flex flex-col w-full max-w-none mx-auto min-w-0 min-h-0 p-0 pb-[calc(5.25rem+env(safe-area-inset-bottom,0px))] md:p-0 overflow-hidden'
-                : 'flex-1 flex flex-col justify-center w-full max-w-[1600px] mx-auto min-w-0 min-h-0 px-2.5 pt-2.5 pb-[calc(5.25rem+env(safe-area-inset-bottom,0px))] md:p-5 lg:p-6 overflow-hidden'
+                ? `flex-1 flex flex-col w-full max-w-none mx-auto min-w-0 min-h-0 p-0 ${
+                    hideMobileBottomNav
+                      ? 'pb-0'
+                      : 'pb-[calc(5.25rem+env(safe-area-inset-bottom,0px))]'
+                  } md:p-0 overflow-hidden`
+                : 'flex-1 flex flex-col md:justify-center w-full max-w-[1600px] mx-auto min-w-0 min-h-0 p-0 md:p-5 lg:p-6 overflow-hidden'
               : 'flex-1 p-3.5 sm:p-6 lg:p-8 pb-[calc(6.25rem+env(safe-area-inset-bottom,0px))] md:pb-8 max-w-[1600px] w-full mx-auto min-w-0'
           }
         >
@@ -1554,7 +1567,7 @@ function AppShell() {
               className={
                 isMessagesView
                   ? `liquid-page-stage flex-1 flex flex-col ${
-                      isSuperAdmin ? '' : 'justify-center'
+                      isSuperAdmin ? '' : 'md:justify-center'
                     } min-h-0 w-full h-full`
                   : 'liquid-page-stage'
               }
@@ -1567,34 +1580,35 @@ function AppShell() {
         <LiquidBackToTop hidden={isMessagesView} />
 
         {/* Floating Mobile Bottom Navigation with expandable "+" grid */}
-        {(() => {
-          const primaryItems = isSuperAdmin
-            ? [
-                { id: 'overview', label: 'Overview', icon: LayoutDashboard, badge: 0 },
-                { id: 'orders', label: 'Orders', icon: ShoppingBag, badge: pendingOrdersCount },
-                { id: 'products', label: 'Products', icon: Package, badge: 0 },
-                { id: 'payments', label: 'Payments', icon: Banknote, badge: 0 },
-              ]
-            : [
-                { id: 'shop-products', label: 'Catalog', icon: Package, badge: 0 },
-                { id: 'shop-categories', label: 'Categories', icon: FolderKanban, badge: 0 },
-                { id: 'shop-cart', label: 'Cart', icon: ShoppingCart, badge: cartCount },
-                { id: 'shop-dues', label: 'Due', icon: Wallet, badge: 0 },
-              ];
-          const primaryIds = new Set(primaryItems.map((i) => i.id));
-          const otherItems = (isSuperAdmin ? adminNavGroups : shopNavGroups)
-            .flatMap((g) => g.items)
-            .filter((item) => !primaryIds.has(item.id));
-          return (
-            <MobileFloatingBottomNav
-              primaryItems={primaryItems}
-              otherItems={otherItems}
-              activeTab={activeTab}
-              cartSignature={cartSignature}
-              onNavigate={handleNavigate}
-            />
-          );
-        })()}
+        {!hideMobileBottomNav &&
+          (() => {
+            const primaryItems = isSuperAdmin
+              ? [
+                  { id: 'overview', label: 'Overview', icon: LayoutDashboard, badge: 0 },
+                  { id: 'orders', label: 'Orders', icon: ShoppingBag, badge: pendingOrdersCount },
+                  { id: 'products', label: 'Products', icon: Package, badge: 0 },
+                  { id: 'payments', label: 'Payments', icon: Banknote, badge: 0 },
+                ]
+              : [
+                  { id: 'shop-products', label: 'Catalog', icon: Package, badge: 0 },
+                  { id: 'shop-categories', label: 'Categories', icon: FolderKanban, badge: 0 },
+                  { id: 'shop-cart', label: 'Cart', icon: ShoppingCart, badge: cartCount },
+                  { id: 'shop-dues', label: 'Due', icon: Wallet, badge: 0 },
+                ];
+            const primaryIds = new Set(primaryItems.map((i) => i.id));
+            const otherItems = (isSuperAdmin ? adminNavGroups : shopNavGroups)
+              .flatMap((g) => g.items)
+              .filter((item) => !primaryIds.has(item.id));
+            return (
+              <MobileFloatingBottomNav
+                primaryItems={primaryItems}
+                otherItems={otherItems}
+                activeTab={activeTab}
+                cartSignature={cartSignature}
+                onNavigate={handleNavigate}
+              />
+            );
+          })()}
       </div>
 
       {/* Global Search & Command Palette */}

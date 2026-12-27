@@ -164,58 +164,77 @@ export function StatCard({
   subtext,
   tone = 'neutral',
   icon,
+  tag,
+  tagTone,
 }: {
   label: string;
   value: string;
   subtext?: string;
   tone?: 'neutral' | 'positive' | 'warning' | 'danger' | 'accent';
   icon?: React.ReactNode;
+  tag?: string;
+  tagTone?: 'neutral' | 'positive' | 'warning' | 'danger' | 'accent';
 }) {
   const toneClass = {
-    neutral: 'text-[#17191C] dark:text-[#F5F5F5]',
-    positive: 'text-emerald-600 dark:text-emerald-400',
-    warning: 'text-amber-600 dark:text-amber-400',
+    neutral: 'text-[#0B0B0D] dark:text-[#F5F5F5]',
+    positive: 'text-[#0B0B0D] dark:text-[#F5F5F5]',
+    warning: 'text-[#0B0B0D] dark:text-[#F5F5F5]',
     danger: 'text-red-600 dark:text-red-400',
-    accent: 'text-[var(--accent)]',
+    accent: 'text-[#0B0B0D] dark:text-[#F5F5F5]',
   }[tone];
+
+  const resolvedTag = tag ?? (tone === 'positive' ? 'OK' : tone === 'danger' ? 'Alert' : undefined);
+  const resolvedTagTone = tagTone ?? tone;
+  const tagClass = {
+    neutral: 'bg-[#E8EAEE] dark:bg-white/10 text-[#4B5563] dark:text-[#D1D5DB]',
+    positive: 'bg-[#DCFCE7] dark:bg-emerald-500/15 text-[#15803D] dark:text-emerald-300',
+    warning: 'bg-[#FEF3D1] dark:bg-amber-500/15 text-[#92400E] dark:text-amber-300',
+    danger: 'bg-[#FEE2E2] dark:bg-red-500/15 text-[#B91C1C] dark:text-red-300',
+    accent: 'bg-[var(--accent-soft)] text-[var(--accent)]',
+  }[resolvedTagTone];
 
   return (
     <motion.div
-      initial={{ opacity: 0, y: 12, scale: 0.98, filter: 'blur(3px)' }}
+      initial={{ opacity: 0, y: 10, scale: 0.985, filter: 'blur(3px)' }}
       animate={{ opacity: 1, y: 0, scale: 1, filter: 'blur(0px)' }}
-      whileHover={{ y: -3 }}
-      whileTap={{ scale: 0.98 }}
-      transition={{ ...LIQUID_SPRING, filter: { duration: 0.24, ease: LIQUID_EASE } }}
+      whileHover={{ y: -2 }}
+      whileTap={{ scale: 0.985 }}
+      transition={{ ...LIQUID_SPRING, filter: { duration: 0.22, ease: LIQUID_EASE } }}
       className="rounded-[22px] bg-[#F4F5F6] dark:bg-[#17191D] liquid-card-hover p-4 sm:p-5 flex flex-col justify-between gap-3.5 min-w-0 hover:bg-[#ECEEEF] dark:hover:bg-[#1E2127]"
     >
-      <div className="flex items-center justify-between gap-2">
-        {icon && (
-          <div
-            className={`w-8 h-8 sm:w-9 sm:h-9 rounded-full flex items-center justify-center shrink-0 transition-transform duration-200 ${
-              tone === 'warning'
-                ? 'bg-[#FEF3D1] dark:bg-amber-500/15 text-[#92400E] dark:text-amber-300'
-                : tone === 'positive'
-                ? 'bg-[#DCFCE7] dark:bg-emerald-500/15 text-[#166534] dark:text-emerald-300'
-                : tone === 'danger'
-                ? 'bg-[#FEE2E2] dark:bg-red-500/15 text-[#B91C1C] dark:text-red-300'
-                : tone === 'accent'
-                ? 'bg-[var(--accent-soft)] text-[var(--accent)]'
-                : 'bg-white dark:bg-[#232730] shadow-[0_2px_6px_rgba(15,23,42,0.06)] dark:shadow-none text-[#0B0B0D] dark:text-white'
-            }`}
+      <div className="flex items-center justify-between gap-2 w-full">
+        <div
+          className={`w-9 h-9 rounded-full flex items-center justify-center shrink-0 transition-transform duration-200 ${
+            tone === 'warning'
+              ? 'bg-white dark:bg-[#232730] text-[#B45309] dark:text-amber-300 shadow-[0_2px_6px_rgba(15,23,42,0.06)] dark:shadow-none'
+              : tone === 'danger'
+              ? 'bg-white dark:bg-[#232730] text-[#DC2626] dark:text-red-300 shadow-[0_2px_6px_rgba(15,23,42,0.06)] dark:shadow-none'
+              : tone === 'accent'
+              ? 'bg-white dark:bg-[#232730] text-[var(--accent)] shadow-[0_2px_6px_rgba(15,23,42,0.06)] dark:shadow-none'
+              : tone === 'positive'
+              ? 'bg-white dark:bg-[#232730] text-[#15803D] dark:text-emerald-300 shadow-[0_2px_6px_rgba(15,23,42,0.06)] dark:shadow-none'
+              : 'bg-white dark:bg-[#232730] text-[#0B0B0D] dark:text-white shadow-[0_2px_6px_rgba(15,23,42,0.06)] dark:shadow-none'
+          }`}
+        >
+          {icon || <Package className="w-4 h-4" />}
+        </div>
+        {resolvedTag && (
+          <span
+            className={`px-2.5 py-0.5 rounded-full text-[10.5px] font-semibold whitespace-nowrap shrink-0 ${tagClass}`}
           >
-            {icon}
-          </div>
+            {resolvedTag}
+          </span>
         )}
-        <span className="text-[11.5px] font-medium text-[#6B7280] dark:text-[#9CA3AF] truncate flex-1 text-right">
-          {label}
-        </span>
       </div>
-      <div className="min-w-0">
-        <div className={`text-lg sm:text-[22px] font-bold tracking-[-0.02em] font-mono-num truncate ${toneClass}`}>
+      <div className="space-y-0.5 min-w-0">
+        <p className="text-[12.5px] font-medium text-[#525866] dark:text-[#9CA3AF] truncate">
+          {label}
+        </p>
+        <div className={`text-[19px] sm:text-[22px] font-bold tracking-[-0.02em] font-mono-num truncate ${toneClass}`}>
           {value}
         </div>
         {subtext && (
-          <p className="text-[11px] sm:text-xs text-[#7A818D] dark:text-[#9CA3AF] mt-1 line-clamp-2">{subtext}</p>
+          <p className="text-[11px] sm:text-[11.5px] text-[#7A818D] dark:text-[#8E96A4] truncate">{subtext}</p>
         )}
       </div>
     </motion.div>
@@ -280,8 +299,8 @@ export function DateFilterBar({
   const layoutGroupId = useId();
   return (
     <div className="flex flex-col sm:flex-row sm:flex-wrap sm:items-center gap-2 max-w-full">
-      <div className="max-w-full overflow-x-auto pb-0.5 sm:pb-0 no-scrollbar">
-        <div className="inline-flex flex-nowrap sm:flex-wrap items-center gap-1 p-1 rounded-full bg-[#EFEFF2] dark:bg-[#1E2128]">
+      <div className="max-w-full overflow-x-auto pb-0.5 sm:pb-0 no-scrollbar -mx-1 px-1">
+        <div className="inline-flex flex-nowrap items-center gap-1 p-1 rounded-full bg-[#EFEFF2] dark:bg-[#1E2128] w-max">
           {DATE_PRESETS.map((item) => {
             const active = preset === item.key;
             return (

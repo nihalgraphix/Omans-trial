@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { AnimatePresence, motion } from 'motion/react';
 import {
   Archive,
   ArchiveRestore,
@@ -8,6 +9,7 @@ import {
   Bell,
   Check,
   CheckCheck,
+  ChevronDown,
   Copy,
   Edit3,
   MessageSquare,
@@ -25,6 +27,8 @@ import {
 } from 'lucide-react';
 import { useApp } from '../../contexts/AppContext';
 import { LiquidSegmentedControl } from '../../components/ui/LiquidBento';
+import { NotificationGlyphBadge } from '../../components/notifications/NotificationGlyphBadge';
+import { LIQUID_EASE, LIQUID_SPRING } from '../../utils/liquidMotion';
 import type { AppNotification, ChatMessage } from '../../types';
 import {
   filterChatMessages,
@@ -65,11 +69,13 @@ export function MessagesView({
   onBack,
   onNavigate,
   onOpenLedger,
+  onChatThreadOpenChange,
 }: {
   initialShopId?: string | null;
   onBack?: () => void;
   onNavigate?: (tab: string) => void;
   onOpenLedger?: (shopId: string) => void;
+  onChatThreadOpenChange?: (isOpen: boolean) => void;
 }) {
   const {
     currentUser,
@@ -113,6 +119,7 @@ export function MessagesView({
         onBack={onBack}
         onNavigate={onNavigate}
         onOpenLedger={onOpenLedger}
+        onChatThreadOpenChange={onChatThreadOpenChange}
         sendChatMessage={sendChatMessage}
         editChatMessage={editChatMessage}
         deleteChatMessage={deleteChatMessage}
@@ -409,7 +416,7 @@ function ShopMessagesViewInner({ onBack }: { onBack?: () => void }) {
   return (
     <div
       data-lenis-prevent
-      className="w-full max-w-4xl mx-auto h-[calc(100dvh-11.25rem)] max-h-[550px] md:h-[calc(100dvh-9rem)] md:max-h-[660px] min-h-[360px] flex flex-col bg-[#F7F8FA] dark:bg-[#101114] rounded-2xl border border-[#E9EBEF] dark:border-[#30333A] shadow-sm overflow-hidden"
+      className="w-full max-w-4xl mx-auto flex-1 h-full min-h-0 rounded-none border-0 md:flex-none md:h-[calc(100dvh-9rem)] md:max-h-[660px] md:min-h-[360px] flex flex-col bg-[#F7F8FA] dark:bg-[#101114] md:rounded-2xl md:border md:border-[#E9EBEF] md:dark:border-[#30333A] md:shadow-sm overflow-hidden"
     >
       {/* Top Chat Bar matching clean centered mobile chat aesthetic */}
       <div className="shrink-0 bg-white dark:bg-[#191B20] border-b border-[#E9EBEF] dark:border-[#30333A]">
@@ -912,7 +919,7 @@ function ShopMessagesViewInner({ onBack }: { onBack?: () => void }) {
       {/* Bottom Floating Composer matching reference image (accessible, clear of bottom nav) */}
       <form
         onSubmit={handleSend}
-        className="shrink-0 px-2.5 sm:px-5 pt-1.5 pb-2.5 sm:pb-3.5 bg-gradient-to-t from-[#F7F8FA] via-[#F7F8FA] to-[#F7F8FA]/80 dark:from-[#101114] dark:via-[#101114] dark:to-[#101114]/80"
+        className="shrink-0 px-2.5 sm:px-5 pt-1.5 pb-[max(0.625rem,env(safe-area-inset-bottom,0px))] sm:pb-3.5 bg-gradient-to-t from-[#F7F8FA] via-[#F7F8FA] to-[#F7F8FA]/80 dark:from-[#101114] dark:via-[#101114] dark:to-[#101114]/80"
       >
         <div className="max-w-3xl mx-auto w-full space-y-2">
           {/* Active Reply Preview Bar */}
@@ -1153,6 +1160,17 @@ export function NotificationsView({
   } = useApp();
   const [filter, setFilter] = useState<'inbox' | 'general' | 'unread' | 'archived'>('inbox');
   const [deletingNotif, setDeletingNotif] = useState<AppNotification | null>(null);
+  const [expandedNotifId, setExpandedNotifId] = useState<string | null>(null);
+
+  const toggleExpandMobile = (notif: AppNotification) => {
+    setExpandedNotifId((prev) => {
+      const next = prev === notif.id ? null : notif.id;
+      if (next && !notif.read) {
+        void markNotificationRead(notif.id);
+      }
+      return next;
+    });
+  };
 
   const handleOpenNotification = (notif: AppNotification) => {
     if (!notif.read) {
@@ -1202,18 +1220,21 @@ export function NotificationsView({
         title="Notifications"
         description={`${unreadCount} unread notifications synced in real time.`}
         actions={
-          <div className="flex flex-wrap items-center gap-2">
-            <LiquidSegmentedControl
-              value={filter}
-              onChange={setFilter}
-              variant="dark-thumb"
-              options={[
-                { id: 'inbox', label: `Inbox (${partitioned.inbox.length})` },
-                { id: 'general', label: `General (${partitioned.general.length})` },
-                { id: 'unread', label: `Unread (${unreadCount})` },
-                { id: 'archived', label: `Archived (${partitioned.archived.length})` },
-              ]}
-            />
+          <div className="flex flex-wrap items-center gap-2 max-w-full">
+            <div className="max-w-full overflow-x-auto no-scrollbar -mx-1 px-1">
+              <LiquidSegmentedControl
+                value={filter}
+                onChange={setFilter}
+                variant="accent"
+                className="flex-nowrap w-max"
+                options={[
+                  { id: 'inbox', label: `Inbox (${partitioned.inbox.length})` },
+                  { id: 'general', label: `General (${partitioned.general.length})` },
+                  { id: 'unread', label: `Unread (${unreadCount})` },
+                  { id: 'archived', label: `Archived (${partitioned.archived.length})` },
+                ]}
+              />
+            </div>
             {unreadCount > 0 && (
               <button
                 type="button"
@@ -1237,7 +1258,7 @@ export function NotificationsView({
           }
         />
       ) : (
-        <div className="space-y-2.5">
+        <div className="space-y-3 md:space-y-2.5">
           {visible.map((notif) => {
             const matchedShop =
               isSuperAdmin && notif.referenceId
@@ -1248,21 +1269,131 @@ export function NotificationsView({
                 : undefined;
 
             const dest = resolveNotificationDestination(notif, isSuperAdmin);
+            const isExpanded = expandedNotifId === notif.id;
 
             return (
-              <div
-                key={notif.id}
-                className={`rounded-[22px] p-4 sm:p-5 flex items-start justify-between gap-4 transition-colors group ${
-                  notif.read || notif.archived
-                    ? 'bg-[#F4F5F6] dark:bg-[#17191D] opacity-85 hover:bg-[#ECEEEF] dark:hover:bg-[#1E2127]'
-                    : 'bg-[#F4F5F6] dark:bg-[#17191D] ring-1 ring-[#0B0B0D]/10 dark:ring-white/15 hover:bg-[#ECEEEF] dark:hover:bg-[#1E2127]'
-                }`}
-              >
-                <button
-                  type="button"
-                  onClick={() => handleOpenNotification(notif)}
-                  className="flex items-start gap-3.5 text-left flex-1 min-w-0 cursor-pointer"
+              <React.Fragment key={notif.id}>
+                {/* Mobile Pill-Shaped Tap-to-Expand Notification Card */}
+                <motion.div
+                  layout
+                  transition={LIQUID_SPRING}
+                  className={`md:hidden overflow-hidden border transition-colors ${
+                    isExpanded
+                      ? 'rounded-[26px] bg-white dark:bg-[#191C22] border-black/[0.06] dark:border-white/[0.1] shadow-[0_12px_30px_-14px_rgba(15,23,42,0.18)]'
+                      : notif.read || notif.archived
+                      ? 'rounded-[36px] bg-white/90 dark:bg-[#17191D]/90 border-black/[0.04] dark:border-white/[0.06] shadow-[0_6px_18px_-10px_rgba(15,23,42,0.12)]'
+                      : 'rounded-[36px] bg-white dark:bg-[#1B1E25] border-black/[0.06] dark:border-white/[0.1] shadow-[0_10px_24px_-12px_rgba(15,23,42,0.16)]'
+                  }`}
                 >
+                  <button
+                    type="button"
+                    aria-expanded={isExpanded}
+                    onClick={() => toggleExpandMobile(notif)}
+                    className="w-full px-3.5 py-3 flex items-center gap-3 text-left active:scale-[0.99] transition-transform"
+                  >
+                    <NotificationGlyphBadge category={notif.category} />
+                    <div className="min-w-0 flex-1">
+                      <div className="flex items-center justify-between gap-2">
+                        <h3 className="text-[14.5px] font-bold tracking-[-0.015em] text-[#0B0B0D] dark:text-white truncate">
+                          {notif.title}
+                        </h3>
+                        {!notif.read && !notif.archived && (
+                          <span
+                            aria-label="Unread"
+                            className="w-2 h-2 rounded-full bg-[var(--accent)] shrink-0"
+                          />
+                        )}
+                      </div>
+                      <p className="text-[12.5px] text-[#6B7280] dark:text-[#9CA3AF] truncate mt-0.5">
+                        {notif.body}
+                      </p>
+                    </div>
+                    <motion.span
+                      animate={{ rotate: isExpanded ? 180 : 0 }}
+                      transition={LIQUID_SPRING}
+                      className="text-[#9CA3AF] shrink-0 pr-0.5"
+                      aria-hidden="true"
+                    >
+                      <ChevronDown className="w-4 h-4" />
+                    </motion.span>
+                  </button>
+
+                  <AnimatePresence initial={false}>
+                    {isExpanded && (
+                      <motion.div
+                        key="notif-expanded-body"
+                        initial={{ opacity: 0, height: 0 }}
+                        animate={{ opacity: 1, height: 'auto' }}
+                        exit={{ opacity: 0, height: 0 }}
+                        transition={{ duration: 0.24, ease: LIQUID_EASE }}
+                        className="overflow-hidden"
+                      >
+                        <div className="px-4 pb-4 pt-1 border-t border-[#F0F1F4] dark:border-white/[0.06] space-y-3">
+                          <p className="text-[13px] leading-relaxed text-[#374151] dark:text-[#D1D5DB] pt-2">
+                            {notif.body}
+                          </p>
+                          <div className="flex flex-wrap items-center gap-2 text-[11px] text-[#7A818D] dark:text-[#9CA3AF]">
+                            <span className="px-2 py-0.5 rounded-full bg-[#F4F5F6] dark:bg-[#232730] font-semibold">
+                              {getNotificationCategoryLabel(notif.category)}
+                            </span>
+                            <span className="font-mono-num">
+                              {formatRelativeTime(notif.createdAt)} · {new Date(notif.createdAt).toLocaleString('en-IN')}
+                            </span>
+                          </div>
+                          <div className="flex flex-wrap items-center gap-2 pt-0.5">
+                            <button
+                              type="button"
+                              onClick={() => handleOpenNotification(notif)}
+                              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-full text-xs font-semibold bg-[var(--accent)] text-[var(--accent-foreground)] hover:opacity-90 transition-opacity"
+                            >
+                              <span>Open {dest.sectionLabel}</span>
+                              <ArrowRight className="w-3.5 h-3.5" />
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => void archiveNotification(notif.id, !notif.archived)}
+                              className="inline-flex items-center gap-1 px-3 py-2 rounded-full text-xs font-semibold bg-[#F4F5F6] dark:bg-[#232730] text-[#374151] dark:text-[#E5E7EB]"
+                            >
+                              {notif.archived ? (
+                                <>
+                                  <ArchiveRestore className="w-3.5 h-3.5" />
+                                  <span>Restore</span>
+                                </>
+                              ) : (
+                                <>
+                                  <Archive className="w-3.5 h-3.5" />
+                                  <span>Archive</span>
+                                </>
+                              )}
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setDeletingNotif(notif)}
+                              aria-label={`Delete "${notif.title}"`}
+                              className="inline-flex items-center justify-center w-8 h-8 rounded-full bg-[#FEE2E2]/80 dark:bg-red-500/15 text-red-600 dark:text-red-400"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                            </button>
+                          </div>
+                        </div>
+                      </motion.div>
+                    )}
+                  </AnimatePresence>
+                </motion.div>
+
+                {/* Desktop Full-Width Notification Row */}
+                <div
+                  className={`hidden md:flex rounded-[22px] p-4 sm:p-5 items-start justify-between gap-4 transition-colors group ${
+                    notif.read || notif.archived
+                      ? 'bg-[#F4F5F6] dark:bg-[#17191D] opacity-85 hover:bg-[#ECEEEF] dark:hover:bg-[#1E2127]'
+                      : 'bg-[#F4F5F6] dark:bg-[#17191D] ring-1 ring-[var(--accent)]/20 hover:bg-[#ECEEEF] dark:hover:bg-[#1E2127]'
+                  }`}
+                >
+                  <button
+                    type="button"
+                    onClick={() => handleOpenNotification(notif)}
+                    className="flex items-start gap-3.5 text-left flex-1 min-w-0 cursor-pointer"
+                  >
                   {isSuperAdmin && matchedShop ? (
                     <UserAvatar
                       src={resolveEffectiveAvatarUrl(matchedShop)}
@@ -1360,6 +1491,7 @@ export function NotificationsView({
                   </button>
                 </div>
               </div>
+              </React.Fragment>
             );
           })}
         </div>
