@@ -48,6 +48,7 @@ import { DEFAULT_DEPOT_ADDRESS, DEFAULT_MAP_COORDS } from '../../utils/mapLocati
 import { DeliveryLocationPicker } from '../maps/GoogleMapsWidgets';
 import { ClearCacheControl } from '../ui/ClearCacheControl';
 import { StatusText, UserAvatar } from '../ui/Primitives';
+import { BentoTile } from '../ui/LiquidBento';
 import { LIQUID_SPRING, TAB_PANEL_TRANSITION } from '../../utils/liquidMotion';
 
 export type ProfileTab = 'overview' | 'map' | 'edit' | 'account';
@@ -757,52 +758,38 @@ export function UserProfileHub({
         <div className="space-y-6">
           {!isSuperAdmin ? (
             <>
-              {/* Quick System Hub Shortcuts */}
-              <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-                {[
-                  {
-                    label: 'Browse Foods & Beverages',
-                    sub: `${activeProductsCount} active SKUs`,
-                    icon: Package,
-                    tab: 'shop-products',
-                  },
-                  {
-                    label: 'Pending Dues',
-                    sub: outstandingDue > 0 ? `${formatCurrency(outstandingDue, settings.currencySymbol)} due` : 'All settled',
-                    icon: CreditCard,
-                    tab: 'shop-dues',
-                  },
-                  {
-                    label: 'Tax Invoices',
-                    sub: `${orders.length} order bills`,
-                    icon: FileText,
-                    tab: 'shop-invoices',
-                  },
-                  {
-                    label: 'Spend Analytics',
-                    sub: 'Trends & categories',
-                    icon: BarChart3,
-                    tab: 'shop-analytics',
-                  },
-                ].map((card) => {
-                  const Icon = card.icon;
-                  return (
-                    <button
-                      key={card.tab}
-                      type="button"
-                      onClick={() => onNavigate?.(card.tab)}
-                      className="card-shell p-4 text-left hover:border-[var(--accent)] transition-colors flex items-start gap-3"
-                    >
-                      <div className="w-9 h-9 rounded-xl bg-[var(--accent-soft)] text-[var(--accent)] flex items-center justify-center shrink-0">
-                        <Icon className="w-4 h-4" />
-                      </div>
-                      <div className="min-w-0">
-                        <div className="text-xs font-semibold truncate">{card.label}</div>
-                        <div className="text-[11px] text-[#858B95] truncate mt-0.5">{card.sub}</div>
-                      </div>
-                    </button>
-                  );
-                })}
+              {/* Quick System Hub Bento Tiles */}
+              <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
+                <BentoTile
+                  icon={<Package className="w-4 h-4" />}
+                  title="Catalog"
+                  value={String(activeProductsCount)}
+                  subtext="Active SKUs"
+                  onClick={() => onNavigate?.('shop-products')}
+                />
+                <BentoTile
+                  icon={<CreditCard className="w-4 h-4" />}
+                  title="Pending dues"
+                  value={formatCurrency(outstandingDue, settings.currencySymbol)}
+                  subtext={outstandingDue > 0 ? 'Balance due' : 'All settled'}
+                  tag={outstandingDue > 0 ? 'Due' : 'OK'}
+                  tagTone={outstandingDue > 0 ? 'warning' : 'positive'}
+                  onClick={() => onNavigate?.('shop-dues')}
+                />
+                <BentoTile
+                  icon={<FileText className="w-4 h-4" />}
+                  title="Tax invoices"
+                  value={String(orders.length)}
+                  subtext="Order bills"
+                  onClick={() => onNavigate?.('shop-invoices')}
+                />
+                <BentoTile
+                  icon={<BarChart3 className="w-4 h-4" />}
+                  title="Analytics"
+                  value="Trends"
+                  subtext="Spend & items"
+                  onClick={() => onNavigate?.('shop-analytics')}
+                />
               </div>
 
               {/* 3-Column Showcase Cards: Recent Wholesale Orders (echoing reference bottom showcase grid) */}
@@ -934,73 +921,52 @@ export function UserProfileHub({
               )}
             </>
           ) : (
-            /* Super Admin Connected Control Cards */
-            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-              {[
-                {
-                  title: 'Incoming Shop Orders',
-                  metric: `${pendingOrdersCount} pending`,
-                  desc: 'Approve, pack, dispatch, and track live wholesale orders.',
-                  icon: ShoppingBag,
-                  tab: 'orders',
-                },
-                {
-                  title: 'Registered Shops',
-                  metric: `${shopUsersCount} partners`,
-                  desc: 'Manage partner roles, custom pricing, credit limits, and locations.',
-                  icon: Building2,
-                  tab: 'shops',
-                },
-                {
-                  title: 'Delivery Route Planner',
-                  metric: `${settings.depotLat.toFixed(3)}, ${settings.depotLng.toFixed(3)}`,
-                  desc: 'Optimize multi-stop delivery routes from your pinned depot HQ.',
-                  icon: Truck,
-                  tab: 'routes',
-                },
-                {
-                  title: 'Foods & Beverages Catalog',
-                  metric: `${activeProductsCount} active SKUs`,
-                  desc: 'Update wholesale pricing, stock levels, and catalog products.',
-                  icon: Package,
-                  tab: 'products',
-                },
-                {
-                  title: 'Website & Accent Color',
-                  metric: settings.accentColor,
-                  desc: 'Customize hero slides, live brand colors, and site identity.',
-                  icon: Layers,
-                  tab: 'customization',
-                },
-                {
-                  title: 'Financial Reports',
-                  metric: 'Online + Offline',
-                  desc: 'Review profit & loss, cash receipts, ledgers, and PDF reports.',
-                  icon: BarChart3,
-                  tab: 'financial-reports',
-                },
-              ].map((card) => {
-                const Icon = card.icon;
-                return (
-                  <button
-                    key={card.tab}
-                    type="button"
-                    onClick={() => onNavigate?.(card.tab)}
-                    className="card-shell p-5 text-left hover:border-[var(--accent)] transition-colors space-y-3"
-                  >
-                    <div className="flex items-center justify-between gap-2">
-                      <div className="w-10 h-10 rounded-xl bg-[var(--accent-soft)] text-[var(--accent)] flex items-center justify-center">
-                        <Icon className="w-5 h-5" />
-                      </div>
-                      <span className="text-xs font-mono-num text-[#858B95]">{card.metric}</span>
-                    </div>
-                    <div>
-                      <div className="text-sm font-semibold">{card.title}</div>
-                      <p className="text-xs text-[#858B95] mt-1 leading-relaxed">{card.desc}</p>
-                    </div>
-                  </button>
-                );
-              })}
+            /* Super Admin Connected Control Bento Tiles */
+            <div className="grid grid-cols-2 lg:grid-cols-3 gap-3 sm:gap-4">
+              <BentoTile
+                icon={<ShoppingBag className="w-4 h-4" />}
+                title="Orders"
+                value={String(pendingOrdersCount)}
+                subtext={`${pendingOrdersCount} pending`}
+                tag={pendingOrdersCount > 0 ? 'Review' : 'OK'}
+                tagTone={pendingOrdersCount > 0 ? 'warning' : 'positive'}
+                onClick={() => onNavigate?.('orders')}
+              />
+              <BentoTile
+                icon={<Building2 className="w-4 h-4" />}
+                title="Shops"
+                value={String(shopUsersCount)}
+                subtext="Partner accounts"
+                onClick={() => onNavigate?.('shops')}
+              />
+              <BentoTile
+                icon={<Package className="w-4 h-4" />}
+                title="Catalog"
+                value={String(activeProductsCount)}
+                subtext="Active SKUs"
+                onClick={() => onNavigate?.('products')}
+              />
+              <BentoTile
+                icon={<Truck className="w-4 h-4" />}
+                title="Delivery routes"
+                value="Dispatch"
+                subtext="Stops & addresses"
+                onClick={() => onNavigate?.('routes')}
+              />
+              <BentoTile
+                icon={<Layers className="w-4 h-4" />}
+                title="Branding"
+                value={settings.accentColor}
+                subtext="Theme & slides"
+                onClick={() => onNavigate?.('customization')}
+              />
+              <BentoTile
+                icon={<BarChart3 className="w-4 h-4" />}
+                title="Reports"
+                value="P&L"
+                subtext="Online + Offline"
+                onClick={() => onNavigate?.('financial-reports')}
+              />
             </div>
           )}
         </div>
