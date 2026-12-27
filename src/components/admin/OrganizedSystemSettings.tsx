@@ -6,21 +6,27 @@ import {
   ArrowLeft,
   Banknote,
   Bell,
+  Building2,
+  Check,
   ChevronRight,
   Database,
   Eye,
   EyeOff,
+  FileText,
   HardDrive,
+  Megaphone,
   Moon,
   Palette,
   RotateCcw,
   ShieldAlert,
   ShieldCheck,
+  SlidersHorizontal,
   Sparkles,
   Sun,
   Trash2,
 } from 'lucide-react';
 import { useApp } from '../../contexts/AppContext';
+import type { LowStockThresholdConfig } from '../../types';
 import { isStorefrontStockEnforced } from '../../utils/inventory';
 import {
   ACCENT_THEME_PRESETS,
@@ -35,11 +41,14 @@ import { DangerZoneResetPanel } from './DangerZoneResetPanel';
 import { AdminLowStockAlertModal } from './AdminLowStockAlertModal';
 
 type SettingsPaneId =
-  | 'currency'
   | 'appearance'
-  | 'policy'
-  | 'cache'
+  | 'currency'
+  | 'business'
+  | 'announcement'
+  | 'stock'
+  | 'invoice'
   | 'storage'
+  | 'cache'
   | 'reset';
 
 const CURRENCY_LABELS: Record<string, string> = {
@@ -49,7 +58,19 @@ const CURRENCY_LABELS: Record<string, string> = {
   '£': '£ GBP',
 };
 
-function IosToggleSwitch({
+const FALLBACK_LOW_STOCK_CONFIG: LowStockThresholdConfig = {
+  mode: 'per_product',
+  globalThreshold: 10,
+  criticalPercent: 30,
+  watchBufferPercent: 50,
+  showHealthyBadge: true,
+  outOfStockLabel: 'Out of Stock',
+  criticalLabel: 'Critical',
+  lowLabel: 'Low Stock',
+  watchLabel: 'Watch',
+};
+
+function AccentToggleSwitch({
   checked,
   disabled,
   label,
@@ -68,8 +89,8 @@ function IosToggleSwitch({
       aria-label={label}
       disabled={disabled}
       onClick={onClick}
-      className={`relative inline-flex h-[30px] w-[52px] shrink-0 items-center rounded-full transition-colors duration-200 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#22C55E]/40 disabled:opacity-40 disabled:cursor-not-allowed ${
-        checked ? 'bg-[#22C55E]' : 'bg-[#E2E5EB] dark:bg-[#353944]'
+      className={`relative inline-flex h-[30px] w-[52px] shrink-0 items-center rounded-full transition-colors duration-200 focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]/40 disabled:opacity-40 disabled:cursor-not-allowed ${
+        checked ? 'bg-[var(--accent)]' : 'bg-[#E2E5EB] dark:bg-[#353944]'
       }`}
     >
       <span
@@ -85,8 +106,6 @@ function SettingsRow({
   icon,
   title,
   value,
-  badge,
-  active = false,
   danger = false,
   trailing,
   onClick,
@@ -95,8 +114,6 @@ function SettingsRow({
   icon: React.ReactNode;
   title: string;
   value?: React.ReactNode;
-  badge?: React.ReactNode;
-  active?: boolean;
   danger?: boolean;
   trailing?: React.ReactNode;
   onClick?: () => void;
@@ -106,9 +123,7 @@ function SettingsRow({
     <div
       className={`relative flex items-center justify-between gap-3 px-4 py-3.5 transition-colors ${
         onClick
-          ? active
-            ? 'bg-[#F5F6F8] dark:bg-[#232730]'
-            : 'hover:bg-[#F9FAFB] dark:hover:bg-[#21242B] active:bg-[#F1F3F6] dark:active:bg-[#262A34]'
+          ? 'hover:bg-[#F9FAFB] dark:hover:bg-[#21242B] active:bg-[#F1F3F6] dark:active:bg-[#262A34]'
           : ''
       }`}
     >
@@ -123,28 +138,23 @@ function SettingsRow({
           className={`w-9 h-9 rounded-[12px] flex items-center justify-center shrink-0 transition-colors ${
             danger
               ? 'bg-red-50 dark:bg-red-500/15 text-red-600 dark:text-red-400'
-              : active
-              ? 'bg-white dark:bg-[#17191D] text-[#0B0B0D] dark:text-white shadow-[0_1px_4px_rgba(15,23,42,0.06)]'
-              : 'bg-[#F5F6F8] dark:bg-[#232730] text-[#17191C] dark:text-[#E5E7EB]'
+              : 'bg-[var(--accent-soft)] text-[var(--accent)]'
           }`}
         >
           {icon}
         </span>
-        <div className="min-w-0 flex items-center gap-2">
-          <span
-            className={`text-[14.5px] font-medium tracking-[-0.01em] truncate ${
-              danger ? 'text-red-600 dark:text-red-400' : 'text-[#0B0B0D] dark:text-[#F5F6F8]'
-            }`}
-          >
-            {title}
-          </span>
-          {badge}
-        </div>
+        <span
+          className={`text-[14.5px] font-medium tracking-[-0.01em] truncate ${
+            danger ? 'text-red-600 dark:text-red-400' : 'text-[#0B0B0D] dark:text-[#F5F6F8]'
+          }`}
+        >
+          {title}
+        </span>
       </div>
 
       <div className="flex items-center gap-2 shrink-0">
         {value && (
-          <span className="text-[12.5px] font-medium text-[#8E96A4] dark:text-[#9CA3AF] truncate max-w-[110px]">
+          <span className="text-[12.5px] font-medium text-[#8E96A4] dark:text-[#9CA3AF] truncate max-w-[125px]">
             {value}
           </span>
         )}
@@ -175,8 +185,8 @@ function SettingsGroup({
   children: React.ReactNode;
 }) {
   return (
-    <div className="space-y-2.5">
-      <h2 className="px-1.5 text-[13.5px] font-bold tracking-[-0.01em] text-[#525866] dark:text-[#9CA3AF]">
+    <div className="space-y-2">
+      <h2 className="px-1.5 text-[13px] font-bold tracking-[-0.01em] text-[#525866] dark:text-[#9CA3AF]">
         {title}
       </h2>
       <div className="rounded-[24px] bg-white dark:bg-[#191B20] shadow-[0_2px_14px_rgba(15,23,42,0.04)] dark:shadow-none border border-[#EFF0F3] dark:border-white/[0.06] overflow-hidden">
@@ -191,16 +201,44 @@ export function OrganizedSystemSettings({
 }: {
   onNavigate?: (tab: string) => void;
 }) {
-  const { settings, updateSiteSettings, theme, toggleTheme } = useApp();
+  const { settings, updateSiteSettings, theme, toggleTheme, notifyToast } = useApp();
   const stockEnforced = isStorefrontStockEnforced(settings);
   const savedAccent = normalizeHexColor(settings.accentColor);
+  const currentLowStock: LowStockThresholdConfig = {
+    ...FALLBACK_LOW_STOCK_CONFIG,
+    ...(settings.lowStockConfig || {}),
+  };
 
-  const [selectedPane, setSelectedPane] = useState<SettingsPaneId>('appearance');
-  const [mobileDetailOpen, setMobileDetailOpen] = useState(false);
+  const [activePane, setActivePane] = useState<SettingsPaneId | null>(null);
 
+  // Accent state
   const [customAccentDraft, setCustomAccentDraft] = useState(savedAccent);
   const [customHexInput, setCustomHexInput] = useState(savedAccent);
   const [applyingCustomAccent, setApplyingCustomAccent] = useState(false);
+
+  // Business identity draft state
+  const [businessDraft, setBusinessDraft] = useState({
+    brandName: settings.brandName || '',
+    tagline: settings.tagline || '',
+    contactPhone: settings.contactPhone || '',
+    contactEmail: settings.contactEmail || '',
+    businessAddress: settings.businessAddress || '',
+  });
+  const [savingBusiness, setSavingBusiness] = useState(false);
+
+  // Announcement draft state
+  const [announcementDraft, setAnnouncementDraft] = useState(settings.announcement || '');
+  const [savingAnnouncement, setSavingAnnouncement] = useState(false);
+
+  // Invoice & footer draft state
+  const [invoiceDraft, setInvoiceDraft] = useState({
+    invoiceFooter: settings.invoiceFooter || '',
+    footerText: settings.footerText || '',
+  });
+  const [savingInvoice, setSavingInvoice] = useState(false);
+
+  // Low-stock threshold draft
+  const [thresholdDraft, setThresholdDraft] = useState(String(currentLowStock.globalThreshold));
   const [stockEnableAlertOpen, setStockEnableAlertOpen] = useState(false);
   const [stockActiveAlertOpen, setStockActiveAlertOpen] = useState(false);
   const [togglingStock, setTogglingStock] = useState(false);
@@ -209,6 +247,37 @@ export function OrganizedSystemSettings({
     setCustomAccentDraft(savedAccent);
     setCustomHexInput(savedAccent);
   }, [savedAccent]);
+
+  useEffect(() => {
+    setBusinessDraft({
+      brandName: settings.brandName || '',
+      tagline: settings.tagline || '',
+      contactPhone: settings.contactPhone || '',
+      contactEmail: settings.contactEmail || '',
+      businessAddress: settings.businessAddress || '',
+    });
+  }, [
+    settings.brandName,
+    settings.tagline,
+    settings.contactPhone,
+    settings.contactEmail,
+    settings.businessAddress,
+  ]);
+
+  useEffect(() => {
+    setAnnouncementDraft(settings.announcement || '');
+  }, [settings.announcement]);
+
+  useEffect(() => {
+    setInvoiceDraft({
+      invoiceFooter: settings.invoiceFooter || '',
+      footerText: settings.footerText || '',
+    });
+  }, [settings.invoiceFooter, settings.footerText]);
+
+  useEffect(() => {
+    setThresholdDraft(String(currentLowStock.globalThreshold));
+  }, [currentLowStock.globalThreshold]);
 
   const customAccentDirty = normalizeHexColor(customAccentDraft) !== savedAccent;
 
@@ -221,9 +290,12 @@ export function OrganizedSystemSettings({
     };
   }, [customAccentDraft, customAccentDirty, savedAccent]);
 
-  const openPane = (pane: SettingsPaneId) => {
-    setSelectedPane(pane);
-    setMobileDetailOpen(true);
+  const handleBack = () => {
+    if (activePane) {
+      setActivePane(null);
+    } else {
+      onNavigate?.('overview');
+    }
   };
 
   const handleApplyCustomAccent = async () => {
@@ -233,9 +305,58 @@ export function OrganizedSystemSettings({
     setApplyingCustomAccent(true);
     try {
       await updateSiteSettings({ accentColor: normalized });
+      notifyToast('success', 'Accent color updated.');
     } finally {
       setApplyingCustomAccent(false);
     }
+  };
+
+  const handleSaveBusiness = async () => {
+    setSavingBusiness(true);
+    try {
+      await updateSiteSettings({
+        brandName: businessDraft.brandName.trim() || settings.brandName,
+        tagline: businessDraft.tagline.trim(),
+        contactPhone: businessDraft.contactPhone.trim(),
+        contactEmail: businessDraft.contactEmail.trim(),
+        businessAddress: businessDraft.businessAddress.trim(),
+      });
+      notifyToast('success', 'Business details saved.');
+    } finally {
+      setSavingBusiness(false);
+    }
+  };
+
+  const handleSaveAnnouncement = async () => {
+    setSavingAnnouncement(true);
+    try {
+      await updateSiteSettings({ announcement: announcementDraft.trim() });
+      notifyToast('success', 'Storefront announcement saved.');
+    } finally {
+      setSavingAnnouncement(false);
+    }
+  };
+
+  const handleSaveInvoice = async () => {
+    setSavingInvoice(true);
+    try {
+      await updateSiteSettings({
+        invoiceFooter: invoiceDraft.invoiceFooter.trim(),
+        footerText: invoiceDraft.footerText.trim(),
+      });
+      notifyToast('success', 'Invoice & footer defaults saved.');
+    } finally {
+      setSavingInvoice(false);
+    }
+  };
+
+  const handleUpdateLowStock = async (patch: Partial<LowStockThresholdConfig>) => {
+    await updateSiteSettings({
+      lowStockConfig: {
+        ...currentLowStock,
+        ...patch,
+      },
+    });
   };
 
   const handleStockToggleClick = () => {
@@ -258,73 +379,19 @@ export function OrganizedSystemSettings({
   };
 
   const paneTitle: Record<SettingsPaneId, string> = {
-    currency: 'Currency',
     appearance: 'Appearance & Accent',
-    policy: 'Settlement Policy',
-    cache: 'Clear Browser Cache',
+    currency: 'Currency',
+    business: 'Business Profile',
+    announcement: 'Announcement Banner',
+    stock: 'Stock & Thresholds',
+    invoice: 'Invoice & Footer',
     storage: 'Storage Analytics',
+    cache: 'Clear Browser Cache',
     reset: 'System Reset',
   };
 
-  const renderDetailPanel = () => {
-    switch (selectedPane) {
-      case 'currency':
-        return (
-          <div className="rounded-[24px] bg-white dark:bg-[#191B20] shadow-[0_2px_14px_rgba(15,23,42,0.04)] border border-[#EFF0F3] dark:border-white/[0.06] p-5 sm:p-6 space-y-4">
-            <div>
-              <h3 className="text-[16px] font-bold text-[#0B0B0D] dark:text-white">
-                Currency Symbol
-              </h3>
-              <p className="text-xs text-[#7A818D] dark:text-[#9CA3AF] mt-1">
-                Applied across dashboards, shop ledgers, offline collections, and invoices.
-              </p>
-            </div>
-            <div className="rounded-[20px] bg-[#F5F6F8] dark:bg-[#232730] overflow-hidden">
-              {[
-                { value: '₹', label: 'Indian Rupee', code: 'INR' },
-                { value: '$', label: 'US Dollar', code: 'USD' },
-                { value: '€', label: 'Euro', code: 'EUR' },
-                { value: '£', label: 'British Pound', code: 'GBP' },
-              ].map((opt, idx) => {
-                const active = settings.currencySymbol === opt.value;
-                return (
-                  <button
-                    key={opt.value}
-                    type="button"
-                    onClick={() => void updateSiteSettings({ currencySymbol: opt.value })}
-                    className={`w-full px-4 py-3.5 flex items-center justify-between gap-3 text-left transition-colors ${
-                      idx > 0 ? 'border-t border-[#E8EAEE] dark:border-white/[0.06]' : ''
-                    } ${active ? 'bg-white dark:bg-[#1B1F27]' : 'hover:bg-white/60 dark:hover:bg-[#1F232C]'}`}
-                  >
-                    <div className="flex items-center gap-3">
-                      <span className="w-9 h-9 rounded-[12px] bg-[#F0F1F4] dark:bg-[#2A2F3A] text-[15px] font-bold flex items-center justify-center text-[#0B0B0D] dark:text-white">
-                        {opt.value}
-                      </span>
-                      <div>
-                        <div className="text-[14px] font-semibold text-[#0B0B0D] dark:text-white">
-                          {opt.label}
-                        </div>
-                        <div className="text-[11px] font-mono-num text-[#7A818D] dark:text-[#9CA3AF]">
-                          {opt.code}
-                        </div>
-                      </div>
-                    </div>
-                    <span
-                      className={`w-5 h-5 rounded-full flex items-center justify-center transition-colors ${
-                        active
-                          ? 'bg-[#22C55E] text-white'
-                          : 'border border-[#C9CDD6] dark:border-[#4B5563]'
-                      }`}
-                    >
-                      {active && <span className="w-2 h-2 rounded-full bg-white" />}
-                    </span>
-                  </button>
-                );
-              })}
-            </div>
-          </div>
-        );
-
+  const renderDetailPanel = (pane: SettingsPaneId) => {
+    switch (pane) {
       case 'appearance':
         return (
           <div className="rounded-[24px] bg-white dark:bg-[#191B20] shadow-[0_2px_14px_rgba(15,23,42,0.04)] border border-[#EFF0F3] dark:border-white/[0.06] p-5 sm:p-6 space-y-5">
@@ -334,7 +401,7 @@ export function OrganizedSystemSettings({
                   Platform Accent Color
                 </h3>
                 <p className="text-xs text-[#7A818D] dark:text-[#9CA3AF] mt-1">
-                  Updates buttons, active navigation pills, tabs, charts, and PDFs across the entire app.
+                  Updates buttons, toggles, active tabs, charts, and PDFs across the app.
                 </p>
               </div>
               <span className="px-2.5 py-1 rounded-full bg-[var(--accent-soft)] text-[var(--accent)] text-[11px] font-mono-num font-semibold shrink-0">
@@ -435,28 +502,385 @@ export function OrganizedSystemSettings({
           </div>
         );
 
-      case 'policy':
+      case 'currency':
         return (
-          <div className="rounded-[24px] bg-white dark:bg-[#191B20] shadow-[0_2px_14px_rgba(15,23,42,0.04)] border border-[#EFF0F3] dark:border-white/[0.06] p-5 sm:p-6 space-y-3">
-            <div className="flex items-center gap-3">
-              <span className="w-10 h-10 rounded-[14px] bg-[#F5F6F8] dark:bg-[#232730] flex items-center justify-center text-[#0B0B0D] dark:text-white">
-                <ShieldCheck className="w-5 h-5" />
-              </span>
-              <div>
-                <h3 className="text-[16px] font-bold text-[#0B0B0D] dark:text-white">
-                  Cash-Only Wholesale Policy
-                </h3>
-                <p className="text-xs text-[#7A818D] dark:text-[#9CA3AF]">Locked settlement mode</p>
-              </div>
+          <div className="rounded-[24px] bg-white dark:bg-[#191B20] shadow-[0_2px_14px_rgba(15,23,42,0.04)] border border-[#EFF0F3] dark:border-white/[0.06] p-5 sm:p-6 space-y-4">
+            <div>
+              <h3 className="text-[16px] font-bold text-[#0B0B0D] dark:text-white">
+                Currency Symbol
+              </h3>
+              <p className="text-xs text-[#7A818D] dark:text-[#9CA3AF] mt-1">
+                Applied across dashboards, shop ledgers, offline collections, and invoices.
+              </p>
             </div>
-            <p className="text-[13.5px] leading-relaxed text-[#525866] dark:text-[#CBD5E1]">
-              Payment settlement is configured strictly for{' '}
-              <strong className="text-[#0B0B0D] dark:text-white">Cash-Only Wholesale</strong> —
-              covering Cash on Delivery, Field Cash Collection, and Shop Ledger Settlements. No
-              third-party online payment gateway is active.
-            </p>
+            <div className="rounded-[20px] bg-[#F5F6F8] dark:bg-[#232730] overflow-hidden">
+              {[
+                { value: '₹', label: 'Indian Rupee', code: 'INR' },
+                { value: '$', label: 'US Dollar', code: 'USD' },
+                { value: '€', label: 'Euro', code: 'EUR' },
+                { value: '£', label: 'British Pound', code: 'GBP' },
+              ].map((opt, idx) => {
+                const active = settings.currencySymbol === opt.value;
+                return (
+                  <button
+                    key={opt.value}
+                    type="button"
+                    onClick={() => void updateSiteSettings({ currencySymbol: opt.value })}
+                    className={`w-full px-4 py-3.5 flex items-center justify-between gap-3 text-left transition-colors ${
+                      idx > 0 ? 'border-t border-[#E8EAEE] dark:border-white/[0.06]' : ''
+                    } ${active ? 'bg-white dark:bg-[#1B1F27]' : 'hover:bg-white/60 dark:hover:bg-[#1F232C]'}`}
+                  >
+                    <div className="flex items-center gap-3">
+                      <span
+                        className={`w-9 h-9 rounded-[12px] text-[15px] font-bold flex items-center justify-center ${
+                          active
+                            ? 'bg-[var(--accent-soft)] text-[var(--accent)]'
+                            : 'bg-[#ECEEF2] dark:bg-[#2A2F3A] text-[#0B0B0D] dark:text-white'
+                        }`}
+                      >
+                        {opt.value}
+                      </span>
+                      <div>
+                        <div className="text-[14px] font-semibold text-[#0B0B0D] dark:text-white">
+                          {opt.label}
+                        </div>
+                        <div className="text-[11px] font-mono-num text-[#7A818D] dark:text-[#9CA3AF]">
+                          {opt.code}
+                        </div>
+                      </div>
+                    </div>
+                    <span
+                      className={`w-5 h-5 rounded-full flex items-center justify-center transition-colors ${
+                        active
+                          ? 'bg-[var(--accent)] text-[var(--accent-foreground)]'
+                          : 'border border-[#C9CDD6] dark:border-[#4B5563]'
+                      }`}
+                    >
+                      {active && <Check className="w-3 h-3 stroke-[2.8]" />}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
           </div>
         );
+
+      case 'business':
+        return (
+          <div className="rounded-[24px] bg-white dark:bg-[#191B20] shadow-[0_2px_14px_rgba(15,23,42,0.04)] border border-[#EFF0F3] dark:border-white/[0.06] p-5 sm:p-6 space-y-4">
+            <div>
+              <h3 className="text-[16px] font-bold text-[#0B0B0D] dark:text-white">
+                Business Profile
+              </h3>
+              <p className="text-xs text-[#7A818D] dark:text-[#9CA3AF] mt-1">
+                Shown on storefront headers, contact cards, and generated PDF invoices.
+              </p>
+            </div>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+              <div className="space-y-1">
+                <label className="text-xs font-semibold text-[#525866] dark:text-[#9CA3AF]">
+                  Brand Name
+                </label>
+                <input
+                  value={businessDraft.brandName}
+                  onChange={(e) =>
+                    setBusinessDraft((prev) => ({ ...prev, brandName: e.target.value }))
+                  }
+                  className="w-full h-10 px-3.5 rounded-2xl bg-[#F5F6F8] dark:bg-[#232730] text-[13.5px] text-[#0B0B0D] dark:text-white focus:outline-none focus:ring-2 focus:ring-[var(--accent)]/25"
+                />
+              </div>
+              <div className="space-y-1">
+                <label className="text-xs font-semibold text-[#525866] dark:text-[#9CA3AF]">
+                  Tagline
+                </label>
+                <input
+                  value={businessDraft.tagline}
+                  onChange={(e) =>
+                    setBusinessDraft((prev) => ({ ...prev, tagline: e.target.value }))
+                  }
+                  className="w-full h-10 px-3.5 rounded-2xl bg-[#F5F6F8] dark:bg-[#232730] text-[13.5px] text-[#0B0B0D] dark:text-white focus:outline-none focus:ring-2 focus:ring-[var(--accent)]/25"
+                />
+              </div>
+              <div className="space-y-1">
+                <label className="text-xs font-semibold text-[#525866] dark:text-[#9CA3AF]">
+                  Contact Phone
+                </label>
+                <input
+                  value={businessDraft.contactPhone}
+                  onChange={(e) =>
+                    setBusinessDraft((prev) => ({ ...prev, contactPhone: e.target.value }))
+                  }
+                  className="w-full h-10 px-3.5 rounded-2xl bg-[#F5F6F8] dark:bg-[#232730] text-[13.5px] font-mono-num text-[#0B0B0D] dark:text-white focus:outline-none focus:ring-2 focus:ring-[var(--accent)]/25"
+                />
+              </div>
+              <div className="space-y-1">
+                <label className="text-xs font-semibold text-[#525866] dark:text-[#9CA3AF]">
+                  Contact Email
+                </label>
+                <input
+                  type="email"
+                  value={businessDraft.contactEmail}
+                  onChange={(e) =>
+                    setBusinessDraft((prev) => ({ ...prev, contactEmail: e.target.value }))
+                  }
+                  className="w-full h-10 px-3.5 rounded-2xl bg-[#F5F6F8] dark:bg-[#232730] text-[13.5px] text-[#0B0B0D] dark:text-white focus:outline-none focus:ring-2 focus:ring-[var(--accent)]/25"
+                />
+              </div>
+            </div>
+            <div className="space-y-1">
+              <label className="text-xs font-semibold text-[#525866] dark:text-[#9CA3AF]">
+                Business / Dispatch Address
+              </label>
+              <textarea
+                rows={3}
+                value={businessDraft.businessAddress}
+                onChange={(e) =>
+                  setBusinessDraft((prev) => ({ ...prev, businessAddress: e.target.value }))
+                }
+                placeholder="Building, street, landmark, city, PIN code..."
+                className="w-full px-3.5 py-2.5 rounded-2xl bg-[#F5F6F8] dark:bg-[#232730] text-[13.5px] text-[#0B0B0D] dark:text-white focus:outline-none focus:ring-2 focus:ring-[var(--accent)]/25 resize-y"
+              />
+            </div>
+            <div className="flex justify-end">
+              <button
+                type="button"
+                disabled={savingBusiness}
+                onClick={() => void handleSaveBusiness()}
+                className="h-10 px-5 rounded-full bg-[var(--accent)] text-[var(--accent-foreground)] text-xs font-semibold hover:opacity-90 disabled:opacity-50"
+              >
+                {savingBusiness ? 'Saving...' : 'Save Business Profile'}
+              </button>
+            </div>
+          </div>
+        );
+
+      case 'announcement':
+        return (
+          <div className="rounded-[24px] bg-white dark:bg-[#191B20] shadow-[0_2px_14px_rgba(15,23,42,0.04)] border border-[#EFF0F3] dark:border-white/[0.06] p-5 sm:p-6 space-y-4">
+            <div>
+              <h3 className="text-[16px] font-bold text-[#0B0B0D] dark:text-white">
+                Storefront Announcement
+              </h3>
+              <p className="text-xs text-[#7A818D] dark:text-[#9CA3AF] mt-1">
+                Broadcast a short notice (dispatch timing, offers, or holiday hours) to shops. Leave blank to hide.
+              </p>
+            </div>
+            <textarea
+              rows={3}
+              value={announcementDraft}
+              onChange={(e) => setAnnouncementDraft(e.target.value)}
+              placeholder="e.g. Same-day dispatch on orders placed before 2 PM."
+              className="w-full px-3.5 py-2.5 rounded-2xl bg-[#F5F6F8] dark:bg-[#232730] text-[13.5px] text-[#0B0B0D] dark:text-white focus:outline-none focus:ring-2 focus:ring-[var(--accent)]/25 resize-y"
+            />
+            <div className="flex items-center justify-between gap-2">
+              {announcementDraft.trim() ? (
+                <button
+                  type="button"
+                  onClick={() => setAnnouncementDraft('')}
+                  className="text-xs font-semibold text-[#7A818D] hover:text-[#0B0B0D] dark:hover:text-white"
+                >
+                  Clear banner
+                </button>
+              ) : (
+                <span />
+              )}
+              <button
+                type="button"
+                disabled={savingAnnouncement}
+                onClick={() => void handleSaveAnnouncement()}
+                className="h-10 px-5 rounded-full bg-[var(--accent)] text-[var(--accent-foreground)] text-xs font-semibold hover:opacity-90 disabled:opacity-50"
+              >
+                {savingAnnouncement ? 'Saving...' : 'Save Announcement'}
+              </button>
+            </div>
+          </div>
+        );
+
+      case 'stock':
+        return (
+          <div className="rounded-[24px] bg-white dark:bg-[#191B20] shadow-[0_2px_14px_rgba(15,23,42,0.04)] border border-[#EFF0F3] dark:border-white/[0.06] p-5 sm:p-6 space-y-5">
+            <div>
+              <h3 className="text-[16px] font-bold text-[#0B0B0D] dark:text-white">
+                Stock & Alert Thresholds
+              </h3>
+              <p className="text-xs text-[#7A818D] dark:text-[#9CA3AF] mt-1">
+                Control live stock visibility, out-of-stock order blocking, and low-stock warning levels.
+              </p>
+            </div>
+
+            <div className="rounded-[20px] bg-[#F5F6F8] dark:bg-[#232730] divide-y divide-[#E8EAEE] dark:divide-white/[0.06] overflow-hidden">
+              <div className="px-4 py-3.5 flex items-center justify-between gap-3">
+                <div>
+                  <div className="text-[13.5px] font-semibold text-[#0B0B0D] dark:text-white">
+                    Live Stock Protection
+                  </div>
+                  <div className="text-[11px] text-[#7A818D] dark:text-[#9CA3AF]">
+                    Show live counts & block out-of-stock orders
+                  </div>
+                </div>
+                <AccentToggleSwitch
+                  checked={stockEnforced}
+                  label="Live stock protection"
+                  onClick={handleStockToggleClick}
+                />
+              </div>
+
+              <div className="px-4 py-3.5 flex items-center justify-between gap-3">
+                <div>
+                  <div className="text-[13.5px] font-semibold text-[#0B0B0D] dark:text-white">
+                    Show Out-of-Stock Products
+                  </div>
+                  <div className="text-[11px] text-[#7A818D] dark:text-[#9CA3AF]">
+                    {stockEnforced ? 'Keep empty SKUs visible in catalog' : 'Always visible while protection is off'}
+                  </div>
+                </div>
+                <AccentToggleSwitch
+                  checked={!stockEnforced || Boolean(settings.showOutOfStock)}
+                  disabled={!stockEnforced}
+                  label="Show out-of-stock products"
+                  onClick={() => void updateSiteSettings({ showOutOfStock: !settings.showOutOfStock })}
+                />
+              </div>
+
+              <div className="px-4 py-3.5 flex items-center justify-between gap-3">
+                <div>
+                  <div className="text-[13.5px] font-semibold text-[#0B0B0D] dark:text-white">
+                    Show Healthy Stock Badge
+                  </div>
+                  <div className="text-[11px] text-[#7A818D] dark:text-[#9CA3AF]">
+                    Display OK status pill when stock is above threshold
+                  </div>
+                </div>
+                <AccentToggleSwitch
+                  checked={Boolean(currentLowStock.showHealthyBadge)}
+                  label="Show healthy stock badge"
+                  onClick={() =>
+                    void handleUpdateLowStock({ showHealthyBadge: !currentLowStock.showHealthyBadge })
+                  }
+                />
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+              <div className="space-y-1.5">
+                <label className="text-xs font-semibold text-[#525866] dark:text-[#9CA3AF]">
+                  Threshold Mode
+                </label>
+                <div className="flex p-1 rounded-full bg-[#F5F6F8] dark:bg-[#232730]">
+                  {(['per_product', 'global'] as const).map((mode) => {
+                    const active = currentLowStock.mode === mode;
+                    return (
+                      <button
+                        key={mode}
+                        type="button"
+                        onClick={() => void handleUpdateLowStock({ mode })}
+                        className={`flex-1 py-1.5 rounded-full text-xs font-semibold transition-colors ${
+                          active
+                            ? 'bg-[var(--accent)] text-[var(--accent-foreground)]'
+                            : 'text-[#6B7280] dark:text-[#9CA3AF]'
+                        }`}
+                      >
+                        {mode === 'per_product' ? 'Per Product' : 'Global'}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              <div className="space-y-1.5">
+                <label className="text-xs font-semibold text-[#525866] dark:text-[#9CA3AF]">
+                  Global Alert Quantity
+                </label>
+                <div className="flex items-center gap-2">
+                  <input
+                    type="number"
+                    min={1}
+                    max={9999}
+                    value={thresholdDraft}
+                    onChange={(e) => setThresholdDraft(e.target.value)}
+                    className="flex-1 h-9 px-3 rounded-full bg-[#F5F6F8] dark:bg-[#232730] text-xs font-mono-num text-[#0B0B0D] dark:text-white focus:outline-none focus:ring-2 focus:ring-[var(--accent)]/25"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const next = Math.max(1, Math.min(9999, Number(thresholdDraft) || 10));
+                      setThresholdDraft(String(next));
+                      void handleUpdateLowStock({ globalThreshold: next });
+                      notifyToast('success', `Global low-stock alert set to ${next}.`);
+                    }}
+                    className="h-9 px-4 rounded-full bg-[var(--accent)] text-[var(--accent-foreground)] text-xs font-semibold"
+                  >
+                    Save
+                  </button>
+                </div>
+              </div>
+            </div>
+
+            {stockEnforced && (
+              <button
+                type="button"
+                onClick={() => setStockActiveAlertOpen(true)}
+                className="w-full h-10 rounded-full bg-[var(--accent-soft)] text-[var(--accent)] text-xs font-semibold inline-flex items-center justify-center gap-2 hover:opacity-90"
+              >
+                <AlertCircle className="w-4 h-4" />
+                <span>Review Active Low-Stock Alerts</span>
+              </button>
+            )}
+          </div>
+        );
+
+      case 'invoice':
+        return (
+          <div className="rounded-[24px] bg-white dark:bg-[#191B20] shadow-[0_2px_14px_rgba(15,23,42,0.04)] border border-[#EFF0F3] dark:border-white/[0.06] p-5 sm:p-6 space-y-4">
+            <div>
+              <h3 className="text-[16px] font-bold text-[#0B0B0D] dark:text-white">
+                Invoice & Footer Text
+              </h3>
+              <p className="text-xs text-[#7A818D] dark:text-[#9CA3AF] mt-1">
+                Customize default notes printed on PDF invoices and storefront footers.
+              </p>
+            </div>
+            <div className="space-y-1">
+              <label className="text-xs font-semibold text-[#525866] dark:text-[#9CA3AF]">
+                Invoice Footer Note
+              </label>
+              <textarea
+                rows={3}
+                value={invoiceDraft.invoiceFooter}
+                onChange={(e) =>
+                  setInvoiceDraft((prev) => ({ ...prev, invoiceFooter: e.target.value }))
+                }
+                placeholder="Thank you for your business. Goods once sold will not be returned."
+                className="w-full px-3.5 py-2.5 rounded-2xl bg-[#F5F6F8] dark:bg-[#232730] text-[13.5px] text-[#0B0B0D] dark:text-white focus:outline-none focus:ring-2 focus:ring-[var(--accent)]/25 resize-y"
+              />
+            </div>
+            <div className="space-y-1">
+              <label className="text-xs font-semibold text-[#525866] dark:text-[#9CA3AF]">
+                Storefront Footer Text
+              </label>
+              <input
+                value={invoiceDraft.footerText}
+                onChange={(e) =>
+                  setInvoiceDraft((prev) => ({ ...prev, footerText: e.target.value }))
+                }
+                className="w-full h-10 px-3.5 rounded-2xl bg-[#F5F6F8] dark:bg-[#232730] text-[13.5px] text-[#0B0B0D] dark:text-white focus:outline-none focus:ring-2 focus:ring-[var(--accent)]/25"
+              />
+            </div>
+            <div className="flex justify-end">
+              <button
+                type="button"
+                disabled={savingInvoice}
+                onClick={() => void handleSaveInvoice()}
+                className="h-10 px-5 rounded-full bg-[var(--accent)] text-[var(--accent-foreground)] text-xs font-semibold hover:opacity-90 disabled:opacity-50"
+              >
+                {savingInvoice ? 'Saving...' : 'Save Defaults'}
+              </button>
+            </div>
+          </div>
+        );
+
+      case 'storage':
+        return <StorageAnalyticsPanel />;
 
       case 'cache':
         return (
@@ -466,15 +890,12 @@ export function OrganizedSystemSettings({
                 Cache & Browser Data
               </h3>
               <p className="text-xs text-[#7A818D] dark:text-[#9CA3AF] mt-1">
-                Refresh cached app assets if a screen looks outdated on this device.
+                Refresh cached app assets on this device if any screen looks outdated.
               </p>
             </div>
             <ClearCacheControl />
           </div>
         );
-
-      case 'storage':
-        return <StorageAnalyticsPanel />;
 
       case 'reset':
         return <DangerZoneResetPanel />;
@@ -485,16 +906,8 @@ export function OrganizedSystemSettings({
     <div className="space-y-6">
       <SettingsGroup title="General">
         <SettingsRow
-          icon={<Banknote className="w-[18px] h-[18px]" strokeWidth={1.8} />}
-          title="Currency"
-          value={CURRENCY_LABELS[settings.currencySymbol] || settings.currencySymbol}
-          active={selectedPane === 'currency'}
-          onClick={() => openPane('currency')}
-        />
-        <SettingsRow
-          showDivider
           icon={<Palette className="w-[18px] h-[18px]" strokeWidth={1.8} />}
-          title="Appearance"
+          title="Appearance & Accent"
           value={
             <span className="inline-flex items-center gap-1.5">
               <span
@@ -504,8 +917,14 @@ export function OrganizedSystemSettings({
               <span className="font-mono-num text-[11.5px]">{savedAccent}</span>
             </span>
           }
-          active={selectedPane === 'appearance'}
-          onClick={() => openPane('appearance')}
+          onClick={() => setActivePane('appearance')}
+        />
+        <SettingsRow
+          showDivider
+          icon={<Banknote className="w-[18px] h-[18px]" strokeWidth={1.8} />}
+          title="Currency"
+          value={CURRENCY_LABELS[settings.currencySymbol] || settings.currencySymbol}
+          onClick={() => setActivePane('currency')}
         />
         <SettingsRow
           showDivider
@@ -518,7 +937,7 @@ export function OrganizedSystemSettings({
           }
           title="Dark Mode"
           trailing={
-            <IosToggleSwitch
+            <AccentToggleSwitch
               checked={theme === 'dark'}
               label="Toggle dark mode"
               onClick={toggleTheme}
@@ -533,12 +952,40 @@ export function OrganizedSystemSettings({
         />
       </SettingsGroup>
 
-      <SettingsGroup title="Storefront & Stock">
+      <SettingsGroup title="Business & Storefront">
+        <SettingsRow
+          icon={<Building2 className="w-[18px] h-[18px]" strokeWidth={1.8} />}
+          title="Business Profile"
+          value={settings.brandName}
+          onClick={() => setActivePane('business')}
+        />
+        <SettingsRow
+          showDivider
+          icon={<Megaphone className="w-[18px] h-[18px]" strokeWidth={1.8} />}
+          title="Announcement Banner"
+          value={settings.announcement?.trim() ? 'Active' : 'Off'}
+          onClick={() => setActivePane('announcement')}
+        />
+        <SettingsRow
+          showDivider
+          icon={<FileText className="w-[18px] h-[18px]" strokeWidth={1.8} />}
+          title="Invoice & Footer"
+          onClick={() => setActivePane('invoice')}
+        />
+        <SettingsRow
+          showDivider
+          icon={<Sparkles className="w-[18px] h-[18px]" strokeWidth={1.8} />}
+          title="Branding & Slides"
+          onClick={() => onNavigate?.('customization')}
+        />
+      </SettingsGroup>
+
+      <SettingsGroup title="Inventory & Controls">
         <SettingsRow
           icon={<ShieldCheck className="w-[18px] h-[18px]" strokeWidth={1.8} />}
           title="Live Stock Protection"
           trailing={
-            <IosToggleSwitch
+            <AccentToggleSwitch
               checked={stockEnforced}
               label="Show stock count and block out-of-stock orders on shopping web"
               onClick={handleStockToggleClick}
@@ -555,9 +1002,8 @@ export function OrganizedSystemSettings({
             )
           }
           title="Show Out-of-Stock"
-          value={!stockEnforced ? 'Always' : undefined}
           trailing={
-            <IosToggleSwitch
+            <AccentToggleSwitch
               checked={!stockEnforced || Boolean(settings.showOutOfStock)}
               disabled={!stockEnforced}
               label="Show out-of-stock products in shop catalog"
@@ -565,46 +1011,26 @@ export function OrganizedSystemSettings({
             />
           }
         />
-        {stockEnforced && (
-          <SettingsRow
-            showDivider
-            icon={<AlertCircle className="w-[18px] h-[18px] text-amber-600 dark:text-amber-400" strokeWidth={1.8} />}
-            title="Low-Stock Alerts"
-            value="Active"
-            onClick={() => setStockActiveAlertOpen(true)}
-          />
-        )}
         <SettingsRow
           showDivider
-          icon={<Sparkles className="w-[18px] h-[18px]" strokeWidth={1.8} />}
-          title="Branding & Storefront"
-          onClick={() => onNavigate?.('customization')}
+          icon={<SlidersHorizontal className="w-[18px] h-[18px]" strokeWidth={1.8} />}
+          title="Stock & Thresholds"
+          value={currentLowStock.mode === 'global' ? `Global (${currentLowStock.globalThreshold})` : 'Per SKU'}
+          onClick={() => setActivePane('stock')}
         />
       </SettingsGroup>
 
-      <SettingsGroup title="Payments & Policy">
-        <SettingsRow
-          icon={<ShieldCheck className="w-[18px] h-[18px]" strokeWidth={1.8} />}
-          title="Settlement Policy"
-          value="Cash Only"
-          active={selectedPane === 'policy'}
-          onClick={() => openPane('policy')}
-        />
-      </SettingsGroup>
-
-      <SettingsGroup title="Data & Security">
+      <SettingsGroup title="Data & Maintenance">
         <SettingsRow
           icon={<HardDrive className="w-[18px] h-[18px]" strokeWidth={1.8} />}
           title="Storage Analytics"
-          active={selectedPane === 'storage'}
-          onClick={() => openPane('storage')}
+          onClick={() => setActivePane('storage')}
         />
         <SettingsRow
           showDivider
           icon={<RotateCcw className="w-[18px] h-[18px]" strokeWidth={1.8} />}
           title="Clear Browser Cache"
-          active={selectedPane === 'cache'}
-          onClick={() => openPane('cache')}
+          onClick={() => setActivePane('cache')}
         />
         <SettingsRow
           showDivider
@@ -623,82 +1049,59 @@ export function OrganizedSystemSettings({
           danger
           icon={<Trash2 className="w-[18px] h-[18px]" strokeWidth={1.8} />}
           title="System Reset"
-          active={selectedPane === 'reset'}
-          onClick={() => openPane('reset')}
+          onClick={() => setActivePane('reset')}
         />
       </SettingsGroup>
     </div>
   );
 
   return (
-    <div className="max-w-5xl mx-auto space-y-5">
-      {/* Page Title */}
-      <div className="flex items-center gap-3 px-0.5">
-        {mobileDetailOpen && (
-          <button
-            type="button"
-            onClick={() => setMobileDetailOpen(false)}
-            aria-label="Back to settings list"
-            className="lg:hidden w-9 h-9 rounded-full bg-white dark:bg-[#191B20] shadow-[0_2px_8px_rgba(15,23,42,0.06)] flex items-center justify-center text-[#0B0B0D] dark:text-white shrink-0"
+    <div className="max-w-3xl mx-auto space-y-4">
+      {/* Floating Back Button pinned directly below the header logo (top-left) */}
+      <div className="sticky top-[4.1rem] sm:top-[4.65rem] z-30 flex items-center justify-start pointer-events-none">
+        <motion.button
+          type="button"
+          whileTap={{ scale: 0.94 }}
+          onClick={handleBack}
+          aria-label={activePane ? 'Back to settings' : 'Back to overview'}
+          className="pointer-events-auto inline-flex items-center gap-1.5 h-9 pl-2.5 pr-3.5 rounded-full bg-white/95 dark:bg-[#191B20]/95 backdrop-blur-md shadow-[0_6px_18px_rgba(15,23,42,0.12)] border border-black/5 dark:border-white/10 text-[12.5px] font-semibold text-[#0B0B0D] dark:text-white hover:bg-[#F5F6F8] dark:hover:bg-[#232730] transition-colors"
+        >
+          <ArrowLeft className="w-4 h-4 text-[var(--accent)]" />
+          <span>{activePane ? 'Settings' : 'Back'}</span>
+        </motion.button>
+      </div>
+
+      {/* Section Title */}
+      <div className="px-1">
+        <h1 className="text-[22px] sm:text-[24px] font-bold tracking-tight text-[#0B0B0D] dark:text-white">
+          {activePane ? paneTitle[activePane] : 'Settings'}
+        </h1>
+      </div>
+
+      {/* Animated List ↔ Section Detail View */}
+      <AnimatePresence mode="wait" initial={false}>
+        {activePane ? (
+          <motion.div
+            key={`pane-${activePane}`}
+            initial={{ opacity: 0, x: 16 }}
+            animate={{ opacity: 1, x: 0 }}
+            exit={{ opacity: 0, x: -12 }}
+            transition={{ ...LIQUID_GLASS_SPRING, opacity: { duration: 0.18, ease: LIQUID_EASE } }}
           >
-            <ArrowLeft className="w-4 h-4" />
-          </button>
+            {renderDetailPanel(activePane)}
+          </motion.div>
+        ) : (
+          <motion.div
+            key="settings-index"
+            initial={{ opacity: 0, x: -12 }}
+            animate={{ opacity: 1, x: 0 }}
+            exit={{ opacity: 0, x: -12 }}
+            transition={{ ...LIQUID_GLASS_SPRING, opacity: { duration: 0.18, ease: LIQUID_EASE } }}
+          >
+            {groupedList}
+          </motion.div>
         )}
-        <div className="min-w-0">
-          <h1 className="text-[22px] sm:text-[24px] font-bold tracking-tight text-[#0B0B0D] dark:text-white truncate">
-            {mobileDetailOpen ? paneTitle[selectedPane] : 'Settings'}
-          </h1>
-          <p className="text-[12.5px] text-[#7A818D] dark:text-[#9CA3AF] truncate hidden sm:block">
-            Appearance, storefront rules, storage, and platform controls.
-          </p>
-        </div>
-      </div>
-
-      {/* Mobile View: Grouped List OR Focused Detail Screen */}
-      <div className="lg:hidden">
-        <AnimatePresence mode="wait" initial={false}>
-          {mobileDetailOpen ? (
-            <motion.div
-              key={`detail-${selectedPane}`}
-              initial={{ opacity: 0, x: 18 }}
-              animate={{ opacity: 1, x: 0 }}
-              exit={{ opacity: 0, x: 12 }}
-              transition={{ ...LIQUID_GLASS_SPRING, opacity: { duration: 0.18, ease: LIQUID_EASE } }}
-              className="space-y-4"
-            >
-              {renderDetailPanel()}
-            </motion.div>
-          ) : (
-            <motion.div
-              key="list"
-              initial={{ opacity: 0, x: -12 }}
-              animate={{ opacity: 1, x: 0 }}
-              exit={{ opacity: 0, x: -12 }}
-              transition={{ ...LIQUID_GLASS_SPRING, opacity: { duration: 0.18, ease: LIQUID_EASE } }}
-            >
-              {groupedList}
-            </motion.div>
-          )}
-        </AnimatePresence>
-      </div>
-
-      {/* Desktop View: Crisp 2-Pane Split (Grouped List + Active Detail Card) */}
-      <div className="hidden lg:grid lg:grid-cols-12 lg:gap-6 items-start">
-        <div className="lg:col-span-5">{groupedList}</div>
-        <div className="lg:col-span-7 sticky top-20">
-          <AnimatePresence mode="wait" initial={false}>
-            <motion.div
-              key={selectedPane}
-              initial={{ opacity: 0, y: 8 }}
-              animate={{ opacity: 1, y: 0 }}
-              exit={{ opacity: 0, y: -6 }}
-              transition={{ duration: 0.2, ease: LIQUID_EASE }}
-            >
-              {renderDetailPanel()}
-            </motion.div>
-          </AnimatePresence>
-        </div>
-      </div>
+      </AnimatePresence>
 
       {/* Alert Popup when turning ON Stock Protection */}
       <Modal
