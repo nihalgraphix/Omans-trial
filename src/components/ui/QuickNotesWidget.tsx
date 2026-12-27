@@ -105,16 +105,25 @@ export function QuickNotesWidget({
   const [draftPriority, setDraftPriority] = useState<ReminderPriority>('medium');
   const [draftCategory, setDraftCategory] = useState<ReminderCategory>('general');
   const [draftDueDate, setDraftDueDate] = useState('');
+  const [draftPinned, setDraftPinned] = useState(false);
   const [showComposerMeta, setShowComposerMeta] = useState(false);
 
   // Task filters & inline editing
   const [taskFilter, setTaskFilter] = useState<ReminderFilter>('all');
+  const [taskCategoryFilter, setTaskCategoryFilter] = useState<ReminderCategory | 'all'>('all');
   const [taskSearch, setTaskSearch] = useState('');
   const [editingTaskId, setEditingTaskId] = useState<string | null>(null);
   const [editingTaskText, setEditingTaskText] = useState('');
+  const [editingTaskPriority, setEditingTaskPriority] = useState<ReminderPriority>('medium');
+  const [editingTaskCategory, setEditingTaskCategory] = useState<ReminderCategory>('general');
+  const [editingTaskDueDate, setEditingTaskDueDate] = useState('');
+  const [editingTaskPinned, setEditingTaskPinned] = useState(false);
 
-  // Multi-note state
+  // Multi-note state & filters
   const [noteSearch, setNoteSearch] = useState('');
+  const [noteCategoryFilter, setNoteCategoryFilter] = useState<ReminderCategory | 'all'>('all');
+  const [noteColorFilter, setNoteColorFilter] = useState<NoteColorTag | 'all'>('all');
+  const [notePinnedOnly, setNotePinnedOnly] = useState(false);
   const [activeNoteId, setActiveNoteId] = useState<string | null>(() => {
     const initial = readStoredNotes(getQuickNotesStorageKey(userId));
     return initial.notes[0]?.id ?? null;
@@ -123,6 +132,9 @@ export function QuickNotesWidget({
   const [savedStamp, setSavedStamp] = useState<number | null>(null);
 
   const inputRef = useRef<HTMLInputElement | null>(null);
+  const noteEditorRef = useRef<HTMLDivElement | null>(null);
+  const noteTitleInputRef = useRef<HTMLInputElement | null>(null);
+  const noteBodyRef = useRef<HTMLTextAreaElement | null>(null);
   const loadedKeyRef = useRef<string>(storageKey);
   const todayKey = useMemo(() => getTodayDateKey(), []);
 
@@ -165,15 +177,51 @@ export function QuickNotesWidget({
     () =>
       filterAndSortReminders(state.reminders, {
         filter: taskFilter,
+        category: taskCategoryFilter,
         search: taskSearch,
       }),
-    [state.reminders, taskFilter, taskSearch]
+    [state.reminders, taskFilter, taskCategoryFilter, taskSearch]
   );
 
-  const visibleNotes = useMemo(
-    () => filterAndSortNoteDocs(state.notes, noteSearch),
-    [state.notes, noteSearch]
+  const pinnedVisibleTasks = useMemo(
+    () => visibleTasks.filter((item) => item.pinned),
+    [visibleTasks]
   );
+  const unpinnedVisibleTasks = useMemo(
+    () => visibleTasks.filter((item) => !item.pinned),
+    [visibleTasks]
+  );
+  const hasActiveTaskFilters =
+    taskFilter !== 'all' || taskCategoryFilter !== 'all' || taskSearch.trim().length > 0;
+
+  const visibleNotes = useMemo(
+    () =>
+      filterAndSortNoteDocs(state.notes, {
+        search: noteSearch,
+        category: noteCategoryFilter,
+        color: noteColorFilter,
+        pinnedOnly: notePinnedOnly,
+      }),
+    [state.notes, noteSearch, noteCategoryFilter, noteColorFilter, notePinnedOnly]
+  );
+
+  const pinnedNotesCount = useMemo(
+    () => state.notes.filter((doc) => doc.pinned).length,
+    [state.notes]
+  );
+  const pinnedVisibleNotes = useMemo(
+    () => visibleNotes.filter((doc) => doc.pinned),
+    [visibleNotes]
+  );
+  const unpinnedVisibleNotes = useMemo(
+    () => visibleNotes.filter((doc) => !doc.pinned),
+    [visibleNotes]
+  );
+  const hasActiveNoteFilters =
+    noteSearch.trim().length > 0 ||
+    noteCategoryFilter !== 'all' ||
+    noteColorFilter !== 'all' ||
+    notePinnedOnly;
 
   const activeNote = useMemo(() => {
     if (activeNoteId) {
@@ -188,6 +236,19 @@ export function QuickNotesWidget({
     [activeNote?.content]
   );
 
+  const resetTaskFilters = () => {
+    setTaskFilter('all');
+    setTaskCategoryFilter('all');
+    setTaskSearch('');
+  };
+
+  const resetNoteFilters = () => {
+    setNoteSearch('');
+    setNoteCategoryFilter('all');
+    setNoteColorFilter('all');
+    setNotePinnedOnly(false);
+  };
+
   const handleAddReminder = (e: React.FormEvent) => {
     e.preventDefault();
     const trimmed = draft.trim();
@@ -200,38 +261,85 @@ export function QuickNotesWidget({
         priority: draftPriority,
         category: draftCategory,
         dueDate: draftDueDate || undefined,
+        pinned: draftPinned,
       })
     );
     setDraft('');
+    setDraftPinned(false);
     setSavedStamp(Date.now());
   };
 
-  const handleStartEditTask = (id: string, text: string) => {
-    setEditingTaskId(id);
-    setEditingTaskText(text);
+  const handleStartEditTask = (item: {
+    id: string;
+    text: string;
+    priority: ReminderPriority;
+    category: ReminderCategory;
+    dueDate?: string;
+    pinned: boolean;
+  }) => {
+    setEditingTaskId(item.id);
+    setEditingTaskText(item.text);
+    setEditingTaskPriority(item.priority);
+    setEditingTaskCategory(item.category);
+    setEditingTaskDueDate(item.dueDate ?? '');
+    setEditingTaskPinned(item.pinned);
+  };
+
+  const handleCancelEditTask = () => {
+    setEditingTaskId(null);
+    setEditingTaskText('');
   };
 
   const handleCommitEditTask = () => {
     if (!editingTaskId) return;
     const trimmed = editingTaskText.trim();
     if (trimmed) {
-      setState((prev) => updateQuickReminder(prev, editingTaskId, { text: trimmed }));
+      setState((prev) =>
+        updateQuickReminder(prev, editingTaskId, {
+          text: trimmed,
+          priority: editingTaskPriority,
+          category: editingTaskCategory,
+          dueDate: editingTaskDueDate || undefined,
+          pinned: editingTaskPinned,
+        })
+      );
       setSavedStamp(Date.now());
     }
     setEditingTaskId(null);
     setEditingTaskText('');
   };
 
+  const focusNoteEditor = (target: 'title' | 'body' = 'body') => {
+    window.setTimeout(() => {
+      noteEditorRef.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+      const el = target === 'title' ? noteTitleInputRef.current : noteBodyRef.current;
+      if (el) {
+        el.focus();
+        const len = el.value.length;
+        el.setSelectionRange?.(len, len);
+      }
+    }, 60);
+  };
+
   const handleCreateNote = () => {
     const result = createQuickNoteDoc(state, {
       title: `Note ${state.notes.length + 1}`,
       content: '',
-      color: 'blue',
+      category: noteCategoryFilter !== 'all' ? noteCategoryFilter : 'general',
+      color: noteColorFilter !== 'all' ? noteColorFilter : 'blue',
+      pinned: notePinnedOnly,
     });
     setState(result.state);
     setActiveNoteId(result.note.id);
     setTab('notepad');
     setSavedStamp(Date.now());
+    focusNoteEditor('title');
+  };
+
+  const handleEditNoteCard = (id: string) => {
+    setActiveNoteId(id);
+    setTab('notepad');
+    focusNoteEditor('body');
   };
 
   const handleCopyActiveNote = async () => {
@@ -262,7 +370,12 @@ export function QuickNotesWidget({
     const next = deleteQuickNoteDoc(state, id);
     setState(next);
     if (activeNoteId === id) {
-      const nextVisible = filterAndSortNoteDocs(next.notes, noteSearch);
+      const nextVisible = filterAndSortNoteDocs(next.notes, {
+        search: noteSearch,
+        category: noteCategoryFilter,
+        color: noteColorFilter,
+        pinnedOnly: notePinnedOnly,
+      });
       setActiveNoteId(nextVisible[0]?.id ?? next.notes[0]?.id ?? null);
     }
     setSavedStamp(Date.now());
@@ -485,6 +598,19 @@ export function QuickNotesWidget({
                           onChange={(e) => setDraftDueDate(e.target.value)}
                           className="h-7 px-2.5 rounded-full bg-white dark:bg-[#21242B] text-[11px] font-mono-num text-[#374151] dark:text-[#E5E7EB] shadow-[0_1px_4px_rgba(15,23,42,0.04)] focus:outline-none"
                         />
+                        <button
+                          type="button"
+                          onClick={() => setDraftPinned((prev) => !prev)}
+                          aria-pressed={draftPinned}
+                          className={`h-7 px-2.5 rounded-full text-[11px] font-semibold inline-flex items-center gap-1 transition-colors ${
+                            draftPinned
+                              ? 'bg-[var(--accent)] text-[var(--accent-foreground)]'
+                              : 'bg-white dark:bg-[#21242B] text-[#6B7280] dark:text-[#9CA3AF] hover:text-[var(--accent)]'
+                          }`}
+                        >
+                          <Pin className="w-3 h-3" />
+                          <span>{draftPinned ? 'Pinned' : 'Pin to top'}</span>
+                        </button>
                       </div>
                     </motion.div>
                   )}
@@ -505,42 +631,91 @@ export function QuickNotesWidget({
                 </div>
               )}
 
-              {/* Search + Scrollable Liquid Filter Pills */}
+              {/* Search & Filter Bar */}
               {state.reminders.length > 0 && (
-                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
-                  <div className="max-w-full overflow-x-auto no-scrollbar -mx-1 px-1">
-                    <LiquidSegmentedControl<ReminderFilter>
-                      size="sm"
-                      value={taskFilter}
-                      onChange={setTaskFilter}
-                      className="flex-nowrap w-max"
-                      ariaLabel="Filter reminders"
-                      options={[
-                        { id: 'all', label: `All (${counts.total})` },
-                        { id: 'open', label: `Open (${counts.pending})` },
-                        { id: 'done', label: `Done (${counts.completed})` },
-                        { id: 'pinned', label: `Pinned (${counts.pinned})` },
-                        { id: 'high', label: `High (${counts.highPriority})` },
-                      ]}
-                    />
+                <div className="space-y-2.5">
+                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+                    <div className="max-w-full overflow-x-auto no-scrollbar -mx-1 px-1">
+                      <LiquidSegmentedControl<ReminderFilter>
+                        size="sm"
+                        value={taskFilter}
+                        onChange={setTaskFilter}
+                        className="flex-nowrap w-max"
+                        ariaLabel="Filter reminders"
+                        options={[
+                          { id: 'all', label: `All (${counts.total})` },
+                          { id: 'open', label: `Open (${counts.pending})` },
+                          { id: 'done', label: `Done (${counts.completed})` },
+                          { id: 'pinned', label: `Pinned (${counts.pinned})` },
+                          { id: 'high', label: `High (${counts.highPriority})` },
+                        ]}
+                      />
+                    </div>
+                    <div className="relative w-full sm:w-56 shrink-0">
+                      <Search className="w-3.5 h-3.5 text-[#8E96A4] absolute left-3 top-1/2 -translate-y-1/2" />
+                      <input
+                        value={taskSearch}
+                        onChange={(e) => setTaskSearch(e.target.value)}
+                        placeholder="Search keyword or category..."
+                        aria-label="Search tasks"
+                        className="w-full h-9 pl-8 pr-8 rounded-full bg-white dark:bg-[#21242B] text-xs text-[#0B0B0D] dark:text-white placeholder:text-[#8E96A4] shadow-[0_1px_4px_rgba(15,23,42,0.04)] focus:outline-none focus:ring-2 focus:ring-[var(--accent)]/20"
+                      />
+                      {taskSearch && (
+                        <button
+                          type="button"
+                          aria-label="Clear task search"
+                          onClick={() => setTaskSearch('')}
+                          className="absolute right-2.5 top-1/2 -translate-y-1/2 text-[#8E96A4] hover:text-[#0B0B0D] dark:hover:text-white"
+                        >
+                          <X className="w-3.5 h-3.5" />
+                        </button>
+                      )}
+                    </div>
                   </div>
-                  <div className="relative w-full sm:w-52 shrink-0">
-                    <Search className="w-3.5 h-3.5 text-[#8E96A4] absolute left-3 top-1/2 -translate-y-1/2" />
-                    <input
-                      value={taskSearch}
-                      onChange={(e) => setTaskSearch(e.target.value)}
-                      placeholder="Search tasks..."
-                      aria-label="Search tasks"
-                      className="w-full h-9 pl-8 pr-8 rounded-full bg-white dark:bg-[#21242B] text-xs text-[#0B0B0D] dark:text-white placeholder:text-[#8E96A4] focus:outline-none focus:ring-2 focus:ring-[var(--accent)]/20"
-                    />
-                    {taskSearch && (
+
+                  {/* Category filter pills + clear action */}
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div
+                      role="group"
+                      aria-label="Filter reminders by category"
+                      className="flex flex-wrap items-center gap-1.5"
+                    >
                       <button
                         type="button"
-                        aria-label="Clear task search"
-                        onClick={() => setTaskSearch('')}
-                        className="absolute right-2.5 top-1/2 -translate-y-1/2 text-[#8E96A4] hover:text-[#0B0B0D] dark:hover:text-white"
+                        onClick={() => setTaskCategoryFilter('all')}
+                        className={`h-7 px-2.5 rounded-full text-[11px] font-semibold transition-colors ${
+                          taskCategoryFilter === 'all'
+                            ? 'bg-[var(--accent)] text-[var(--accent-foreground)]'
+                            : 'bg-white dark:bg-[#21242B] text-[#6B7280] dark:text-[#9CA3AF] hover:text-[#0B0B0D] dark:hover:text-white'
+                        }`}
                       >
-                        <X className="w-3.5 h-3.5" />
+                        All categories
+                      </button>
+                      {REMINDER_CATEGORY_OPTIONS.map((cat) => {
+                        const active = taskCategoryFilter === cat.id;
+                        return (
+                          <button
+                            key={cat.id}
+                            type="button"
+                            onClick={() => setTaskCategoryFilter(active ? 'all' : cat.id)}
+                            className={`h-7 px-2.5 rounded-full text-[11px] font-semibold transition-colors ${
+                              active
+                                ? 'bg-[var(--accent)] text-[var(--accent-foreground)]'
+                                : 'bg-white dark:bg-[#21242B] text-[#6B7280] dark:text-[#9CA3AF] hover:text-[#0B0B0D] dark:hover:text-white'
+                            }`}
+                          >
+                            {cat.label}
+                          </button>
+                        );
+                      })}
+                    </div>
+                    {hasActiveTaskFilters && (
+                      <button
+                        type="button"
+                        onClick={resetTaskFilters}
+                        className="text-[11px] font-semibold text-[var(--accent)] hover:underline whitespace-nowrap"
+                      >
+                        Reset filters
                       </button>
                     )}
                   </div>
@@ -549,141 +724,287 @@ export function QuickNotesWidget({
 
               {/* Task Rows */}
               {visibleTasks.length === 0 ? (
-                <div className="rounded-[20px] bg-white/80 dark:bg-[#21242B]/70 px-4 py-6 text-center text-[12.5px] text-[#7A818D] dark:text-[#9CA3AF]">
-                  {state.reminders.length === 0
-                    ? 'No daily reminders yet. Add stock checks, supplier calls, or delivery follow-ups above.'
-                    : 'No reminders match your active filter.'}
+                <div className="rounded-[20px] bg-white/80 dark:bg-[#21242B]/70 px-4 py-6 text-center space-y-2.5 text-[12.5px] text-[#7A818D] dark:text-[#9CA3AF]">
+                  <p>
+                    {state.reminders.length === 0
+                      ? 'No daily reminders yet. Add stock checks, supplier calls, or delivery follow-ups above.'
+                      : 'No reminders match your active search or filters.'}
+                  </p>
+                  {state.reminders.length > 0 && hasActiveTaskFilters && (
+                    <button
+                      type="button"
+                      onClick={resetTaskFilters}
+                      className="inline-flex items-center gap-1 px-3 py-1.5 rounded-full bg-white dark:bg-[#2A2F3A] text-xs font-semibold text-[var(--accent)] shadow-[0_1px_4px_rgba(15,23,42,0.06)] hover:opacity-90"
+                    >
+                      Clear filters
+                    </button>
+                  )}
                 </div>
               ) : (
-                <div className="space-y-2 max-h-[380px] overflow-y-auto pr-0.5">
-                  {visibleTasks.map((item) => {
-                    const overdue = isReminderOverdue(item, todayKey);
-                    const dueToday = isReminderDueToday(item, todayKey);
-                    const isEditing = editingTaskId === item.id;
-                    return (
-                      <div
-                        key={item.id}
-                        className={`rounded-[18px] bg-white dark:bg-[#21242B] px-3.5 py-3 flex items-start gap-2.5 shadow-[0_2px_8px_rgba(15,23,42,0.04)] transition-all ${
-                          item.pinned ? 'ring-1 ring-[var(--accent)]/30' : ''
-                        }`}
-                      >
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setState((prev) => toggleQuickReminder(prev, item.id));
-                            setSavedStamp(Date.now());
-                          }}
-                          aria-label={item.done ? `Mark "${item.text}" incomplete` : `Mark "${item.text}" done`}
-                          aria-pressed={item.done}
-                          className={`mt-0.5 w-5 h-5 rounded-full flex items-center justify-center shrink-0 transition-colors ${
-                            item.done
-                              ? 'bg-[var(--accent)] text-[var(--accent-foreground)]'
-                              : 'border border-[#C9CDD6] dark:border-[#404552] hover:border-[var(--accent)]'
-                          }`}
-                        >
-                          {item.done && <Check className="w-3 h-3 stroke-[2.5]" />}
-                        </button>
-
-                        <div className="flex-1 min-w-0 space-y-1.5">
-                          {isEditing ? (
-                            <div className="flex items-center gap-1.5">
-                              <input
-                                autoFocus
-                                value={editingTaskText}
-                                maxLength={MAX_REMINDER_LENGTH}
-                                onChange={(e) => setEditingTaskText(e.target.value)}
-                                onKeyDown={(e) => {
-                                  if (e.key === 'Enter') {
-                                    e.preventDefault();
-                                    handleCommitEditTask();
-                                  } else if (e.key === 'Escape') {
-                                    setEditingTaskId(null);
-                                  }
-                                }}
-                                onBlur={handleCommitEditTask}
-                                aria-label="Edit reminder text"
-                                className="flex-1 min-w-0 px-2.5 py-1 rounded-full bg-[#F4F5F6] dark:bg-[#17191D] text-[13px] focus:outline-none focus:ring-2 focus:ring-[var(--accent)]/30"
-                              />
-                            </div>
-                          ) : (
-                            <p
-                              className={`text-[13.5px] leading-snug break-words ${
-                                item.done
-                                  ? 'line-through text-[#8E96A4] dark:text-[#6B7280]'
-                                  : 'text-[#0B0B0D] dark:text-[#F3F4F6] font-medium'
-                              }`}
-                            >
-                              {item.text}
-                            </p>
-                          )}
-
-                          <div className="flex flex-wrap items-center gap-1.5">
-                            <span
-                              className={`px-2 py-0.5 rounded-full text-[10px] font-semibold capitalize ${getPriorityBadgeClass(
-                                item.priority
-                              )}`}
-                            >
-                              {item.priority === 'medium' ? 'Med' : item.priority}
-                            </span>
-                            <span className="px-2 py-0.5 rounded-full bg-[#F4F5F6] dark:bg-[#2B2F38] text-[10px] font-semibold text-[#525866] dark:text-[#D1D5DB] capitalize">
-                              {item.category}
-                            </span>
-                            {item.dueDate && (
-                              <span
-                                className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-semibold font-mono-num ${
-                                  overdue
-                                    ? 'bg-[#FEE2E2] dark:bg-red-500/15 text-[#B91C1C] dark:text-red-300'
-                                    : dueToday
-                                    ? 'bg-[var(--accent-soft)] text-[var(--accent)]'
-                                    : 'bg-[#F4F5F6] dark:bg-[#2B2F38] text-[#525866] dark:text-[#D1D5DB]'
-                                }`}
-                              >
-                                <Calendar className="w-2.5 h-2.5" />
-                                <span>{formatDueLabel(item.dueDate, todayKey)}</span>
-                              </span>
-                            )}
-                          </div>
+                <div className="space-y-3 max-h-[420px] overflow-y-auto p-0.5">
+                  {(
+                    [
+                      ...(pinnedVisibleTasks.length > 0
+                        ? [{ key: 'pinned', label: 'Pinned to top', count: pinnedVisibleTasks.length, items: pinnedVisibleTasks }]
+                        : []),
+                      ...(unpinnedVisibleTasks.length > 0
+                        ? [{ key: 'other', label: 'Reminders', count: unpinnedVisibleTasks.length, items: unpinnedVisibleTasks }]
+                        : []),
+                    ] as const
+                  ).map((group) => (
+                    <div key={group.key} className="space-y-2">
+                      {pinnedVisibleTasks.length > 0 && unpinnedVisibleTasks.length > 0 && (
+                        <div className="flex items-center gap-1.5 px-1 text-[10.5px] font-bold uppercase tracking-wider text-[#7A818D] dark:text-[#9CA3AF]">
+                          {group.key === 'pinned' && <Pin className="w-3 h-3 text-[var(--accent)]" />}
+                          <span>{group.label}</span>
+                          <span className="font-mono-num text-[#9CA3AF]">({group.count})</span>
                         </div>
-
-                        <div className="flex items-center gap-0.5 shrink-0">
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setState((prev) => togglePinQuickReminder(prev, item.id));
-                              setSavedStamp(Date.now());
-                            }}
-                            aria-label={item.pinned ? `Unpin "${item.text}"` : `Pin "${item.text}"`}
-                            className={`w-7 h-7 rounded-full flex items-center justify-center transition-colors ${
+                      )}
+                      {group.items.map((item) => {
+                        const overdue = isReminderOverdue(item, todayKey);
+                        const dueToday = isReminderDueToday(item, todayKey);
+                        const isEditing = editingTaskId === item.id;
+                        return (
+                          <motion.div
+                            layout
+                            key={item.id}
+                            transition={LIQUID_SPRING}
+                            className={`relative rounded-[18px] bg-white dark:bg-[#21242B] py-3 pr-3.5 flex items-start gap-2.5 shadow-[0_2px_8px_rgba(15,23,42,0.04)] transition-all ${
                               item.pinned
-                                ? 'bg-[var(--accent-soft)] text-[var(--accent)]'
-                                : 'text-[#8E96A4] hover:text-[var(--accent)] hover:bg-[#F4F5F6] dark:hover:bg-[#2B2F38]'
+                                ? 'pl-4 ring-1 ring-[var(--accent)]/25'
+                                : 'pl-3.5'
                             }`}
                           >
-                            <Pin className="w-3.5 h-3.5" />
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => handleStartEditTask(item.id, item.text)}
-                            aria-label={`Edit "${item.text}"`}
-                            className="w-7 h-7 rounded-full flex items-center justify-center text-[#8E96A4] hover:text-[#0B0B0D] dark:hover:text-white hover:bg-[#F4F5F6] dark:hover:bg-[#2B2F38] transition-colors"
-                          >
-                            <Edit3 className="w-3.5 h-3.5" />
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setState((prev) => deleteQuickReminder(prev, item.id));
-                              setSavedStamp(Date.now());
-                            }}
-                            aria-label={`Delete "${item.text}"`}
-                            className="w-7 h-7 rounded-full flex items-center justify-center text-[#8E96A4] hover:text-red-600 dark:hover:text-red-400 hover:bg-[#F4F5F6] dark:hover:bg-[#2B2F38] transition-colors"
-                          >
-                            <Trash2 className="w-3.5 h-3.5" />
-                          </button>
-                        </div>
-                      </div>
-                    );
-                  })}
+                            {item.pinned && (
+                              <span
+                                aria-hidden="true"
+                                className="absolute left-0 top-3 bottom-3 w-[3px] rounded-r-full bg-[var(--accent)]"
+                              />
+                            )}
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setState((prev) => toggleQuickReminder(prev, item.id));
+                                setSavedStamp(Date.now());
+                              }}
+                              aria-label={item.done ? `Mark "${item.text}" incomplete` : `Mark "${item.text}" done`}
+                              aria-pressed={item.done}
+                              className={`mt-0.5 w-5 h-5 rounded-full flex items-center justify-center shrink-0 transition-colors ${
+                                item.done
+                                  ? 'bg-[var(--accent)] text-[var(--accent-foreground)]'
+                                  : 'border border-[#C9CDD6] dark:border-[#404552] hover:border-[var(--accent)]'
+                              }`}
+                            >
+                              {item.done && <Check className="w-3 h-3 stroke-[2.5]" />}
+                            </button>
+
+                            <div className="flex-1 min-w-0 space-y-1.5">
+                              {isEditing ? (
+                                <motion.div
+                                  initial={{ opacity: 0, y: -2 }}
+                                  animate={{ opacity: 1, y: 0 }}
+                                  transition={{ duration: 0.16, ease: LIQUID_EASE }}
+                                  className="space-y-2.5"
+                                >
+                                  <input
+                                    autoFocus
+                                    value={editingTaskText}
+                                    maxLength={MAX_REMINDER_LENGTH}
+                                    onChange={(e) => setEditingTaskText(e.target.value)}
+                                    onKeyDown={(e) => {
+                                      if (e.key === 'Enter') {
+                                        e.preventDefault();
+                                        handleCommitEditTask();
+                                      } else if (e.key === 'Escape') {
+                                        handleCancelEditTask();
+                                      }
+                                    }}
+                                    aria-label="Edit reminder text"
+                                    className="w-full min-w-0 px-3 py-2 rounded-xl bg-[#F4F5F6] dark:bg-[#17191D] text-[13px] font-medium text-[#0B0B0D] dark:text-white focus:outline-none focus:ring-2 focus:ring-[var(--accent)]/30"
+                                  />
+                                  <div className="flex flex-wrap items-center gap-1.5">
+                                    <div className="inline-flex items-center gap-0.5 p-0.5 rounded-full bg-[#F4F5F6] dark:bg-[#17191D]">
+                                      {REMINDER_PRIORITY_OPTIONS.map((p) => {
+                                        const active = editingTaskPriority === p.id;
+                                        return (
+                                          <button
+                                            key={p.id}
+                                            type="button"
+                                            onClick={() => setEditingTaskPriority(p.id)}
+                                            className={`px-2 py-0.5 rounded-full text-[10.5px] font-semibold transition-colors ${
+                                              active
+                                                ? 'bg-[var(--accent)] text-[var(--accent-foreground)]'
+                                                : 'text-[#6B7280] dark:text-[#9CA3AF]'
+                                            }`}
+                                          >
+                                            {p.label}
+                                          </button>
+                                        );
+                                      })}
+                                    </div>
+                                    <select
+                                      aria-label="Edit reminder category"
+                                      value={editingTaskCategory}
+                                      onChange={(e) => setEditingTaskCategory(e.target.value as ReminderCategory)}
+                                      className="h-6 px-2 rounded-full bg-[#F4F5F6] dark:bg-[#17191D] text-[10.5px] font-semibold text-[#374151] dark:text-[#E5E7EB] focus:outline-none"
+                                    >
+                                      {REMINDER_CATEGORY_OPTIONS.map((cat) => (
+                                        <option key={cat.id} value={cat.id}>
+                                          {cat.label}
+                                        </option>
+                                      ))}
+                                    </select>
+                                    <input
+                                      type="date"
+                                      aria-label="Edit reminder due date"
+                                      value={editingTaskDueDate}
+                                      onChange={(e) => setEditingTaskDueDate(e.target.value)}
+                                      className="h-6 px-2 rounded-full bg-[#F4F5F6] dark:bg-[#17191D] text-[10.5px] font-mono-num text-[#374151] dark:text-[#E5E7EB] focus:outline-none"
+                                    />
+                                    <button
+                                      type="button"
+                                      onClick={() => setEditingTaskPinned((prev) => !prev)}
+                                      aria-pressed={editingTaskPinned}
+                                      className={`h-6 px-2 rounded-full text-[10.5px] font-semibold inline-flex items-center gap-1 transition-colors ${
+                                        editingTaskPinned
+                                          ? 'bg-[var(--accent)] text-[var(--accent-foreground)]'
+                                          : 'bg-[#F4F5F6] dark:bg-[#17191D] text-[#6B7280] dark:text-[#9CA3AF]'
+                                      }`}
+                                    >
+                                      <Pin className="w-2.5 h-2.5" />
+                                      <span>{editingTaskPinned ? 'Pinned' : 'Pin'}</span>
+                                    </button>
+                                    {editingTaskDueDate && (
+                                      <button
+                                        type="button"
+                                        onClick={() => setEditingTaskDueDate('')}
+                                        className="text-[10.5px] font-semibold text-[#8E96A4] hover:text-red-500"
+                                      >
+                                        Clear date
+                                      </button>
+                                    )}
+                                  </div>
+                                  <div className="flex items-center justify-end gap-1.5 pt-0.5">
+                                    <button
+                                      type="button"
+                                      onClick={handleCancelEditTask}
+                                      className="h-7 px-3 rounded-full text-[11px] font-semibold bg-[#F4F5F6] dark:bg-[#17191D] text-[#525866] dark:text-[#D1D5DB] hover:bg-[#EAECEF] dark:hover:bg-[#2B2F38]"
+                                    >
+                                      Cancel
+                                    </button>
+                                    <button
+                                      type="button"
+                                      onClick={handleCommitEditTask}
+                                      disabled={!editingTaskText.trim()}
+                                      className="h-7 px-3.5 rounded-full text-[11px] font-semibold bg-[var(--accent)] text-[var(--accent-foreground)] inline-flex items-center gap-1 disabled:opacity-50"
+                                    >
+                                      <Check className="w-3 h-3" />
+                                      Save
+                                    </button>
+                                  </div>
+                                </motion.div>
+                              ) : (
+                                <>
+                                  <button
+                                    type="button"
+                                    onClick={() => handleStartEditTask(item)}
+                                    className="w-full text-left group/task"
+                                    title="Tap to edit"
+                                  >
+                                    <p
+                                      className={`text-[13.5px] leading-snug break-words transition-colors ${
+                                        item.done
+                                          ? 'line-through text-[#8E96A4] dark:text-[#6B7280]'
+                                          : 'text-[#0B0B0D] dark:text-[#F3F4F6] font-medium group-hover/task:text-[var(--accent)]'
+                                      }`}
+                                    >
+                                      {item.text}
+                                    </p>
+                                  </button>
+
+                                  <div className="flex flex-wrap items-center gap-1.5">
+                                    {item.pinned && (
+                                      <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-[var(--accent-soft)] text-[var(--accent)] text-[10px] font-semibold">
+                                        <Pin className="w-2.5 h-2.5 fill-current" />
+                                        <span>Pinned</span>
+                                      </span>
+                                    )}
+                                    <span
+                                      className={`px-2 py-0.5 rounded-full text-[10px] font-semibold capitalize ${getPriorityBadgeClass(
+                                        item.priority
+                                      )}`}
+                                    >
+                                      {item.priority === 'medium' ? 'Med' : item.priority}
+                                    </span>
+                                    <span className="px-2 py-0.5 rounded-full bg-[#F4F5F6] dark:bg-[#2B2F38] text-[10px] font-semibold text-[#525866] dark:text-[#D1D5DB]">
+                                      {REMINDER_CATEGORY_OPTIONS.find((opt) => opt.id === item.category)?.label ?? item.category}
+                                    </span>
+                                    {item.dueDate && (
+                                      <span
+                                        className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-semibold font-mono-num ${
+                                          overdue
+                                            ? 'bg-[#FEE2E2] dark:bg-red-500/15 text-[#B91C1C] dark:text-red-300'
+                                            : dueToday
+                                            ? 'bg-[var(--accent-soft)] text-[var(--accent)]'
+                                            : 'bg-[#F4F5F6] dark:bg-[#2B2F38] text-[#525866] dark:text-[#D1D5DB]'
+                                        }`}
+                                      >
+                                        <Calendar className="w-2.5 h-2.5" />
+                                        <span>{formatDueLabel(item.dueDate, todayKey)}</span>
+                                      </span>
+                                    )}
+                                  </div>
+                                </>
+                              )}
+                            </div>
+
+                            {!isEditing && (
+                              <div className="flex items-center gap-0.5 shrink-0">
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setState((prev) => togglePinQuickReminder(prev, item.id));
+                                    setSavedStamp(Date.now());
+                                  }}
+                                  aria-label={item.pinned ? `Unpin "${item.text}"` : `Pin "${item.text}" to top`}
+                                  aria-pressed={item.pinned}
+                                  title={item.pinned ? 'Unpin from top' : 'Pin to top'}
+                                  className={`w-7 h-7 rounded-full flex items-center justify-center transition-colors ${
+                                    item.pinned
+                                      ? 'bg-[var(--accent-soft)] text-[var(--accent)]'
+                                      : 'text-[#8E96A4] hover:text-[var(--accent)] hover:bg-[#F4F5F6] dark:hover:bg-[#2B2F38]'
+                                  }`}
+                                >
+                                  <Pin className={`w-3.5 h-3.5 ${item.pinned ? 'fill-current' : ''}`} />
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => handleStartEditTask(item)}
+                                  aria-label={`Edit "${item.text}"`}
+                                  title="Edit task"
+                                  className="w-7 h-7 rounded-full flex items-center justify-center text-[#8E96A4] hover:text-[var(--accent)] hover:bg-[#F4F5F6] dark:hover:bg-[#2B2F38] transition-colors"
+                                >
+                                  <Edit3 className="w-3.5 h-3.5" />
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setState((prev) => deleteQuickReminder(prev, item.id));
+                                    setSavedStamp(Date.now());
+                                  }}
+                                  aria-label={`Delete "${item.text}"`}
+                                  title="Delete task"
+                                  className="w-7 h-7 rounded-full flex items-center justify-center text-[#8E96A4] hover:text-red-600 dark:hover:text-red-400 hover:bg-[#F4F5F6] dark:hover:bg-[#2B2F38] transition-colors"
+                                >
+                                  <Trash2 className="w-3.5 h-3.5" />
+                                </button>
+                              </div>
+                            )}
+                          </motion.div>
+                        );
+                      })}
+                    </div>
+                  ))}
                 </div>
               )}
 
@@ -724,8 +1045,18 @@ export function QuickNotesWidget({
                       onChange={(e) => setNoteSearch(e.target.value)}
                       placeholder="Search notes..."
                       aria-label="Search saved notes"
-                      className="w-full h-9 pl-8 pr-3 rounded-full bg-white dark:bg-[#21242B] text-xs text-[#0B0B0D] dark:text-white placeholder:text-[#8E96A4] focus:outline-none focus:ring-2 focus:ring-[var(--accent)]/20"
+                      className="w-full h-9 pl-8 pr-8 rounded-full bg-white dark:bg-[#21242B] text-xs text-[#0B0B0D] dark:text-white placeholder:text-[#8E96A4] shadow-[0_1px_4px_rgba(15,23,42,0.04)] focus:outline-none focus:ring-2 focus:ring-[var(--accent)]/20"
                     />
+                    {noteSearch && (
+                      <button
+                        type="button"
+                        aria-label="Clear note search"
+                        onClick={() => setNoteSearch('')}
+                        className="absolute right-2.5 top-1/2 -translate-y-1/2 text-[#8E96A4] hover:text-[#0B0B0D] dark:hover:text-white"
+                      >
+                        <X className="w-3.5 h-3.5" />
+                      </button>
+                    )}
                   </div>
                   <motion.button
                     type="button"
@@ -738,59 +1069,209 @@ export function QuickNotesWidget({
                   </motion.button>
                 </div>
 
-                {visibleNotes.length === 0 ? (
-                  <div className="rounded-[18px] bg-white/80 dark:bg-[#21242B]/70 px-4 py-6 text-center text-xs text-[#7A818D] dark:text-[#9CA3AF]">
-                    {state.notes.length === 0 ? 'Create your first note.' : 'No matching notes.'}
-                  </div>
-                ) : (
-                  <div className="space-y-1.5 max-h-[340px] overflow-y-auto pr-0.5">
-                    {visibleNotes.map((doc) => {
-                      const isActive = activeNote?.id === doc.id;
-                      const noteLabel = doc.title || 'Untitled note';
-                      return (
-                        <div
-                          key={doc.id}
-                          className={`w-full rounded-[18px] p-2.5 pl-3 flex items-center gap-1.5 transition-all ${
-                            isActive
-                              ? 'bg-white dark:bg-[#242832] ring-1 ring-[var(--accent)]/40 shadow-[0_4px_12px_rgba(15,23,42,0.06)]'
-                              : 'bg-white/70 dark:bg-[#21242B]/70 hover:bg-white dark:hover:bg-[#242832]'
+                {/* Note category, pinned, and color filter bar */}
+                {state.notes.length > 0 && (
+                  <div className="space-y-2">
+                    <div className="flex items-center gap-1.5">
+                      <select
+                        aria-label="Filter notes by category"
+                        value={noteCategoryFilter}
+                        onChange={(e) => setNoteCategoryFilter(e.target.value as ReminderCategory | 'all')}
+                        className="flex-1 min-w-0 h-8 px-3 rounded-full bg-white dark:bg-[#21242B] text-[11px] font-semibold text-[#374151] dark:text-[#E5E7EB] shadow-[0_1px_4px_rgba(15,23,42,0.04)] focus:outline-none focus:ring-2 focus:ring-[var(--accent)]/20"
+                      >
+                        <option value="all">All categories</option>
+                        {REMINDER_CATEGORY_OPTIONS.map((cat) => (
+                          <option key={cat.id} value={cat.id}>
+                            {cat.label}
+                          </option>
+                        ))}
+                      </select>
+                      <button
+                        type="button"
+                        onClick={() => setNotePinnedOnly((prev) => !prev)}
+                        aria-pressed={notePinnedOnly}
+                        className={`h-8 px-2.5 rounded-full text-[11px] font-semibold inline-flex items-center gap-1 shrink-0 transition-colors ${
+                          notePinnedOnly
+                            ? 'bg-[var(--accent)] text-[var(--accent-foreground)]'
+                            : 'bg-white dark:bg-[#21242B] text-[#6B7280] dark:text-[#9CA3AF] hover:text-[var(--accent)]'
+                        }`}
+                      >
+                        <Pin className={`w-3 h-3 ${notePinnedOnly ? 'fill-current' : ''}`} />
+                        <span>Pinned ({pinnedNotesCount})</span>
+                      </button>
+                    </div>
+                    <div className="flex items-center justify-between gap-2 px-0.5">
+                      <div className="flex items-center gap-1.5" role="group" aria-label="Filter notes by color">
+                        <button
+                          type="button"
+                          onClick={() => setNoteColorFilter('all')}
+                          className={`px-2 py-0.5 rounded-full text-[10px] font-semibold transition-colors ${
+                            noteColorFilter === 'all'
+                              ? 'bg-[#0B0B0D] text-white dark:bg-white dark:text-[#0B0B0D]'
+                              : 'bg-white dark:bg-[#21242B] text-[#6B7280] dark:text-[#9CA3AF]'
                           }`}
                         >
-                          <button
-                            type="button"
-                            onClick={() => setActiveNoteId(doc.id)}
-                            className="flex-1 min-w-0 text-left"
-                          >
-                            <div className="flex items-center justify-between gap-2">
-                              <div className="flex items-center gap-2 min-w-0">
+                          All
+                        </button>
+                        {NOTE_COLOR_OPTIONS.map((opt) => {
+                          const active = noteColorFilter === opt.id;
+                          return (
+                            <button
+                              key={opt.id}
+                              type="button"
+                              aria-label={`Filter notes by ${opt.label} tag`}
+                              aria-pressed={active}
+                              onClick={() => setNoteColorFilter(active ? 'all' : opt.id)}
+                              className={`w-4 h-4 rounded-full transition-transform ${opt.dotClass} ${
+                                active
+                                  ? 'scale-125 ring-2 ring-offset-1 ring-[#0B0B0D]/40 dark:ring-white/60'
+                                  : 'opacity-60 hover:opacity-100'
+                              }`}
+                            />
+                          );
+                        })}
+                      </div>
+                      {hasActiveNoteFilters && (
+                        <button
+                          type="button"
+                          onClick={resetNoteFilters}
+                          className="text-[10.5px] font-semibold text-[var(--accent)] hover:underline whitespace-nowrap"
+                        >
+                          Reset
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                )}
+
+                {visibleNotes.length === 0 ? (
+                  <div className="rounded-[18px] bg-white/80 dark:bg-[#21242B]/70 px-4 py-6 text-center space-y-2 text-xs text-[#7A818D] dark:text-[#9CA3AF]">
+                    <p>{state.notes.length === 0 ? 'Create your first note.' : 'No notes match your filters.'}</p>
+                    {state.notes.length > 0 && hasActiveNoteFilters && (
+                      <button
+                        type="button"
+                        onClick={resetNoteFilters}
+                        className="inline-flex items-center px-3 py-1 rounded-full bg-white dark:bg-[#2A2F3A] text-[11px] font-semibold text-[var(--accent)] shadow-[0_1px_4px_rgba(15,23,42,0.06)]"
+                      >
+                        Clear filters
+                      </button>
+                    )}
+                  </div>
+                ) : (
+                  <div className="space-y-2.5 max-h-[340px] overflow-y-auto p-0.5">
+                    {(
+                      [
+                        ...(pinnedVisibleNotes.length > 0
+                          ? [{ key: 'pinned', label: 'Pinned', count: pinnedVisibleNotes.length, items: pinnedVisibleNotes }]
+                          : []),
+                        ...(unpinnedVisibleNotes.length > 0
+                          ? [{ key: 'other', label: 'Notes', count: unpinnedVisibleNotes.length, items: unpinnedVisibleNotes }]
+                          : []),
+                      ] as const
+                    ).map((group) => (
+                      <div key={group.key} className="space-y-1.5">
+                        {pinnedVisibleNotes.length > 0 && unpinnedVisibleNotes.length > 0 && (
+                          <div className="flex items-center gap-1 px-1 text-[10px] font-bold uppercase tracking-wider text-[#7A818D] dark:text-[#9CA3AF]">
+                            {group.key === 'pinned' && <Pin className="w-2.5 h-2.5 text-[var(--accent)]" />}
+                            <span>{group.label}</span>
+                            <span className="font-mono-num text-[#9CA3AF]">({group.count})</span>
+                          </div>
+                        )}
+                        {group.items.map((doc) => {
+                          const isActive = activeNote?.id === doc.id;
+                          const noteLabel = doc.title || 'Untitled note';
+                          const categoryLabel =
+                            REMINDER_CATEGORY_OPTIONS.find((opt) => opt.id === doc.category)?.label ?? 'General';
+                          return (
+                            <motion.div
+                              layout
+                              key={doc.id}
+                              transition={LIQUID_SPRING}
+                              className={`relative w-full rounded-[18px] p-2.5 flex items-center gap-1 transition-all ${
+                                doc.pinned ? 'pl-3.5' : 'pl-3'
+                              } ${
+                                isActive
+                                  ? 'bg-white dark:bg-[#242832] ring-1 ring-[var(--accent)]/40 shadow-[0_4px_12px_rgba(15,23,42,0.06)]'
+                                  : 'bg-white/70 dark:bg-[#21242B]/70 hover:bg-white dark:hover:bg-[#242832]'
+                              }`}
+                            >
+                              {doc.pinned && (
                                 <span
-                                  className={`w-2 h-2 rounded-full shrink-0 ${getColorDotClass(doc.color)}`}
+                                  aria-hidden="true"
+                                  className="absolute left-0 top-2.5 bottom-2.5 w-[3px] rounded-r-full bg-[var(--accent)]"
                                 />
-                                <span className="text-[12.5px] font-bold text-[#0B0B0D] dark:text-white truncate">
-                                  {noteLabel}
-                                </span>
+                              )}
+                              <button
+                                type="button"
+                                onClick={() => setActiveNoteId(doc.id)}
+                                className="flex-1 min-w-0 text-left"
+                              >
+                                <div className="flex items-center gap-2 min-w-0">
+                                  <span
+                                    className={`w-2 h-2 rounded-full shrink-0 ${getColorDotClass(doc.color)}`}
+                                  />
+                                  <span className="text-[12.5px] font-bold text-[#0B0B0D] dark:text-white truncate">
+                                    {noteLabel}
+                                  </span>
+                                </div>
+                                <p className="text-[11px] text-[#7A818D] dark:text-[#9CA3AF] truncate mt-1">
+                                  {doc.content.trim() || 'Empty note'}
+                                </p>
+                                <div className="flex items-center gap-1.5 mt-1">
+                                  <span className="px-1.5 py-0.5 rounded-full bg-[#F4F5F6] dark:bg-[#17191D] text-[9.5px] font-semibold text-[#525866] dark:text-[#D1D5DB]">
+                                    {categoryLabel}
+                                  </span>
+                                </div>
+                              </button>
+                              <div className="flex items-center gap-0.5 shrink-0">
+                                <button
+                                  type="button"
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    setState((prev) => togglePinQuickNoteDoc(prev, doc.id));
+                                    setSavedStamp(Date.now());
+                                  }}
+                                  aria-label={doc.pinned ? `Unpin note ${noteLabel}` : `Pin note ${noteLabel} to top`}
+                                  aria-pressed={doc.pinned}
+                                  title={doc.pinned ? 'Unpin from top' : 'Pin to top'}
+                                  className={`w-7 h-7 rounded-full flex items-center justify-center shrink-0 transition-colors ${
+                                    doc.pinned
+                                      ? 'bg-[var(--accent-soft)] text-[var(--accent)]'
+                                      : 'text-[#8E96A4] hover:text-[var(--accent)] hover:bg-[var(--accent-soft)]'
+                                  }`}
+                                >
+                                  <Pin className={`w-3.5 h-3.5 ${doc.pinned ? 'fill-current' : ''}`} />
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    handleEditNoteCard(doc.id);
+                                  }}
+                                  aria-label={`Edit note ${noteLabel}`}
+                                  title="Edit note"
+                                  className="w-7 h-7 rounded-full flex items-center justify-center shrink-0 text-[#8E96A4] hover:text-[var(--accent)] hover:bg-[var(--accent-soft)] transition-colors"
+                                >
+                                  <Edit3 className="w-3.5 h-3.5" />
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    handleDeleteNote(doc.id);
+                                  }}
+                                  aria-label={`Delete note ${noteLabel}`}
+                                  title="Delete note"
+                                  className="w-7 h-7 rounded-full flex items-center justify-center shrink-0 text-[#8E96A4] hover:text-red-600 dark:hover:text-red-400 hover:bg-red-50 dark:hover:bg-red-500/15 transition-colors"
+                                >
+                                  <Trash2 className="w-3.5 h-3.5" />
+                                </button>
                               </div>
-                              {doc.pinned && <Pin className="w-3 h-3 text-[var(--accent)] shrink-0" />}
-                            </div>
-                            <p className="text-[11px] text-[#7A818D] dark:text-[#9CA3AF] truncate mt-1">
-                              {doc.content.trim() || 'Empty note'}
-                            </p>
-                          </button>
-                          <button
-                            type="button"
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              handleDeleteNote(doc.id);
-                            }}
-                            aria-label={`Delete note ${noteLabel}`}
-                            title="Delete note"
-                            className="w-8 h-8 rounded-full flex items-center justify-center shrink-0 text-[#8E96A4] hover:text-red-600 dark:hover:text-red-400 hover:bg-red-50 dark:hover:bg-red-500/15 transition-colors"
-                          >
-                            <Trash2 className="w-3.5 h-3.5" />
-                          </button>
-                        </div>
-                      );
-                    })}
+                            </motion.div>
+                          );
+                        })}
+                      </div>
+                    ))}
                   </div>
                 )}
 
@@ -828,23 +1309,50 @@ export function QuickNotesWidget({
                     </button>
                   </div>
                 ) : (
-                  <div className="rounded-[22px] bg-white dark:bg-[#21242B] p-4 space-y-3 shadow-[0_2px_10px_rgba(15,23,42,0.04)]">
+                  <div
+                    ref={noteEditorRef}
+                    className="rounded-[22px] bg-white dark:bg-[#21242B] p-4 space-y-3 shadow-[0_2px_10px_rgba(15,23,42,0.04)]"
+                  >
                     <div className="flex flex-wrap items-center justify-between gap-2 pb-2.5 border-b border-[#F0F1F4] dark:border-white/[0.06]">
-                      <input
-                        value={activeNote.title}
-                        maxLength={MAX_NOTE_TITLE_LENGTH}
-                        onChange={(e) => {
-                          setState((prev) =>
-                            updateQuickNoteDoc(prev, activeNote.id, { title: e.target.value })
-                          );
-                          setSavedStamp(Date.now());
-                        }}
-                        aria-label="Note title"
-                        placeholder="Note title..."
-                        className="flex-1 min-w-[140px] bg-transparent text-[15px] font-bold tracking-tight text-[#0B0B0D] dark:text-white focus:outline-none"
-                      />
+                      <div className="flex-1 min-w-[160px] flex items-center gap-1.5 rounded-xl px-2.5 py-1.5 bg-[#F8F9FA] dark:bg-[#17191D]/60 hover:bg-[#F4F5F6] dark:hover:bg-[#17191D] focus-within:bg-[#F4F5F6] dark:focus-within:bg-[#17191D] focus-within:ring-2 focus-within:ring-[var(--accent)]/25 transition-all">
+                        <Edit3 className="w-3.5 h-3.5 text-[#8E96A4] shrink-0" aria-hidden="true" />
+                        <input
+                          ref={noteTitleInputRef}
+                          value={activeNote.title}
+                          maxLength={MAX_NOTE_TITLE_LENGTH}
+                          onChange={(e) => {
+                            setState((prev) =>
+                              updateQuickNoteDoc(prev, activeNote.id, { title: e.target.value })
+                            );
+                            setSavedStamp(Date.now());
+                          }}
+                          aria-label="Note title"
+                          placeholder="Note title..."
+                          className="w-full min-w-0 bg-transparent text-[15px] font-bold tracking-tight text-[#0B0B0D] dark:text-white focus:outline-none"
+                        />
+                      </div>
 
-                      <div className="flex items-center gap-1.5">
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <select
+                          aria-label="Note category"
+                          value={activeNote.category}
+                          onChange={(e) => {
+                            setState((prev) =>
+                              updateQuickNoteDoc(prev, activeNote.id, {
+                                category: e.target.value as ReminderCategory,
+                              })
+                            );
+                            setSavedStamp(Date.now());
+                          }}
+                          className="h-8 px-2.5 rounded-full bg-[#F4F5F6] dark:bg-[#17191D] text-[11px] font-semibold text-[#374151] dark:text-[#E5E7EB] focus:outline-none focus:ring-2 focus:ring-[var(--accent)]/25"
+                        >
+                          {REMINDER_CATEGORY_OPTIONS.map((cat) => (
+                            <option key={cat.id} value={cat.id}>
+                              {cat.label}
+                            </option>
+                          ))}
+                        </select>
+
                         <div className="flex items-center gap-1 px-2 py-1 rounded-full bg-[#F4F5F6] dark:bg-[#17191D]">
                           {NOTE_COLOR_OPTIONS.map((opt) => (
                             <button
@@ -872,14 +1380,17 @@ export function QuickNotesWidget({
                             setState((prev) => togglePinQuickNoteDoc(prev, activeNote.id));
                             setSavedStamp(Date.now());
                           }}
-                          aria-label={activeNote.pinned ? 'Unpin note' : 'Pin note'}
-                          className={`w-8 h-8 rounded-full flex items-center justify-center transition-colors ${
+                          aria-label={activeNote.pinned ? 'Unpin note from top' : 'Pin note to top'}
+                          aria-pressed={activeNote.pinned}
+                          title={activeNote.pinned ? 'Unpin from top' : 'Pin to top'}
+                          className={`h-8 px-2.5 rounded-full inline-flex items-center gap-1 text-[11px] font-semibold transition-colors ${
                             activeNote.pinned
-                              ? 'bg-[var(--accent-soft)] text-[var(--accent)]'
+                              ? 'bg-[var(--accent)] text-[var(--accent-foreground)]'
                               : 'bg-[#F4F5F6] dark:bg-[#17191D] text-[#6B7280] hover:text-[var(--accent)]'
                           }`}
                         >
-                          <Pin className="w-3.5 h-3.5" />
+                          <Pin className={`w-3.5 h-3.5 ${activeNote.pinned ? 'fill-current' : ''}`} />
+                          <span className="hidden sm:inline">{activeNote.pinned ? 'Pinned' : 'Pin'}</span>
                         </button>
                         <button
                           type="button"
@@ -916,6 +1427,7 @@ export function QuickNotesWidget({
                       Note body text
                     </label>
                     <textarea
+                      ref={noteBodyRef}
                       id={`quick-notepad-${storageKey}`}
                       rows={8}
                       maxLength={MAX_NOTEPAD_LENGTH}
@@ -927,13 +1439,14 @@ export function QuickNotesWidget({
                         setSavedStamp(Date.now());
                       }}
                       placeholder="Write daily notes, order memos, supplier numbers, or follow-ups..."
-                      className="w-full bg-transparent text-[13.5px] leading-relaxed text-[#0B0B0D] dark:text-white placeholder:text-[#8E96A4] resize-y focus:outline-none"
+                      className="w-full rounded-xl p-3 bg-[#F8F9FA]/70 dark:bg-[#17191D]/45 hover:bg-[#F4F5F6] dark:hover:bg-[#17191D]/65 focus:bg-[#F4F5F6] dark:focus:bg-[#17191D]/80 text-[13.5px] leading-relaxed text-[#0B0B0D] dark:text-white placeholder:text-[#8E96A4] resize-y focus:outline-none focus:ring-2 focus:ring-[var(--accent)]/20 transition-all"
                     />
 
                     <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-[#F0F1F4] dark:border-white/[0.06] text-[11px] text-[#7A818D] dark:text-[#9CA3AF]">
                       <span className="font-mono-num">
                         {activeNoteStats.words} word{activeNoteStats.words === 1 ? '' : 's'} ·{' '}
                         {activeNoteStats.chars}/{MAX_NOTEPAD_LENGTH} chars
+                        {savedStamp ? ' · Auto-saved' : ''}
                       </span>
                       {copiedStamp ? (
                         <span className="font-semibold text-emerald-600 dark:text-emerald-400">

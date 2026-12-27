@@ -83,6 +83,7 @@ import {
   preparePaymentCollectionStatementData,
 } from '../../utils/statementPdfBuilder';
 import { BrandLogo, EmptyState, Modal, SectionHeader, StatCard, StatusText, UserAvatar } from '../../components/ui/Primitives';
+import { ExpandableMobileCard } from '../../components/ui/ExpandableMobileCard';
 import { resolveEffectiveAvatarUrl } from '../../utils/profileUtils';
 import { ConfirmDeleteModal } from '../../components/ui/ConfirmDeleteModal';
 import { DeliveryLocationPicker } from '../../components/maps/GoogleMapsWidgets';
@@ -851,7 +852,30 @@ export function AdminPaymentsView({
                         {selectedQueueOrder.items.reduce((s, it) => s + it.quantity, 0)} total qty
                       </span>
                     </div>
-                    <div className="overflow-x-auto">
+                    <div className="md:hidden p-2.5 space-y-2">
+                      {selectedQueueOrder.items.map((item, idx) => (
+                        <ExpandableMobileCard
+                          key={`m-${selectedQueueOrder.id}-${item.productId}`}
+                          index={idx}
+                          title={item.productName}
+                          subtitle={item.sku}
+                          primaryValue={formatCurrency(item.lineTotal, sym)}
+                          primarySub={`${item.quantity} ${item.unitType}`}
+                          details={[
+                            { label: 'Quantity', value: `${item.quantity} ${item.unitType}` },
+                            { label: 'Unit Price', value: formatCurrency(item.unitPrice, sym), align: 'right' },
+                            { label: 'Line Total', value: formatCurrency(item.lineTotal, sym), fullWidth: true },
+                          ]}
+                        />
+                      ))}
+                      <div className="flex items-center justify-between px-3 py-2.5 rounded-xl bg-[#F7F8FA] dark:bg-[#22252B] text-xs font-semibold">
+                        <span>Order Total Amount</span>
+                        <span className="font-mono-num font-bold text-sm">
+                          {formatCurrency(selectedQueueState.total, sym)}
+                        </span>
+                      </div>
+                    </div>
+                    <div className="hidden md:block overflow-x-auto">
                       <table className="w-full text-xs">
                         <thead>
                           <tr className="bg-[#F7F8FA] dark:bg-[#22252B] text-[#858B95] text-left">
@@ -1231,7 +1255,7 @@ export function AdminPaymentsView({
                     <th className="pb-3 font-medium text-right">Actions</th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-[#E9EBEF] dark:divide-[#30333A]">
+                <tbody className="divide-y divide-[#E9EBEF] dark:divide-[#30333A] finance-tbody-stagger">
                   {filteredPayments.map((row) => {
                     const p = row.payment;
                     const payShop = users.find((u) => u.uid === p.shopId);
@@ -1531,7 +1555,7 @@ export function AdminPaymentsView({
                   <th className="pb-3 font-medium text-right">Statement</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-[#E9EBEF] dark:divide-[#30333A]">
+              <tbody className="divide-y divide-[#E9EBEF] dark:divide-[#30333A] finance-tbody-stagger">
                 {filteredAllOrders.map((ord) => {
                   const st = getOrderPaymentCollectionState(ord);
                   const ordShop = users.find((u) => u.uid === ord.shopId);
@@ -2054,42 +2078,31 @@ export function AdminExpensesView() {
           </div>
         </div>
 
-        <div className="lg:col-span-7 card-shell p-5 overflow-x-auto">
+        <div className="lg:col-span-7 card-shell p-4 sm:p-5">
           <h3 className="text-sm font-semibold mb-3">Expense Ledger</h3>
-          <table className="w-full text-sm">
-            <thead>
-              <tr className="border-b border-[#E9EBEF] dark:border-[#30333A] text-left text-xs text-[#858B95]">
-                <th className="pb-3 font-medium">TXN / Date</th>
-                <th className="pb-3 font-medium">Category</th>
-                <th className="pb-3 font-medium">Description</th>
-                <th className="pb-3 font-medium text-right">Amount</th>
-                <th className="pb-3 font-medium text-right">Action</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-[#E9EBEF] dark:divide-[#30333A]">
-              {filtered.length === 0 ? (
-                <tr>
-                  <td colSpan={5} className="py-10 text-center text-xs text-[#858B95]">
-                    No operating expenses recorded for {formatCalendarFilterLabel(calendarFilter)}.
-                  </td>
-                </tr>
-              ) : (
-                filtered.map((exp) => (
-                <tr key={exp.id} className={exp.reversed ? 'opacity-50 line-through' : ''}>
-                  <td className="py-3 pr-3">
-                    <div className="font-mono-num text-xs font-medium">{exp.transactionId}</div>
-                    <div className="text-[11px] text-[#858B95]">{new Date(exp.createdAt).toLocaleDateString('en-IN')}</div>
-                  </td>
-                  <td className="py-3 pr-3 text-xs">
-                    <div className="font-medium">{exp.category}</div>
-                    <div className="text-[#858B95] capitalize">{exp.source}</div>
-                  </td>
-                  <td className="py-3 pr-3 text-xs">{exp.description}</td>
-                  <td className="py-3 pr-3 text-right font-mono-num font-medium">
-                    {formatCurrency(exp.amount, settings.currencySymbol)}
-                  </td>
-                  <td className="py-3 text-right whitespace-nowrap">
-                    <div className="inline-flex items-center gap-1">
+          <div className="md:hidden space-y-2.5">
+            {filtered.length === 0 ? (
+              <div className="py-8 text-center text-xs text-[#858B95]">
+                No operating expenses recorded for {formatCalendarFilterLabel(calendarFilter)}.
+              </div>
+            ) : (
+              filtered.map((exp, idx) => (
+                <ExpandableMobileCard
+                  key={`m-exp-${exp.id}`}
+                  index={idx}
+                  className={exp.reversed ? 'opacity-60' : ''}
+                  title={exp.category}
+                  subtitle={`${exp.transactionId} · ${new Date(exp.createdAt).toLocaleDateString('en-IN')}`}
+                  badge={exp.reversed ? <span className="text-[10px] font-semibold text-red-500">Reversed</span> : undefined}
+                  primaryValue={formatCurrency(exp.amount, settings.currencySymbol)}
+                  primarySub={exp.source}
+                  details={[
+                    { label: 'Description', value: exp.description || '—', fullWidth: true },
+                    { label: 'Channel', value: <span className="capitalize">{exp.source}</span> },
+                    { label: 'Method', value: exp.paymentMethod || 'Cash', align: 'right' },
+                  ]}
+                  actions={
+                    <>
                       <button
                         type="button"
                         onClick={() => {
@@ -2103,39 +2116,117 @@ export function AdminExpensesView() {
                           });
                           setModalOpen(true);
                         }}
-                        aria-label={`Edit expense ${exp.transactionId}`}
-                        title="Edit Expense"
-                        className="p-1.5 rounded-lg border border-[#E9EBEF] dark:border-[#30333A] hover:border-[var(--accent)]"
+                        className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl text-xs font-medium border border-[#E9EBEF] dark:border-[#30333A]"
                       >
                         <Edit3 className="w-3.5 h-3.5" />
+                        Edit
                       </button>
                       {!exp.reversed && (
                         <button
                           type="button"
                           onClick={() => void reverseExpense(exp.id, 'Reversed from Expenses ledger')}
-                          aria-label={`Reverse expense ${exp.transactionId}`}
-                          title="Reverse Expense"
-                          className="p-1.5 rounded-lg border border-[#E9EBEF] dark:border-[#30333A] text-amber-600 hover:border-amber-500"
+                          className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl text-xs font-medium border border-amber-200 dark:border-amber-500/30 text-amber-600"
                         >
                           <RotateCcw className="w-3.5 h-3.5" />
+                          Reverse
                         </button>
                       )}
                       <button
                         type="button"
                         onClick={() => setDeleteExpTarget(exp)}
-                        aria-label={`Delete expense ${exp.transactionId}`}
-                        title="Delete Expense"
-                        className="p-1.5 rounded-lg border border-[#E9EBEF] dark:border-[#30333A] hover:border-red-500 text-red-600"
+                        className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl text-xs font-medium border border-red-200 dark:border-red-500/30 text-red-600"
                       >
                         <Trash2 className="w-3.5 h-3.5" />
+                        Delete
                       </button>
-                    </div>
-                  </td>
+                    </>
+                  }
+                />
+              ))
+            )}
+          </div>
+          <div className="hidden md:block overflow-x-auto">
+            <table className="w-full text-sm">
+              <thead>
+                <tr className="border-b border-[#E9EBEF] dark:border-[#30333A] text-left text-xs text-[#858B95]">
+                  <th className="pb-3 font-medium">TXN / Date</th>
+                  <th className="pb-3 font-medium">Category</th>
+                  <th className="pb-3 font-medium">Description</th>
+                  <th className="pb-3 font-medium text-right">Amount</th>
+                  <th className="pb-3 font-medium text-right">Action</th>
                 </tr>
-                ))
-              )}
-            </tbody>
-          </table>
+              </thead>
+              <tbody className="divide-y divide-[#E9EBEF] dark:divide-[#30333A] finance-tbody-stagger">
+                {filtered.length === 0 ? (
+                  <tr>
+                    <td colSpan={5} className="py-10 text-center text-xs text-[#858B95]">
+                      No operating expenses recorded for {formatCalendarFilterLabel(calendarFilter)}.
+                    </td>
+                  </tr>
+                ) : (
+                  filtered.map((exp) => (
+                  <tr key={exp.id} className={exp.reversed ? 'opacity-50 line-through' : ''}>
+                    <td className="py-3 pr-3">
+                      <div className="font-mono-num text-xs font-medium">{exp.transactionId}</div>
+                      <div className="text-[11px] text-[#858B95]">{new Date(exp.createdAt).toLocaleDateString('en-IN')}</div>
+                    </td>
+                    <td className="py-3 pr-3 text-xs">
+                      <div className="font-medium">{exp.category}</div>
+                      <div className="text-[#858B95] capitalize">{exp.source}</div>
+                    </td>
+                    <td className="py-3 pr-3 text-xs">{exp.description}</td>
+                    <td className="py-3 pr-3 text-right font-mono-num font-medium">
+                      {formatCurrency(exp.amount, settings.currencySymbol)}
+                    </td>
+                    <td className="py-3 text-right whitespace-nowrap">
+                      <div className="inline-flex items-center gap-1">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setEditingExp(exp);
+                            setForm({
+                              category: exp.category,
+                              amount: String(exp.amount),
+                              description: exp.description,
+                              paymentMethod: exp.paymentMethod || 'Cash',
+                              source: exp.source,
+                            });
+                            setModalOpen(true);
+                          }}
+                          aria-label={`Edit expense ${exp.transactionId}`}
+                          title="Edit Expense"
+                          className="p-1.5 rounded-lg border border-[#E9EBEF] dark:border-[#30333A] hover:border-[var(--accent)]"
+                        >
+                          <Edit3 className="w-3.5 h-3.5" />
+                        </button>
+                        {!exp.reversed && (
+                          <button
+                            type="button"
+                            onClick={() => void reverseExpense(exp.id, 'Reversed from Expenses ledger')}
+                            aria-label={`Reverse expense ${exp.transactionId}`}
+                            title="Reverse Expense"
+                            className="p-1.5 rounded-lg border border-[#E9EBEF] dark:border-[#30333A] text-amber-600 hover:border-amber-500"
+                          >
+                            <RotateCcw className="w-3.5 h-3.5" />
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          onClick={() => setDeleteExpTarget(exp)}
+                          aria-label={`Delete expense ${exp.transactionId}`}
+                          title="Delete Expense"
+                          className="p-1.5 rounded-lg border border-[#E9EBEF] dark:border-[#30333A] hover:border-red-500 text-red-600"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
+                    </td>
+                  </tr>
+                  ))
+                )}
+              </tbody>
+            </table>
+          </div>
         </div>
       </div>
 
@@ -2277,15 +2368,96 @@ export function AdminFinancialReportsView() {
     { name: 'Combined', Revenue: metrics.combinedRevenue, Cash: metrics.combinedCashReceived, Profit: metrics.combinedNetProfit },
   ];
 
-  const rows: [string, number, number, number][] = [
-    ['Recognized Revenue', metrics.online.recognizedRevenue, metrics.offline.recognizedRevenue, metrics.combinedRevenue],
-    ['Cash Collected', metrics.online.cashReceived, metrics.offline.cashReceived, metrics.combinedCashReceived],
-    ['Outstanding Receivables', metrics.online.outstandingReceivables, metrics.offline.outstandingReceivables, metrics.combinedOutstanding],
-    ['Cost of Goods Sold (COGS)', metrics.online.costOfGoodsSold, metrics.offline.costOfGoodsSold, metrics.combinedCogs],
-    ['Gross Profit', metrics.online.grossProfit, metrics.offline.grossProfit, metrics.combinedGrossProfit],
-    ['Operating Expenses', metrics.online.operatingExpenses, metrics.offline.operatingExpenses, metrics.combinedExpenses],
-    ['Net Profit', metrics.online.netProfit, metrics.offline.netProfit, metrics.combinedNetProfit],
+  const rows: Array<{
+    label: string;
+    category: string;
+    online: number;
+    offline: number;
+    combined: number;
+    mode: 'split' | 'margin';
+    emphasis?: 'subtotal' | 'total';
+  }> = [
+    {
+      label: 'Recognized Revenue',
+      category: 'Accrual',
+      online: metrics.online.recognizedRevenue,
+      offline: metrics.offline.recognizedRevenue,
+      combined: metrics.combinedRevenue,
+      mode: 'split',
+    },
+    {
+      label: 'Cash Collected',
+      category: 'Cash Flow',
+      online: metrics.online.cashReceived,
+      offline: metrics.offline.cashReceived,
+      combined: metrics.combinedCashReceived,
+      mode: 'split',
+    },
+    {
+      label: 'Outstanding Receivables',
+      category: 'Due',
+      online: metrics.online.outstandingReceivables,
+      offline: metrics.offline.outstandingReceivables,
+      combined: metrics.combinedOutstanding,
+      mode: 'split',
+    },
+    {
+      label: 'Cost of Goods Sold (COGS)',
+      category: 'Direct Cost',
+      online: metrics.online.costOfGoodsSold,
+      offline: metrics.offline.costOfGoodsSold,
+      combined: metrics.combinedCogs,
+      mode: 'margin',
+    },
+    {
+      label: 'Gross Profit',
+      category: 'Subtotal',
+      online: metrics.online.grossProfit,
+      offline: metrics.offline.grossProfit,
+      combined: metrics.combinedGrossProfit,
+      mode: 'margin',
+      emphasis: 'subtotal',
+    },
+    {
+      label: 'Operating Expenses',
+      category: 'Expense',
+      online: metrics.online.operatingExpenses,
+      offline: metrics.offline.operatingExpenses,
+      combined: metrics.combinedExpenses,
+      mode: 'margin',
+    },
+    {
+      label: 'Net Profit',
+      category: 'Bottom Line',
+      online: metrics.online.netProfit,
+      offline: metrics.offline.netProfit,
+      combined: metrics.combinedNetProfit,
+      mode: 'margin',
+      emphasis: 'total',
+    },
   ];
+
+  const netMarginPct =
+    metrics.combinedRevenue > 0
+      ? Math.round((metrics.combinedNetProfit / metrics.combinedRevenue) * 1000) / 10
+      : 0;
+  const collectionRatePct =
+    metrics.combinedRevenue > 0
+      ? Math.round((metrics.combinedCashReceived / metrics.combinedRevenue) * 1000) / 10
+      : 0;
+
+  const getRowRatioInfo = (row: (typeof rows)[number]): { label: string; barPct: number } => {
+    if (row.mode === 'margin') {
+      const pct =
+        metrics.combinedRevenue > 0
+          ? Math.round((row.combined / metrics.combinedRevenue) * 1000) / 10
+          : 0;
+      return { label: `${pct}% of rev`, barPct: Math.max(0, Math.min(100, Math.abs(pct))) };
+    }
+    const onlinePct =
+      row.combined > 0 ? Math.round((Math.max(0, row.online) / row.combined) * 100) : 0;
+    return { label: `${onlinePct}% online`, barPct: Math.max(0, Math.min(100, onlinePct)) };
+  };
 
   const exportFileSlug = calendarFilter.preset === 'custom'
     ? `${calendarFilter.startDate || 'start'}-to-${calendarFilter.endDate || 'end'}`
@@ -2304,7 +2476,7 @@ export function AdminFinancialReportsView() {
                 exportRowsToCsv(
                   `financial-pnl-${exportFileSlug}.csv`,
                   ['Metric', 'Online', 'Offline', 'Combined'],
-                  rows.map(([label, a, b, c]) => [label, a, b, c])
+                  rows.map((r) => [r.label, r.online, r.offline, r.combined])
                 )
               }
               className="inline-flex items-center gap-2 px-4 py-2.5 text-sm font-medium rounded-xl border border-[#E9EBEF] dark:border-[#30333A] bg-white dark:bg-[#191B20]"
@@ -2341,49 +2513,239 @@ export function AdminFinancialReportsView() {
         ariaLabel="Financial reports calendar filter"
       />
 
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
-        <div className="lg:col-span-7 card-shell p-5 overflow-x-auto">
-          <h3 className="text-sm font-semibold mb-4">Profit & Loss Statement</h3>
-          <table className="w-full text-sm">
+      {/* Full-width Profit & Loss Statement Card */}
+      <div className="card-shell p-4 sm:p-6 space-y-5">
+        <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-2 pb-1 border-b border-[#E5E7EB] dark:border-white/[0.07]">
+          <div>
+            <h3 className="text-base sm:text-lg font-bold tracking-tight text-[#0B0B0D] dark:text-white">
+              Profit & Loss Statement
+            </h3>
+            <p className="text-xs text-[#6B7280] dark:text-[#9CA3AF] mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5">
+              <span>{periodLabel}</span>
+              <span aria-hidden="true">·</span>
+              <span className="font-mono-num">Net margin {netMarginPct}%</span>
+              <span aria-hidden="true">·</span>
+              <span className="font-mono-num">Collected {collectionRatePct}%</span>
+            </p>
+          </div>
+          <span className="text-xs font-medium text-[#6B7280] dark:text-[#9CA3AF]">
+            Currency {settings.currencySymbol}
+          </span>
+        </div>
+
+        {/* Mobile Highlight Summary Strip (zero horizontal scroll) */}
+        <div className="grid grid-cols-2 gap-2.5 md:hidden">
+          <div className="rounded-2xl bg-white dark:bg-[#1E2128] p-3.5 shadow-[0_1px_4px_rgba(15,23,42,0.04)] dark:shadow-none">
+            <div className="text-[11px] font-medium text-[#6B7280] dark:text-[#9CA3AF]">
+              Combined Revenue
+            </div>
+            <div className="text-[16px] font-bold font-mono-num text-[#0B0B0D] dark:text-white mt-0.5 truncate">
+              {formatCurrency(metrics.combinedRevenue, settings.currencySymbol)}
+            </div>
+          </div>
+          <div className="rounded-2xl bg-[var(--accent-soft)] p-3.5">
+            <div className="text-[11px] font-medium text-[var(--accent)]">
+              Combined Net Profit
+            </div>
+            <div
+              className={`text-[16px] font-bold font-mono-num mt-0.5 truncate ${
+                metrics.combinedNetProfit < 0
+                  ? 'text-red-600 dark:text-red-400'
+                  : 'text-[#0B0B0D] dark:text-white'
+              }`}
+            >
+              {formatCurrency(metrics.combinedNetProfit, settings.currencySymbol)}
+            </div>
+          </div>
+        </div>
+
+        {/* Mobile Zero-Scroll Stacked Statement Cards */}
+        <div
+          key={`pnl-mobile-${exportFileSlug}`}
+          className="space-y-2.5 md:hidden"
+          aria-label="Profit and loss mobile breakdown"
+        >
+          {rows.map((row, idx) => {
+            const isTotal = row.emphasis === 'total';
+            const isSubtotal = row.emphasis === 'subtotal';
+            const ratio = getRowRatioInfo(row);
+            return (
+              <div
+                key={row.label}
+                style={{ '--row-idx': idx } as React.CSSProperties}
+                className={`finance-row-stagger rounded-2xl p-3.5 space-y-2.5 transition-colors ${
+                  isTotal
+                    ? 'bg-[var(--accent-soft)] border border-[var(--accent-border)]'
+                    : isSubtotal
+                    ? 'bg-white dark:bg-[#20242C] border border-[#E6E8EE] dark:border-white/[0.08]'
+                    : 'bg-white dark:bg-[#1E2128]'
+                }`}
+              >
+                <div className="flex items-start justify-between gap-2">
+                  <div className="min-w-0">
+                    <div
+                      className={`text-[13.5px] leading-snug ${
+                        isTotal || isSubtotal
+                          ? 'font-bold text-[#0B0B0D] dark:text-white'
+                          : 'font-semibold text-[#17191C] dark:text-[#F3F4F6]'
+                      }`}
+                    >
+                      {row.label}
+                    </div>
+                    <div className="text-[11px] text-[#6B7280] dark:text-[#9CA3AF] mt-0.5 flex items-center gap-1.5">
+                      <span>{row.category}</span>
+                      <span aria-hidden="true">·</span>
+                      <span className="font-mono-num">{ratio.label}</span>
+                    </div>
+                  </div>
+                  <div className="text-right shrink-0">
+                    <div className="text-[10px] font-medium text-[#6B7280] dark:text-[#9CA3AF]">
+                      Combined
+                    </div>
+                    <div
+                      className={`text-[14.5px] font-bold font-mono-num ${
+                        row.combined < 0
+                          ? 'text-red-600 dark:text-red-400'
+                          : isTotal
+                          ? 'text-[var(--accent)]'
+                          : 'text-[#0B0B0D] dark:text-white'
+                      }`}
+                    >
+                      {formatCurrency(row.combined, settings.currencySymbol)}
+                    </div>
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-2 gap-2.5 pt-2 border-t border-black/[0.06] dark:border-white/[0.06]">
+                  <div className="min-w-0">
+                    <div className="text-[10.5px] font-medium text-[#6B7280] dark:text-[#9CA3AF]">
+                      Online
+                    </div>
+                    <div className="text-[13px] font-semibold font-mono-num text-[#17191C] dark:text-[#E5E7EB] truncate">
+                      {formatCurrency(row.online, settings.currencySymbol)}
+                    </div>
+                  </div>
+                  <div className="min-w-0 text-right">
+                    <div className="text-[10.5px] font-medium text-[#6B7280] dark:text-[#9CA3AF]">
+                      Offline
+                    </div>
+                    <div className="text-[13px] font-semibold font-mono-num text-[#17191C] dark:text-[#E5E7EB] truncate">
+                      {formatCurrency(row.offline, settings.currencySymbol)}
+                    </div>
+                  </div>
+                </div>
+
+                <div className="h-1.5 w-full rounded-full bg-black/[0.06] dark:bg-white/[0.08] overflow-hidden">
+                  <div
+                    className="h-full rounded-full bg-[var(--accent)] finance-bar-fill"
+                    style={{ width: `${ratio.barPct}%`, '--row-idx': idx } as React.CSSProperties}
+                  />
+                </div>
+              </div>
+            );
+          })}
+        </div>
+
+        {/* Desktop & Tablet Wide Statement Table */}
+        <div className="hidden md:block overflow-x-auto rounded-2xl bg-white dark:bg-[#191B20]">
+          <table className="w-full min-w-[680px] text-sm">
             <thead>
-              <tr className="border-b border-[#E9EBEF] dark:border-[#30333A] text-left text-xs text-[#858B95]">
-                <th className="pb-3 font-medium">Line Item</th>
-                <th className="pb-3 font-medium text-right">Online</th>
-                <th className="pb-3 font-medium text-right">Offline</th>
-                <th className="pb-3 font-medium text-right">Combined</th>
+              <tr className="border-b border-[#E9EBEF] dark:border-white/[0.08] text-left text-xs text-[#6B7280] dark:text-[#9CA3AF]">
+                <th className="py-3.5 pl-5 pr-4 font-semibold w-[32%]">Line Item</th>
+                <th className="py-3.5 px-4 font-semibold text-right w-[17%]">Online</th>
+                <th className="py-3.5 px-4 font-semibold text-right w-[17%]">Offline</th>
+                <th className="py-3.5 px-4 font-semibold text-right w-[18%]">Combined</th>
+                <th className="py-3.5 pl-4 pr-5 font-semibold text-right w-[16%]">Ratio / Share</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-[#E9EBEF] dark:divide-[#30333A]">
-              {rows.map(([label, online, offline, combined]) => {
-                const isBold = label === 'Gross Profit' || label === 'Net Profit';
+            <tbody
+              key={`pnl-desktop-${exportFileSlug}`}
+              className="divide-y divide-[#F0F1F4] dark:divide-white/[0.06]"
+            >
+              {rows.map((row, idx) => {
+                const isTotal = row.emphasis === 'total';
+                const isSubtotal = row.emphasis === 'subtotal';
+                const ratio = getRowRatioInfo(row);
                 return (
-                  <tr key={label} className={isBold ? 'font-semibold bg-[#F7F8FA]/60 dark:bg-[#22252B]/40' : ''}>
-                    <td className="py-3 pr-4">{label}</td>
-                    <td className="py-3 pr-4 text-right font-mono-num">{formatCurrency(online, settings.currencySymbol)}</td>
-                    <td className="py-3 pr-4 text-right font-mono-num">{formatCurrency(offline, settings.currencySymbol)}</td>
-                    <td className="py-3 text-right font-mono-num">{formatCurrency(combined, settings.currencySymbol)}</td>
+                  <tr
+                    key={row.label}
+                    style={{ '--row-idx': idx } as React.CSSProperties}
+                    className={`finance-row-stagger ${
+                      isTotal
+                        ? 'bg-[var(--accent-soft)] font-bold'
+                        : isSubtotal
+                        ? 'bg-[#F7F8FA] dark:bg-[#22252D] font-semibold'
+                        : 'hover:bg-[#FAFBFD] dark:hover:bg-[#1E2128]'
+                    }`}
+                  >
+                    <td className="py-4 pl-5 pr-4">
+                      <div className="flex items-baseline gap-2">
+                        <span className="text-[#0B0B0D] dark:text-white">{row.label}</span>
+                        <span className="text-[11px] font-normal text-[#7A818D] dark:text-[#9CA3AF]">
+                          {row.category}
+                        </span>
+                      </div>
+                    </td>
+                    <td className="py-4 px-4 text-right font-mono-num text-[#374151] dark:text-[#D1D5DB]">
+                      {formatCurrency(row.online, settings.currencySymbol)}
+                    </td>
+                    <td className="py-4 px-4 text-right font-mono-num text-[#374151] dark:text-[#D1D5DB]">
+                      {formatCurrency(row.offline, settings.currencySymbol)}
+                    </td>
+                    <td
+                      className={`py-4 px-4 text-right font-mono-num ${
+                        row.combined < 0
+                          ? 'text-red-600 dark:text-red-400'
+                          : isTotal
+                          ? 'text-[var(--accent)] font-bold'
+                          : 'text-[#0B0B0D] dark:text-white font-semibold'
+                      }`}
+                    >
+                      {formatCurrency(row.combined, settings.currencySymbol)}
+                    </td>
+                    <td className="py-4 pl-4 pr-5">
+                      <div className="flex flex-col items-end gap-1.5">
+                        <span className="text-[11.5px] font-mono-num text-[#525866] dark:text-[#9CA3AF] whitespace-nowrap">
+                          {ratio.label}
+                        </span>
+                        <div className="w-24 h-1.5 rounded-full bg-black/[0.06] dark:bg-white/[0.08] overflow-hidden">
+                          <div
+                            className="h-full rounded-full bg-[var(--accent)] finance-bar-fill"
+                            style={{ width: `${ratio.barPct}%`, '--row-idx': idx } as React.CSSProperties}
+                          />
+                        </div>
+                      </div>
+                    </td>
                   </tr>
                 );
               })}
             </tbody>
           </table>
         </div>
+      </div>
 
-        <div className="lg:col-span-5 card-shell p-5 space-y-3">
-          <h3 className="text-sm font-semibold">Channel Financial Comparison</h3>
-          <div className="h-72">
-            <ResponsiveContainer width="100%" height="100%">
-              <BarChart data={chartData}>
-                <CartesianGrid strokeDasharray="3 3" stroke="#E9EBEF" opacity={0.4} />
-                <XAxis dataKey="name" tick={{ fontSize: 12 }} />
-                <YAxis tick={{ fontSize: 11 }} />
-                <Tooltip formatter={(val) => formatCurrency(Number(val ?? 0), settings.currencySymbol)} />
-                <Bar dataKey="Revenue" fill={settings.accentColor || '#2563EB'} radius={[6, 6, 0, 0]} />
-                <Bar dataKey="Cash" fill="#10B981" radius={[6, 6, 0, 0]} />
-                <Bar dataKey="Profit" fill={darkenHex(settings.accentColor || '#2563EB', 0.24)} radius={[6, 6, 0, 0]} />
-              </BarChart>
-            </ResponsiveContainer>
-          </div>
+      {/* Full-width Channel Comparison Chart */}
+      <div className="card-shell p-4 sm:p-6 space-y-3">
+        <div className="flex items-center justify-between gap-2">
+          <h3 className="text-sm sm:text-base font-bold text-[#0B0B0D] dark:text-white">
+            Channel Financial Comparison
+          </h3>
+          <span className="text-xs text-[#6B7280] dark:text-[#9CA3AF]">
+            Revenue · Cash · Net Profit
+          </span>
+        </div>
+        <div className="h-72 sm:h-80">
+          <ResponsiveContainer width="100%" height="100%">
+            <BarChart data={chartData}>
+              <CartesianGrid strokeDasharray="3 3" stroke="#E9EBEF" opacity={0.4} />
+              <XAxis dataKey="name" tick={{ fontSize: 12 }} />
+              <YAxis tick={{ fontSize: 11 }} />
+              <Tooltip formatter={(val) => formatCurrency(Number(val ?? 0), settings.currencySymbol)} />
+              <Bar dataKey="Revenue" fill={settings.accentColor || '#2563EB'} radius={[6, 6, 0, 0]} />
+              <Bar dataKey="Cash" fill="#10B981" radius={[6, 6, 0, 0]} />
+              <Bar dataKey="Profit" fill={darkenHex(settings.accentColor || '#2563EB', 0.24)} radius={[6, 6, 0, 0]} />
+            </BarChart>
+          </ResponsiveContainer>
         </div>
       </div>
     </div>
@@ -2412,78 +2774,138 @@ export function AdminInvoicesView() {
         title="Wholesale Invoices & Delivery Challans"
         description="Preview, download, or print formatted wholesale tax invoices and driver delivery challans."
       />
-      <div className="card-shell p-5 overflow-x-auto">
-        <table className="w-full text-sm">
-          <thead>
-            <tr className="border-b border-[#E9EBEF] dark:border-[#30333A] text-left text-xs text-[#858B95]">
-              <th className="pb-3 font-medium">Invoice / Order</th>
-              <th className="pb-3 font-medium">Date</th>
-              <th className="pb-3 font-medium">Shop</th>
-              <th className="pb-3 font-medium">Payment</th>
-              <th className="pb-3 font-medium text-right">Total</th>
-              <th className="pb-3 font-medium text-right">Documents</th>
-            </tr>
-          </thead>
-          <tbody className="divide-y divide-[#E9EBEF] dark:divide-[#30333A]">
-            {orders.map((ord) => {
-              const shop = users.find((u) => u.uid === ord.shopId);
-              return (
-                <tr key={ord.id}>
-                  <td className="py-3.5 pr-4 font-mono-num font-medium">
-                    INV-{ord.orderNumber.replace(/^ORD-/, '')}
-                    <div className="text-[11px] text-[#858B95] font-normal">{ord.orderNumber}</div>
-                  </td>
-                  <td className="py-3.5 pr-4 text-xs text-[#858B95]">{new Date(ord.createdAt).toLocaleDateString('en-IN')}</td>
-                  <td className="py-3.5 pr-4">
-                    <div className="flex items-center gap-2">
-                      <UserAvatar
-                        src={resolveEffectiveAvatarUrl(shop)}
-                        name={ord.shopName}
-                        fallbackName={shop?.fullName}
-                        size="xs"
-                      />
-                      <span className="font-medium">{ord.shopName}</span>
-                    </div>
-                  </td>
-                  <td className="py-3.5 pr-4">
-                    <StatusText status={ord.paymentStatus} />
-                  </td>
-                  <td className="py-3.5 pr-4 text-right font-mono-num font-medium">
-                    {formatCurrency(ord.grandTotal, settings.currencySymbol)}
-                  </td>
-                  <td className="py-3.5 text-right">
-                    <div className="inline-flex items-center gap-1.5">
-                      <button
-                        type="button"
-                        onClick={() => handlePreview(ord.id)}
-                        className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs rounded-xl border border-[#E9EBEF] dark:border-[#30333A]"
-                      >
-                        <Eye className="w-3.5 h-3.5" />
-                        Preview
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => generateOrderInvoicePdf(ord, settings, shop, 'download')}
-                        className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs rounded-xl bg-[var(--accent)] text-[var(--accent-foreground)]"
-                      >
-                        <Download className="w-3.5 h-3.5" />
-                        Invoice
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => generateOrderInvoicePdf(ord, settings, shop, 'challan')}
-                        className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs rounded-xl border border-[#E9EBEF] dark:border-[#30333A]"
-                      >
-                        <Printer className="w-3.5 h-3.5" />
-                        Challan
-                      </button>
-                    </div>
-                  </td>
-                </tr>
-              );
-            })}
-          </tbody>
-        </table>
+      <div className="card-shell p-4 sm:p-5">
+        <div className="md:hidden space-y-2.5">
+          {orders.map((ord, idx) => {
+            const shop = users.find((u) => u.uid === ord.shopId);
+            const invCode = `INV-${ord.orderNumber.replace(/^ORD-/, '')}`;
+            return (
+              <ExpandableMobileCard
+                key={`m-inv-${ord.id}`}
+                index={idx}
+                leading={
+                  <UserAvatar
+                    src={resolveEffectiveAvatarUrl(shop)}
+                    name={ord.shopName}
+                    fallbackName={shop?.fullName}
+                    size="sm"
+                  />
+                }
+                title={ord.shopName}
+                subtitle={invCode}
+                primaryValue={formatCurrency(ord.grandTotal, settings.currencySymbol)}
+                primarySub={<StatusText status={ord.paymentStatus} />}
+                details={[
+                  { label: 'Invoice #', value: <span className="font-mono-num">{invCode}</span> },
+                  { label: 'Order #', value: <span className="font-mono-num">{ord.orderNumber}</span>, align: 'right' },
+                  { label: 'Date', value: new Date(ord.createdAt).toLocaleDateString('en-IN') },
+                  { label: 'Payment', value: <StatusText status={ord.paymentStatus} />, align: 'right' },
+                ]}
+                actions={
+                  <>
+                    <button
+                      type="button"
+                      onClick={() => handlePreview(ord.id)}
+                      className="inline-flex items-center gap-1 px-3 py-1.5 text-xs font-medium rounded-xl border border-[#E9EBEF] dark:border-[#30333A]"
+                    >
+                      <Eye className="w-3.5 h-3.5" />
+                      Preview
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => generateOrderInvoicePdf(ord, settings, shop, 'download')}
+                      className="inline-flex items-center gap-1 px-3 py-1.5 text-xs font-semibold rounded-xl bg-[var(--accent)] text-[var(--accent-foreground)]"
+                    >
+                      <Download className="w-3.5 h-3.5" />
+                      Invoice
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => generateOrderInvoicePdf(ord, settings, shop, 'challan')}
+                      className="inline-flex items-center gap-1 px-3 py-1.5 text-xs font-medium rounded-xl border border-[#E9EBEF] dark:border-[#30333A]"
+                    >
+                      <Printer className="w-3.5 h-3.5" />
+                      Challan
+                    </button>
+                  </>
+                }
+              />
+            );
+          })}
+        </div>
+        <div className="hidden md:block overflow-x-auto">
+          <table className="w-full text-sm">
+            <thead>
+              <tr className="border-b border-[#E9EBEF] dark:border-[#30333A] text-left text-xs text-[#858B95]">
+                <th className="pb-3 font-medium">Invoice / Order</th>
+                <th className="pb-3 font-medium">Date</th>
+                <th className="pb-3 font-medium">Shop</th>
+                <th className="pb-3 font-medium">Payment</th>
+                <th className="pb-3 font-medium text-right">Total</th>
+                <th className="pb-3 font-medium text-right">Documents</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-[#E9EBEF] dark:divide-[#30333A] finance-tbody-stagger">
+              {orders.map((ord) => {
+                const shop = users.find((u) => u.uid === ord.shopId);
+                return (
+                  <tr key={ord.id}>
+                    <td className="py-3.5 pr-4 font-mono-num font-medium">
+                      INV-{ord.orderNumber.replace(/^ORD-/, '')}
+                      <div className="text-[11px] text-[#858B95] font-normal">{ord.orderNumber}</div>
+                    </td>
+                    <td className="py-3.5 pr-4 text-xs text-[#858B95]">{new Date(ord.createdAt).toLocaleDateString('en-IN')}</td>
+                    <td className="py-3.5 pr-4">
+                      <div className="flex items-center gap-2">
+                        <UserAvatar
+                          src={resolveEffectiveAvatarUrl(shop)}
+                          name={ord.shopName}
+                          fallbackName={shop?.fullName}
+                          size="xs"
+                        />
+                        <span className="font-medium">{ord.shopName}</span>
+                      </div>
+                    </td>
+                    <td className="py-3.5 pr-4">
+                      <StatusText status={ord.paymentStatus} />
+                    </td>
+                    <td className="py-3.5 pr-4 text-right font-mono-num font-medium">
+                      {formatCurrency(ord.grandTotal, settings.currencySymbol)}
+                    </td>
+                    <td className="py-3.5 text-right">
+                      <div className="inline-flex items-center gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() => handlePreview(ord.id)}
+                          className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs rounded-xl border border-[#E9EBEF] dark:border-[#30333A]"
+                        >
+                          <Eye className="w-3.5 h-3.5" />
+                          Preview
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => generateOrderInvoicePdf(ord, settings, shop, 'download')}
+                          className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs rounded-xl bg-[var(--accent)] text-[var(--accent-foreground)]"
+                        >
+                          <Download className="w-3.5 h-3.5" />
+                          Invoice
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => generateOrderInvoicePdf(ord, settings, shop, 'challan')}
+                          className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs rounded-xl border border-[#E9EBEF] dark:border-[#30333A]"
+                        >
+                          <Printer className="w-3.5 h-3.5" />
+                          Challan
+                        </button>
+                      </div>
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
       </div>
 
       <Modal open={Boolean(previewUrl)} onClose={() => setPreviewUrl(null)} title={previewTitle} maxWidth="max-w-4xl">

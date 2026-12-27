@@ -102,6 +102,7 @@ import { ShopAccountGate } from './components/shop/ShopAccountGate';
 import { ProfilePopover } from './components/profile/ProfilePopover';
 import type { ProfileTab } from './components/profile/UserProfileHub';
 import { BrandLogo, Modal, UserAvatar } from './components/ui/Primitives';
+import { BrandStartupSplash } from './components/ui/BrandStartupSplash';
 import { AdminLowStockAlertModal } from './components/admin/AdminLowStockAlertModal';
 import { MobileFloatingBottomNav } from './components/layout/MobileFloatingBottomNav';
 import { ACCENT_THEME_PRESETS, normalizeHexColor } from './utils/themeColor';
@@ -657,26 +658,30 @@ function AppShell() {
     link.href = logo;
   }, [settings.logoUrl]);
 
+  const [introDone, setIntroDone] = useState<boolean>(() => {
+    if (typeof window !== 'undefined' && window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) {
+      return true;
+    }
+    return false;
+  });
+
+  useEffect(() => {
+    if (introDone) return;
+    const timer = window.setTimeout(() => setIntroDone(true), 1450);
+    return () => window.clearTimeout(timer);
+  }, [introDone]);
+
   const expectingAdminSession = !authReady && readLastSessionRole() === 'super_admin';
+  const showStartupSplash = expectingAdminSession || !introDone;
 
   if (expectingAdminSession) {
     return (
-      <div className="min-h-screen flex items-center justify-center bg-[#F7F8FA] dark:bg-[#101114] p-6">
-        <div className="card-shell px-9 py-8 text-center space-y-4 min-w-[240px]">
-          <div className="flex justify-center">
-            <BrandLogo src={settings.logoUrl} brandName={settings.brandName} size="xl" />
-          </div>
-          <div className="space-y-1">
-            <p className="text-sm font-semibold tracking-tight text-[#17191C] dark:text-[#F5F5F5]">
-              Loading {settings.brandName}...
-            </p>
-            {settings.tagline && (
-              <p className="text-xs text-[#858B95] dark:text-[#A1A5AE]">{settings.tagline}</p>
-            )}
-          </div>
-          <div className="w-5 h-5 rounded-full border-2 border-[var(--accent)] border-t-transparent animate-spin mx-auto" />
-        </div>
-      </div>
+      <BrandStartupSplash
+        visible
+        brandName={settings.brandName}
+        tagline={settings.tagline}
+        logoUrl={settings.logoUrl}
+      />
     );
   }
 
@@ -1788,6 +1793,14 @@ function AppShell() {
 
       {/* Executive Admin Low-Stock Alert Popup (never shown to shop/guest users) */}
       {isSuperAdmin && <AdminLowStockAlertModal onNavigate={handleNavigate} />}
+
+      {/* Smooth Animated Brand Startup Splash */}
+      <BrandStartupSplash
+        visible={showStartupSplash}
+        brandName={settings.brandName}
+        tagline={settings.tagline}
+        logoUrl={settings.logoUrl}
+      />
     </div>
   );
 }

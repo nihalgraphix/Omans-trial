@@ -106,6 +106,7 @@ import {
 import {
   collectNewlyArrivedNotifications,
   computeUnreadBadgeCount,
+  evaluateNotificationDelivery,
   shouldSurfaceNotificationToUser,
   showPwaOsNotification,
   syncNavigatorAppBadge,
@@ -1790,9 +1791,15 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     }
 
     for (const notif of newUnread.slice(0, 3)) {
-      if (shouldSurfaceNotificationToUser(notif, currentUser)) {
-        const destination = resolveNotificationDestination(notif, isSuperAdmin);
-        const toastType = resolveNotificationToastType(notif);
+      if (!shouldSurfaceNotificationToUser(notif, currentUser)) continue;
+      const delivery = isSuperAdmin
+        ? evaluateNotificationDelivery(notif, settings.notificationSettings)
+        : { showToast: true, showOsPush: true };
+      if (!delivery.showToast && !delivery.showOsPush) continue;
+
+      const destination = resolveNotificationDestination(notif, isSuperAdmin);
+      const toastType = resolveNotificationToastType(notif);
+      if (delivery.showToast) {
         notifyToast(toastType, notif.body || 'New update received', {
           title: notif.title || "Oman's Foods & Beverages",
           durationMs: 6000,
@@ -1810,6 +1817,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
             );
           },
         });
+      }
+      if (delivery.showOsPush) {
         void showPwaOsNotification(notif, isSuperAdmin);
       }
     }
@@ -1823,6 +1832,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     notificationsHydrated,
     conversations,
     notifyToast,
+    settings.notificationSettings,
   ]);
 
   // Active Per-User Chat Messages Subcollection Listener (for Admin thread switching & explicit shop view)

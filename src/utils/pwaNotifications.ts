@@ -1,5 +1,65 @@
-import type { AppNotification, UserProfile } from '../types';
+import type { AppNotification, NotificationSettings, UserProfile } from '../types';
 import { resolveNotificationDestination } from './notifications';
+
+export const DEFAULT_NOTIFICATION_SETTINGS: NotificationSettings = {
+  inAppToasts: true,
+  osPushEnabled: true,
+  orders: true,
+  payments: true,
+  chat: true,
+  inventory: true,
+  system: true,
+};
+
+export function resolveNotificationSettings(
+  settings?: Partial<NotificationSettings> | null
+): NotificationSettings {
+  return {
+    inAppToasts: settings?.inAppToasts !== false,
+    osPushEnabled: settings?.osPushEnabled !== false,
+    orders: settings?.orders !== false,
+    payments: settings?.payments !== false,
+    chat: settings?.chat !== false,
+    inventory: settings?.inventory !== false,
+    system: settings?.system !== false,
+  };
+}
+
+export function isCategoryAllowedByNotificationSettings(
+  category: AppNotification['category'],
+  prefs?: Partial<NotificationSettings> | null
+): boolean {
+  const resolved = resolveNotificationSettings(prefs);
+  switch (category) {
+    case 'order':
+    case 'delivery':
+      return resolved.orders;
+    case 'payment':
+      return resolved.payments;
+    case 'chat':
+      return resolved.chat;
+    case 'inventory':
+      return resolved.inventory;
+    case 'shop':
+    case 'system':
+    default:
+      return resolved.system;
+  }
+}
+
+export function evaluateNotificationDelivery(
+  notif: Pick<AppNotification, 'category'>,
+  prefs?: Partial<NotificationSettings> | null
+): { showToast: boolean; showOsPush: boolean } {
+  const resolved = resolveNotificationSettings(prefs);
+  if (!isCategoryAllowedByNotificationSettings(notif.category, resolved)) {
+    return { showToast: false, showOsPush: false };
+  }
+  return {
+    showToast: resolved.inAppToasts,
+    showOsPush: resolved.osPushEnabled,
+  };
+}
 
 export interface BadgeInputs {
   unreadNotifications: number;

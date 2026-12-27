@@ -96,36 +96,57 @@
             icon.href = logoUrl;
           }
 
+          var styleEl = document.createElement('style');
+          styleEl.textContent =
+            '@keyframes bootRipple{0%{transform:scale(.92);opacity:.34}100%{transform:scale(1.18);opacity:0}}' +
+            '@keyframes bootGlow{0%,100%{transform:scale(1);opacity:.55}50%{transform:scale(1.08);opacity:.9}}' +
+            '@keyframes bootLogoBreath{0%,100%{transform:scale(1)}50%{transform:scale(1.028)}}' +
+            '@keyframes bootGlide{0%,100%{transform:translateX(-45%)}50%{transform:translateX(125%)}}' +
+            '@keyframes bootRise{from{opacity:0;transform:translateY(12px)}to{opacity:1;transform:translateY(0)}}' +
+            '@media(prefers-reduced-motion:reduce){#initial-boot-loader *{animation:none!important}}';
+          document.head.appendChild(styleEl);
+
           var root = document.getElementById('root');
           if (!root) return;
 
           var wrap = document.createElement('div');
           wrap.id = 'initial-boot-loader';
           wrap.style.cssText =
-            'min-height:100vh;display:flex;align-items:center;justify-content:center;padding:24px;font-family:"DM Sans",system-ui,sans-serif;background:' +
-            (isDark ? '#101114' : '#F7F8FA') +
+            'min-height:100vh;display:flex;flex-direction:column;align-items:center;justify-content:center;padding:24px;position:relative;overflow:hidden;font-family:"Plus Jakarta Sans","DM Sans",system-ui,sans-serif;background:' +
+            (isDark ? '#0B0C0E' : '#F8F9FB') +
             ';color:' +
-            (isDark ? '#F5F5F5' : '#17191C') +
+            (isDark ? '#FFFFFF' : '#0E1014') +
             ';';
 
-          var card = document.createElement('div');
-          card.style.cssText =
-            'min-width:240px;padding:32px 36px;border-radius:20px;text-align:center;background:' +
-            (isDark ? '#191B20' : '#FFFFFF') +
-            ';border:1px solid ' +
-            (isDark ? '#30333A' : '#E9EBEF') +
-            ';box-shadow:0 8px 30px rgba(16,17,20,0.06);';
+          var glow = document.createElement('div');
+          glow.style.cssText =
+            'position:absolute;width:520px;height:520px;border-radius:9999px;pointer-events:none;background:radial-gradient(circle,rgba(' +
+            ar + ',' + ag + ',' + ab + ',' + (isDark ? '0.14' : '0.11') + ') 0%,transparent 66%);animation:bootGlow 4.2s ease-in-out infinite;';
+          wrap.appendChild(glow);
 
-          var logoWrap = document.createElement('div');
-          logoWrap.style.cssText = 'display:flex;justify-content:center;margin-bottom:16px;';
+          var stack = document.createElement('div');
+          stack.style.cssText =
+            'position:relative;z-index:1;display:flex;flex-direction:column;align-items:center;text-align:center;animation:bootRise 460ms cubic-bezier(0.16,1,0.3,1) both;';
+
+          var stage = document.createElement('div');
+          stage.style.cssText =
+            'position:relative;display:flex;align-items:center;justify-content:center;margin-bottom:36px;';
+
+          var ripple = document.createElement('span');
+          ripple.style.cssText =
+            'position:absolute;width:116px;height:116px;border-radius:9999px;border:1px solid ' +
+            accent +
+            ';pointer-events:none;animation:bootRipple 2.2s cubic-bezier(0.16,1,0.3,1) infinite;';
+          stage.appendChild(ripple);
 
           if (isSafeLogo) {
             var img = document.createElement('img');
             img.src = logoUrl;
             img.alt = brandName + ' logo';
             img.referrerPolicy = 'no-referrer';
-            img.style.cssText = 'height:76px;width:auto;max-width:220px;object-fit:contain;display:block;';
-            logoWrap.appendChild(img);
+            img.style.cssText =
+              'position:relative;height:72px;width:auto;max-width:200px;object-fit:contain;display:block;animation:bootLogoBreath 3.2s ease-in-out infinite;';
+            stage.appendChild(img);
           } else {
             var parts = brandName.split(/\s+/).filter(Boolean);
             var monogram =
@@ -135,27 +156,53 @@
             var fallback = document.createElement('span');
             fallback.textContent = monogram || 'OM';
             fallback.style.cssText =
-              'width:64px;height:64px;border-radius:16px;display:inline-flex;align-items:center;justify-content:center;font-weight:700;font-size:18px;color:' +
+              'position:relative;width:64px;height:64px;border-radius:18px;display:inline-flex;align-items:center;justify-content:center;font-weight:700;font-size:22px;color:' +
               accentFg +
               ';background:' +
               accent +
-              ';';
-            logoWrap.appendChild(fallback);
+              ';animation:bootLogoBreath 3.2s ease-in-out infinite;';
+            stage.appendChild(fallback);
           }
 
           var title = document.createElement('p');
-          title.textContent = 'Loading ' + brandName + '...';
-          title.style.cssText = 'margin:0;font-size:14px;font-weight:600;letter-spacing:-0.01em;';
+          title.textContent = brandName;
+          title.style.cssText =
+            'margin:0;font-size:23px;font-weight:600;letter-spacing:-0.03em;line-height:1.2;';
 
           var sub = document.createElement('p');
           sub.textContent = tagline;
           sub.style.cssText =
-            'margin:4px 0 0;font-size:12px;color:' + (isDark ? '#A1A5AE' : '#858B95') + ';';
+            'margin:6px 0 0;font-size:12.5px;font-weight:500;letter-spacing:0.01em;color:' +
+            (isDark ? '#9CA3AF' : '#6B7280') + ';';
 
-          card.appendChild(logoWrap);
-          card.appendChild(title);
-          if (tagline) card.appendChild(sub);
-          wrap.appendChild(card);
+          var track = document.createElement('div');
+          track.style.cssText =
+            'position:relative;height:2.5px;width:168px;margin-top:32px;border-radius:9999px;overflow:hidden;background:' +
+            (isDark ? 'rgba(255,255,255,0.10)' : 'rgba(15,23,42,0.08)') + ';';
+          var bar = document.createElement('div');
+          bar.style.cssText =
+            'height:100%;width:52%;border-radius:9999px;background:linear-gradient(90deg,transparent 0%,' +
+            accent + ' 45%,' + accent + ' 55%,transparent 100%);animation:bootGlide 1.85s cubic-bezier(0.45,0.05,0.55,0.95) infinite;';
+          track.appendChild(bar);
+
+          var status = document.createElement('p');
+          status.style.cssText =
+            'margin:16px 0 0;display:inline-flex;align-items:center;gap:8px;font-size:11.5px;font-weight:500;letter-spacing:0.02em;color:' +
+            (isDark ? '#9CA3AF' : '#6B7280') + ';';
+          var dot = document.createElement('span');
+          dot.style.cssText =
+            'width:6px;height:6px;border-radius:9999px;background:' + accent + ';flex-shrink:0;';
+          var statusText = document.createElement('span');
+          statusText.textContent = 'Preparing catalog';
+          status.appendChild(dot);
+          status.appendChild(statusText);
+
+          stack.appendChild(stage);
+          stack.appendChild(title);
+          if (tagline) stack.appendChild(sub);
+          stack.appendChild(track);
+          stack.appendChild(status);
+          wrap.appendChild(stack);
           root.appendChild(wrap);
         } catch (_e) {
           // Safe fallback if localStorage is unavailable

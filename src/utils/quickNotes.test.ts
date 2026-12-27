@@ -90,6 +90,8 @@ test('reminders support priority, category, dueDate, pin, inline edit, and smart
   assert.equal(filterAndSortReminders(state.reminders, { filter: 'high' }).length, 1);
   assert.equal(filterAndSortReminders(state.reminders, { category: 'stock' }).length, 1);
   assert.equal(filterAndSortReminders(state.reminders, { search: 'driver' }).length, 1);
+  assert.equal(filterAndSortReminders(state.reminders, { search: 'follow-up' }).length, 1);
+  assert.equal(filterAndSortReminders(state.reminders, { search: 'high' }).length, 1);
 
   state = updateQuickReminder(state, 'r3', { text: 'Confirm bank transfer', priority: 'high' });
   assert.equal(state.reminders.find((r) => r.id === 'r3')?.text, 'Confirm bank transfer');
@@ -114,12 +116,13 @@ test('reminders support priority, category, dueDate, pin, inline edit, and smart
   assert.equal(state.reminders.length, 1);
 });
 
-test('multi-note scratchpad supports create, update, pin, search, delete, and word counts', () => {
+test('multi-note scratchpad supports create, update, category, pin, structured filters, delete, and word counts', () => {
   let state = createEmptyQuickNotesState('2026-12-27T00:00:00Z');
   const created1 = createQuickNoteDoc(state, {
     id: 'n1',
     title: 'Morning route',
     content: 'Drop 10 crates at Al Noor',
+    category: 'delivery',
     color: 'blue',
     nowIso: '2026-12-27T08:00:00Z',
   });
@@ -129,6 +132,7 @@ test('multi-note scratchpad supports create, update, pin, search, delete, and wo
     id: 'n2',
     title: 'Supplier contacts',
     content: 'Fresh dairy desk 9900112233',
+    category: 'supplier',
     color: 'emerald',
     nowIso: '2026-12-27T09:00:00Z',
   });
@@ -139,12 +143,26 @@ test('multi-note scratchpad supports create, update, pin, search, delete, and wo
   assert.equal(sorted[0].id, 'n1'); // Pinned note rises to top
 
   assert.equal(filterAndSortNoteDocs(state.notes, 'dairy').length, 1);
+  assert.equal(filterAndSortNoteDocs(state.notes, { category: 'delivery' }).length, 1);
+  assert.equal(filterAndSortNoteDocs(state.notes, { color: 'emerald' }).length, 1);
+  assert.equal(filterAndSortNoteDocs(state.notes, { pinnedOnly: true }).length, 1);
+  assert.equal(filterAndSortNoteDocs(state.notes, { search: 'supplier', category: 'delivery' }).length, 0);
 
-  state = updateQuickNoteDoc(state, 'n2', { title: 'Dairy Contacts', color: 'amber' });
+  state = updateQuickNoteDoc(state, 'n2', { title: 'Dairy Contacts', category: 'stock', color: 'amber' });
   assert.equal(state.notes.find((n) => n.id === 'n2')?.title, 'Dairy Contacts');
+  assert.equal(state.notes.find((n) => n.id === 'n2')?.category, 'stock');
   assert.equal(state.notes.find((n) => n.id === 'n2')?.color, 'amber');
 
   assert.deepEqual(countNoteWordsAndChars('Hello  world\noman'), { words: 3, chars: 17 });
+
+  const migrated = parseQuickNotesState(
+    JSON.stringify({
+      version: 2,
+      reminders: [],
+      notes: [{ id: 'old1', title: 'Legacy Note', content: 'abc', color: 'slate', pinned: false, updatedAt: '2026-12-01T00:00:00Z' }],
+    })
+  );
+  assert.equal(migrated.notes[0].category, 'general');
 
   state = deleteQuickNoteDoc(state, 'n1');
   assert.equal(state.notes.length, 1);

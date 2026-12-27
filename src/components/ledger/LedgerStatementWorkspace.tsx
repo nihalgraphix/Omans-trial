@@ -31,6 +31,7 @@ import {
 import { FinanceCalendarFilter } from '../admin/FinanceCalendarFilter';
 import { ConfirmDeleteModal } from '../ui/ConfirmDeleteModal';
 import { EmptyState, Modal, SectionHeader, StatCard, UserAvatar } from '../ui/Primitives';
+import { ExpandableMobileCard } from '../ui/ExpandableMobileCard';
 import { resolveEffectiveAvatarUrl } from '../../utils/profileUtils';
 
 const PERIOD_OPTIONS: { value: LedgerPeriodPreset; label: string }[] = [
@@ -785,7 +786,113 @@ export function AdminLedgerWorkspace({
                     description="Approving orders or recording cash collections automatically populates this ledger."
                   />
                 ) : (
-                  <div className="overflow-x-auto">
+                  <>
+                  <div className="md:hidden space-y-2.5">
+                    {statement.hasOpeningBroughtForward && (
+                      <div className="flex items-center justify-between px-3.5 py-2.5 rounded-2xl bg-[#F7F8FA] dark:bg-[#14171C] text-xs font-medium">
+                        <div>
+                          <div>Opening Brought Forward</div>
+                          <div className="text-[10.5px] text-[#858B95]">Before {statement.periodLabel}</div>
+                        </div>
+                        <span className="font-mono-num font-bold">
+                          {formatCurrency(statement.openingBroughtForward, sym)}
+                        </span>
+                      </div>
+                    )}
+                    {statement.visibleRows.map((r, idx) => {
+                      const meta = getLedgerEntryMeta(r.entryType);
+                      const isDebit = r.debit > 0;
+                      return (
+                        <ExpandableMobileCard
+                          key={`m-led-${r.id}`}
+                          index={idx}
+                          title={r.description}
+                          subtitle={new Date(r.createdAt).toLocaleDateString('en-IN')}
+                          badge={
+                            <span
+                              className={`px-1.5 py-0.5 rounded text-[10px] font-semibold ${
+                                meta.category === 'orders'
+                                  ? 'bg-amber-500/15 text-amber-700 dark:text-amber-300'
+                                  : meta.category === 'payments'
+                                  ? 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300'
+                                  : 'bg-[#F1F3F7] dark:bg-[#262A32] text-[#5A6170] dark:text-[#A8B0BE]'
+                              }`}
+                            >
+                              {meta.label}
+                            </span>
+                          }
+                          primaryValue={
+                            isDebit
+                              ? `+${formatCurrency(r.debit, sym)}`
+                              : r.credit > 0
+                              ? `-${formatCurrency(r.credit, sym)}`
+                              : formatCurrency(0, sym)
+                          }
+                          primaryValueClassName={
+                            isDebit
+                              ? 'text-amber-600 dark:text-amber-400'
+                              : r.credit > 0
+                              ? 'text-emerald-600 dark:text-emerald-400'
+                              : 'text-[#858B95]'
+                          }
+                          primarySub={`Bal ${formatCurrency(r.closingBalance, sym)}`}
+                          details={[
+                            { label: 'Billed (+)', value: r.debit > 0 ? `+${formatCurrency(r.debit, sym)}` : '—' },
+                            { label: 'Paid (−)', value: r.credit > 0 ? `-${formatCurrency(r.credit, sym)}` : '—', align: 'right' },
+                            { label: 'Running Balance', value: formatCurrency(r.closingBalance, sym) },
+                            { label: 'Reference', value: r.referenceId || '—', align: 'right' },
+                          ]}
+                          actions={
+                            <>
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setEditingEntry(r);
+                                  setEditLedgerType(
+                                    (r.entryType as string) === 'cash_payment'
+                                      ? 'cash_credit'
+                                      : r.entryType
+                                  );
+                                  setEditLedgerDesc(r.description);
+                                  if (r.credit > r.debit) {
+                                    setEditLedgerDirection('credit');
+                                    setEditLedgerAmount(String(r.credit));
+                                  } else {
+                                    setEditLedgerDirection('debit');
+                                    setEditLedgerAmount(String(r.debit));
+                                  }
+                                }}
+                                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl text-xs font-medium border border-[#E9EBEF] dark:border-[#30333A]"
+                              >
+                                <Edit3 className="w-3.5 h-3.5" />
+                                Edit
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => setDeleteEntryTarget(r)}
+                                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl text-xs font-medium border border-red-200 dark:border-red-500/30 text-red-600"
+                              >
+                                <Trash2 className="w-3.5 h-3.5" />
+                                Delete
+                              </button>
+                            </>
+                          }
+                        />
+                      );
+                    })}
+                    <div className="flex items-center justify-between px-3.5 py-3 rounded-2xl bg-[#F7F8FA] dark:bg-[#14171C] border border-[#E9EBEF] dark:border-[#2A2E37] text-xs font-semibold">
+                      <div>
+                        <div>Closing Balance</div>
+                        <div className="text-[10.5px] font-normal text-[#858B95]">
+                          +{formatCurrency(statement.periodBilled, sym)} · −{formatCurrency(statement.periodPaid, sym)}
+                        </div>
+                      </div>
+                      <span className="font-mono-num font-bold text-sm">
+                        {formatCurrency(statement.periodClosingBalance, sym)}
+                      </span>
+                    </div>
+                  </div>
+                  <div className="hidden md:block overflow-x-auto">
                     <table className="w-full text-xs">
                       <thead>
                         <tr className="border-b border-[#E9EBEF] dark:border-[#30333A] text-left text-[11px] text-[#858B95]">
@@ -797,7 +904,7 @@ export function AdminLedgerWorkspace({
                           <th className="pb-2.5 font-medium text-right">Actions</th>
                         </tr>
                       </thead>
-                      <tbody className="divide-y divide-[#E9EBEF] dark:divide-[#30333A]">
+                      <tbody className="divide-y divide-[#E9EBEF] dark:divide-[#30333A] finance-tbody-stagger">
                         {statement.hasOpeningBroughtForward && (
                           <tr className="bg-[#F7F8FA]/80 dark:bg-[#101114]/60 font-medium">
                             <td className="py-2.5 pr-3 text-[#858B95]">—</td>
@@ -920,6 +1027,7 @@ export function AdminLedgerWorkspace({
                       </tfoot>
                     </table>
                   </div>
+                  </>
                 )}
               </div>
             </>
@@ -1457,7 +1565,78 @@ export function ShopMyLedgerWorkspace() {
             description="Approved orders and cash receipts will appear chronologically here."
           />
         ) : (
-          <div className="overflow-x-auto">
+          <>
+          <div className="md:hidden space-y-2.5">
+            {statement.hasOpeningBroughtForward && (
+              <div className="flex items-center justify-between px-3.5 py-2.5 rounded-2xl bg-[#F7F8FA] dark:bg-[#14171C] text-xs font-medium">
+                <div>
+                  <div>Opening Brought Forward</div>
+                  <div className="text-[10.5px] text-[#858B95]">Before {statement.periodLabel}</div>
+                </div>
+                <span className="font-mono-num font-bold">
+                  {formatCurrency(statement.openingBroughtForward, sym)}
+                </span>
+              </div>
+            )}
+            {statement.visibleRows.map((r, idx) => {
+              const meta = getLedgerEntryMeta(r.entryType);
+              const isDebit = r.debit > 0;
+              return (
+                <ExpandableMobileCard
+                  key={`m-shop-led-${r.id}`}
+                  index={idx}
+                  title={r.description}
+                  subtitle={new Date(r.createdAt).toLocaleDateString('en-IN')}
+                  badge={
+                    <span
+                      className={`px-1.5 py-0.5 rounded text-[10px] font-semibold ${
+                        meta.category === 'orders'
+                          ? 'bg-amber-500/15 text-amber-700 dark:text-amber-300'
+                          : meta.category === 'payments'
+                          ? 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300'
+                          : 'bg-[#F1F3F7] dark:bg-[#262A32] text-[#5A6170] dark:text-[#A8B0BE]'
+                      }`}
+                    >
+                      {meta.label}
+                    </span>
+                  }
+                  primaryValue={
+                    isDebit
+                      ? `+${formatCurrency(r.debit, sym)}`
+                      : r.credit > 0
+                      ? `-${formatCurrency(r.credit, sym)}`
+                      : formatCurrency(0, sym)
+                  }
+                  primaryValueClassName={
+                    isDebit
+                      ? 'text-amber-600 dark:text-amber-400'
+                      : r.credit > 0
+                      ? 'text-emerald-600 dark:text-emerald-400'
+                      : 'text-[#858B95]'
+                  }
+                  primarySub={`Bal ${formatCurrency(r.closingBalance, sym)}`}
+                  details={[
+                    { label: 'Billed (+)', value: r.debit > 0 ? `+${formatCurrency(r.debit, sym)}` : '—' },
+                    { label: 'Paid (−)', value: r.credit > 0 ? `-${formatCurrency(r.credit, sym)}` : '—', align: 'right' },
+                    { label: 'Running Balance', value: formatCurrency(r.closingBalance, sym) },
+                    { label: 'Reference', value: r.referenceId || '—', align: 'right' },
+                  ]}
+                />
+              );
+            })}
+            <div className="flex items-center justify-between px-3.5 py-3 rounded-2xl bg-[#F7F8FA] dark:bg-[#14171C] border border-[#E9EBEF] dark:border-[#2A2E37] text-xs font-semibold">
+              <div>
+                <div>Closing Balance</div>
+                <div className="text-[10.5px] font-normal text-[#858B95]">
+                  +{formatCurrency(statement.periodBilled, sym)} · −{formatCurrency(statement.periodPaid, sym)}
+                </div>
+              </div>
+              <span className="font-mono-num font-bold text-sm">
+                {formatCurrency(statement.periodClosingBalance, sym)}
+              </span>
+            </div>
+          </div>
+          <div className="hidden md:block overflow-x-auto">
             <table className="w-full text-xs">
               <thead>
                 <tr className="border-b border-[#E9EBEF] dark:border-[#30333A] text-left text-[11px] text-[#858B95]">
@@ -1468,7 +1647,7 @@ export function ShopMyLedgerWorkspace() {
                   <th className="pb-2.5 font-medium text-right">Running Balance</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-[#E9EBEF] dark:divide-[#30333A]">
+              <tbody className="divide-y divide-[#E9EBEF] dark:divide-[#30333A] finance-tbody-stagger">
                 {statement.hasOpeningBroughtForward && (
                   <tr className="bg-[#F7F8FA]/80 dark:bg-[#101114]/60 font-medium">
                     <td className="py-2.5 pr-3 text-[#858B95]">—</td>
@@ -1546,6 +1725,7 @@ export function ShopMyLedgerWorkspace() {
               </tfoot>
             </table>
           </div>
+          </>
         )}
       </div>
     </div>

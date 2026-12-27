@@ -14,20 +14,21 @@ import {
   EyeOff,
   FileText,
   HardDrive,
-  Megaphone,
+  Image as ImageIcon,
   Moon,
   Palette,
   RotateCcw,
   ShieldAlert,
   ShieldCheck,
   SlidersHorizontal,
-  Sparkles,
   Sun,
   Trash2,
 } from 'lucide-react';
 import { useApp } from '../../contexts/AppContext';
 import type { LowStockThresholdConfig } from '../../types';
 import { isStorefrontStockEnforced } from '../../utils/inventory';
+import { filterCustomHeroSlides } from '../../utils/heroSlides';
+import { resolveNotificationSettings } from '../../utils/pwaNotifications';
 import {
   ACCENT_THEME_PRESETS,
   applyAccentTokensToDocument,
@@ -39,12 +40,15 @@ import { ClearCacheControl } from '../ui/ClearCacheControl';
 import { StorageAnalyticsPanel } from './StorageAnalyticsPanel';
 import { DangerZoneResetPanel } from './DangerZoneResetPanel';
 import { AdminLowStockAlertModal } from './AdminLowStockAlertModal';
+import { NotificationSettingsPanel } from './NotificationSettingsPanel';
+import { BannerAndSlidesSettingsPanel } from './BannerAndSlidesSettingsPanel';
 
 type SettingsPaneId =
   | 'appearance'
   | 'currency'
+  | 'notifications'
   | 'business'
-  | 'announcement'
+  | 'slides'
   | 'stock'
   | 'invoice'
   | 'storage'
@@ -226,10 +230,6 @@ export function OrganizedSystemSettings({
   });
   const [savingBusiness, setSavingBusiness] = useState(false);
 
-  // Announcement draft state
-  const [announcementDraft, setAnnouncementDraft] = useState(settings.announcement || '');
-  const [savingAnnouncement, setSavingAnnouncement] = useState(false);
-
   // Invoice & footer draft state
   const [invoiceDraft, setInvoiceDraft] = useState({
     invoiceFooter: settings.invoiceFooter || '',
@@ -263,10 +263,6 @@ export function OrganizedSystemSettings({
     settings.contactEmail,
     settings.businessAddress,
   ]);
-
-  useEffect(() => {
-    setAnnouncementDraft(settings.announcement || '');
-  }, [settings.announcement]);
 
   useEffect(() => {
     setInvoiceDraft({
@@ -327,16 +323,6 @@ export function OrganizedSystemSettings({
     }
   };
 
-  const handleSaveAnnouncement = async () => {
-    setSavingAnnouncement(true);
-    try {
-      await updateSiteSettings({ announcement: announcementDraft.trim() });
-      notifyToast('success', 'Storefront announcement saved.');
-    } finally {
-      setSavingAnnouncement(false);
-    }
-  };
-
   const handleSaveInvoice = async () => {
     setSavingInvoice(true);
     try {
@@ -381,8 +367,9 @@ export function OrganizedSystemSettings({
   const paneTitle: Record<SettingsPaneId, string> = {
     appearance: 'Appearance & Accent',
     currency: 'Currency',
+    notifications: 'Notification Settings',
     business: 'Business Profile',
-    announcement: 'Announcement Banner',
+    slides: 'Banner & Slides',
     stock: 'Stock & Thresholds',
     invoice: 'Invoice & Footer',
     storage: 'Storage Analytics',
@@ -654,46 +641,18 @@ export function OrganizedSystemSettings({
           </div>
         );
 
-      case 'announcement':
+      case 'notifications':
         return (
-          <div className="rounded-[24px] bg-white dark:bg-[#191B20] shadow-[0_2px_14px_rgba(15,23,42,0.04)] border border-[#EFF0F3] dark:border-white/[0.06] p-5 sm:p-6 space-y-4">
-            <div>
-              <h3 className="text-[16px] font-bold text-[#0B0B0D] dark:text-white">
-                Storefront Announcement
-              </h3>
-              <p className="text-xs text-[#7A818D] dark:text-[#9CA3AF] mt-1">
-                Broadcast a short notice (dispatch timing, offers, or holiday hours) to shops. Leave blank to hide.
-              </p>
-            </div>
-            <textarea
-              rows={3}
-              value={announcementDraft}
-              onChange={(e) => setAnnouncementDraft(e.target.value)}
-              placeholder="e.g. Same-day dispatch on orders placed before 2 PM."
-              className="w-full px-3.5 py-2.5 rounded-2xl bg-[#F5F6F8] dark:bg-[#232730] text-[13.5px] text-[#0B0B0D] dark:text-white focus:outline-none focus:ring-2 focus:ring-[var(--accent)]/25 resize-y"
-            />
-            <div className="flex items-center justify-between gap-2">
-              {announcementDraft.trim() ? (
-                <button
-                  type="button"
-                  onClick={() => setAnnouncementDraft('')}
-                  className="text-xs font-semibold text-[#7A818D] hover:text-[#0B0B0D] dark:hover:text-white"
-                >
-                  Clear banner
-                </button>
-              ) : (
-                <span />
-              )}
-              <button
-                type="button"
-                disabled={savingAnnouncement}
-                onClick={() => void handleSaveAnnouncement()}
-                className="h-10 px-5 rounded-full bg-[var(--accent)] text-[var(--accent-foreground)] text-xs font-semibold hover:opacity-90 disabled:opacity-50"
-              >
-                {savingAnnouncement ? 'Saving...' : 'Save Announcement'}
-              </button>
-            </div>
-          </div>
+          <NotificationSettingsPanel
+            onOpenInbox={onNavigate ? () => onNavigate('notifications') : undefined}
+          />
+        );
+
+      case 'slides':
+        return (
+          <BannerAndSlidesSettingsPanel
+            onOpenFullCustomization={onNavigate ? () => onNavigate('customization') : undefined}
+          />
         );
 
       case 'stock':
@@ -948,7 +907,18 @@ export function OrganizedSystemSettings({
           showDivider
           icon={<Bell className="w-[18px] h-[18px]" strokeWidth={1.8} />}
           title="Notifications"
-          onClick={() => onNavigate?.('notifications')}
+          value={(() => {
+            const prefs = resolveNotificationSettings(settings.notificationSettings);
+            const activeCount = [
+              prefs.orders,
+              prefs.payments,
+              prefs.chat,
+              prefs.inventory,
+              prefs.system,
+            ].filter(Boolean).length;
+            return !prefs.inAppToasts && !prefs.osPushEnabled ? 'Muted' : `${activeCount}/5 on`;
+          })()}
+          onClick={() => setActivePane('notifications')}
         />
       </SettingsGroup>
 
@@ -961,22 +931,24 @@ export function OrganizedSystemSettings({
         />
         <SettingsRow
           showDivider
-          icon={<Megaphone className="w-[18px] h-[18px]" strokeWidth={1.8} />}
-          title="Announcement Banner"
-          value={settings.announcement?.trim() ? 'Active' : 'Off'}
-          onClick={() => setActivePane('announcement')}
+          icon={<ImageIcon className="w-[18px] h-[18px]" strokeWidth={1.8} />}
+          title="Banner & Slides"
+          value={(() => {
+            const activeSlides = filterCustomHeroSlides(settings.heroSlides).filter(
+              (s) => s.active !== false
+            ).length;
+            const barOn = Boolean(settings.announcement?.trim());
+            if (activeSlides > 0 && barOn) return `${activeSlides} · Bar on`;
+            if (activeSlides > 0) return `${activeSlides} slide${activeSlides === 1 ? '' : 's'}`;
+            return barOn ? 'Bar on' : 'Off';
+          })()}
+          onClick={() => setActivePane('slides')}
         />
         <SettingsRow
           showDivider
           icon={<FileText className="w-[18px] h-[18px]" strokeWidth={1.8} />}
           title="Invoice & Footer"
           onClick={() => setActivePane('invoice')}
-        />
-        <SettingsRow
-          showDivider
-          icon={<Sparkles className="w-[18px] h-[18px]" strokeWidth={1.8} />}
-          title="Branding & Slides"
-          onClick={() => onNavigate?.('customization')}
         />
       </SettingsGroup>
 

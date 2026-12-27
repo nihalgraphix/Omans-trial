@@ -27,7 +27,7 @@ const SHORT_LABEL_MAP: Record<string, string> = {
   'shop-dues': 'Due',
   'shop-invoices': 'Invoices',
   'shop-profile': 'Profile',
-  notifications: 'Alerts',
+  notifications: 'Notification',
   messages: 'Messages',
   overview: 'Overview',
   'online-business': 'Online',
@@ -45,7 +45,7 @@ const SHORT_LABEL_MAP: Record<string, string> = {
   'financial-reports': 'Reports',
   invoices: 'Invoices',
   'pdf-reports': 'PDFs',
-  customization: 'Theme',
+  customization: 'Customization',
   'admin-profile': 'Profile',
   'system-settings': 'Settings',
   'activity-logs': 'Logs',
@@ -196,7 +196,7 @@ export function MobileFloatingBottomNav({
                         animate={{ opacity: 1, x: 0, filter: 'blur(0px)' }}
                         exit={{ opacity: 0, x: -4 }}
                         transition={{ duration: 0.2, ease: LIQUID_EASE }}
-                        className="relative z-10 text-[13px] font-semibold tracking-tight whitespace-nowrap max-w-[82px] truncate"
+                        className="relative z-10 text-[13px] font-semibold tracking-tight whitespace-nowrap max-w-[118px] truncate"
                       >
                         {compactLabel}
                       </motion.span>
@@ -254,7 +254,7 @@ export function MobileFloatingBottomNav({
                       >
                         <Icon className="w-[17px] h-[17px]" strokeWidth={2} />
                       </span>
-                      <span className="text-[11.5px] font-semibold leading-tight text-center truncate w-full">
+                      <span className="text-[10.5px] font-semibold leading-tight text-center truncate w-full px-0.5">
                         {compactLabel}
                       </span>
                       {badgeCount > 0 && (

@@ -25,6 +25,7 @@ import { DeliveryLocationPicker, DeliveryRouteMap } from '../../components/maps/
 import { NetworkCoverageMap, OrderDeliveryRouteMap } from '../../components/maps/DetailedMapViews';
 import { DailyDeliveryPlanPanel } from '../../components/admin/DailyDeliveryPlanPanel';
 import { EmptyState, Modal, SectionHeader, StatCard, StatusText, UserAvatar } from '../../components/ui/Primitives';
+import { ExpandableMobileCard } from '../../components/ui/ExpandableMobileCard';
 import { ConfirmDeleteModal } from '../../components/ui/ConfirmDeleteModal';
 
 const ASSIGNABLE_ROLES: UserRole[] = ['shop', 'retail_partner', 'vip_shop', 'distributor'];
@@ -1171,7 +1172,91 @@ export function AdminDeliveryRoutesView() {
             description="Select orders above to generate an optimized route manifest."
           />
         ) : (
-          <div className="overflow-x-auto">
+          <>
+          <div className="md:hidden space-y-2.5">
+            {deliveryRoutes.map((rt, idx) => {
+              const variance =
+                typeof rt.actualCashCollected === 'number'
+                  ? calculateDriverSettlement(rt.expectedCash, rt.actualCashCollected)
+                  : null;
+              return (
+                <ExpandableMobileCard
+                  key={`m-rt-${rt.id}`}
+                  index={idx}
+                  title={rt.routeName}
+                  subtitle={`Driver: ${rt.driverName}`}
+                  badge={<StatusText status={rt.status} />}
+                  primaryValue={formatCurrency(rt.expectedCash, settings.currencySymbol)}
+                  primarySub={`${rt.stops.length} stops · ${rt.actualDistanceKm ?? rt.estimatedDistanceKm} km`}
+                  details={[
+                    { label: 'Expected COD', value: formatCurrency(rt.expectedCash, settings.currencySymbol) },
+                    {
+                      label: 'Settled Cash',
+                      value:
+                        typeof rt.actualCashCollected === 'number' ? (
+                          <span>
+                            {formatCurrency(rt.actualCashCollected, settings.currencySymbol)}
+                            {variance && variance.status !== 'Balanced' && (
+                              <span className="block text-[10.5px] text-amber-600 dark:text-amber-400">
+                                {variance.status}: {formatCurrency(Math.abs(variance.variance), settings.currencySymbol)}
+                              </span>
+                            )}
+                          </span>
+                        ) : (
+                          'Pending'
+                        ),
+                      align: 'right',
+                    },
+                    { label: 'Distance', value: `${rt.actualDistanceKm ?? rt.estimatedDistanceKm} km` },
+                    { label: 'Stops', value: String(rt.stops.length), align: 'right' },
+                  ]}
+                  actions={
+                    <>
+                      <button
+                        type="button"
+                        onClick={() => setInspectingRoute(rt)}
+                        className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-medium rounded-xl border border-[#E9EBEF] dark:border-[#30333A] text-[var(--accent)]"
+                      >
+                        <MapPin className="w-3.5 h-3.5" />
+                        Map
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => openEditRoute(rt)}
+                        className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-medium rounded-xl border border-[#E9EBEF] dark:border-[#30333A]"
+                      >
+                        <Edit3 className="w-3.5 h-3.5" />
+                        Edit
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => openSettlement(rt)}
+                        className="px-2.5 py-1.5 text-xs font-medium rounded-xl border border-[#E9EBEF] dark:border-[#30333A]"
+                      >
+                        Settlement
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => generateDeliveryRoutePdf(rt, settings)}
+                        className="px-2.5 py-1.5 text-xs font-semibold rounded-xl bg-[var(--accent)] text-[var(--accent-foreground)]"
+                      >
+                        PDF
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setDeletingRoute(rt)}
+                        aria-label={`Delete route ${rt.routeName}`}
+                        className="p-1.5 rounded-xl border border-red-200 dark:border-red-500/30 text-red-600"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </button>
+                    </>
+                  }
+                />
+              );
+            })}
+          </div>
+          <div className="hidden md:block overflow-x-auto">
             <table className="w-full text-sm">
               <thead>
                 <tr className="border-b border-[#E9EBEF] dark:border-[#30333A] text-left text-xs text-[#858B95]">
@@ -1272,6 +1357,7 @@ export function AdminDeliveryRoutesView() {
               </tbody>
             </table>
           </div>
+          </>
         )}
       </div>
 

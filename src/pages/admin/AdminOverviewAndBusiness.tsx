@@ -67,6 +67,7 @@ import {
   StatusText,
   UserAvatar,
 } from '../../components/ui/Primitives';
+import { ExpandableMobileCard } from '../../components/ui/ExpandableMobileCard';
 import { resolveEffectiveAvatarUrl } from '../../utils/profileUtils';
 import { ConfirmDeleteModal } from '../../components/ui/ConfirmDeleteModal';
 import { OrderProductsPopup } from '../../components/admin/OrderProductsPopup';
@@ -799,7 +800,64 @@ export function AdminOverview({ onNavigate }: { onNavigate: (tab: string) => voi
               Manage Orders
             </button>
           </div>
-          <div className="overflow-x-auto">
+          <div className="md:hidden space-y-2.5">
+            {orders.slice(0, 6).map((o, idx) => {
+              const orderShop = usersByUid[o.shopId];
+              const summary = summarizeOrderItems(o.items, 2);
+              return (
+                <ExpandableMobileCard
+                  key={`m-ov-${o.id}`}
+                  index={idx}
+                  leading={
+                    <UserAvatar
+                      src={resolveEffectiveAvatarUrl(orderShop)}
+                      name={o.shopName}
+                      fallbackName={orderShop?.fullName}
+                      size="sm"
+                    />
+                  }
+                  title={o.shopName}
+                  subtitle={o.orderNumber}
+                  badge={<StatusText status={o.status} />}
+                  primaryValue={formatCurrency(o.grandTotal, sym)}
+                  primarySub={o.outstandingBalance > 0.01 ? `Due ${formatCurrency(o.outstandingBalance, sym)}` : 'Paid'}
+                  details={[
+                    { label: 'Order #', value: <span className="font-mono-num">{o.orderNumber}</span> },
+                    { label: 'Due Balance', value: formatCurrency(o.outstandingBalance, sym), align: 'right' },
+                    {
+                      label: `Products (${summary.totalQuantity} qty)`,
+                      fullWidth: true,
+                      value: (
+                        <div className="space-y-1 font-normal">
+                          {summary.visibleItems.map((it) => (
+                            <div key={it.productId} className="flex items-center justify-between gap-2 text-[11.5px]">
+                              <span className="truncate">{it.productName}</span>
+                              <span className="font-mono-num text-[#6B7280] dark:text-[#9CA3AF] shrink-0">
+                                ×{it.quantity} {it.unitType}
+                              </span>
+                            </div>
+                          ))}
+                          {summary.hiddenCount > 0 && (
+                            <div className="text-[11px] text-[#858B95]">+{summary.hiddenCount} more item{summary.hiddenCount === 1 ? '' : 's'}</div>
+                          )}
+                        </div>
+                      ),
+                    },
+                  ]}
+                  actions={
+                    <button
+                      type="button"
+                      onClick={() => setProductsPopupOrder(o)}
+                      className="px-3 py-1.5 rounded-xl text-xs font-semibold text-[var(--accent)] border border-[var(--accent-border)]"
+                    >
+                      View Products
+                    </button>
+                  }
+                />
+              );
+            })}
+          </div>
+          <div className="hidden md:block overflow-x-auto">
             <table className="w-full text-sm">
               <thead>
                 <tr className="text-left text-xs text-[#858B95] border-b border-[#E9EBEF] dark:border-[#30333A]">
@@ -1081,7 +1139,55 @@ export function OnlineBusinessView({ onNavigate }: { onNavigate: (tab: string) =
 
       <div className="card-shell p-6">
         <h2 className="text-base font-semibold mb-4">Online Order Accounting Breakdown</h2>
-        <div className="overflow-x-auto">
+        <div className="md:hidden space-y-2.5">
+          {orders.map((o, idx) => {
+            const summary = summarizeOrderItems(o.items, 3);
+            return (
+              <ExpandableMobileCard
+                key={`m-onl-${o.id}`}
+                index={idx}
+                title={o.shopName}
+                subtitle={o.orderNumber}
+                badge={<StatusText status={o.status} />}
+                primaryValue={formatCurrency(o.grandTotal, sym)}
+                primarySub={o.outstandingBalance > 0.01 ? `Due ${formatCurrency(o.outstandingBalance, sym)}` : 'Paid'}
+                details={[
+                  { label: 'COGS', value: formatCurrency(o.costOfGoods, sym) },
+                  { label: 'Received', value: <span className="text-emerald-600 dark:text-emerald-400">{formatCurrency(o.cashReceived, sym)}</span>, align: 'right' },
+                  { label: 'Receivable', value: <span className="text-amber-600 dark:text-amber-400">{formatCurrency(o.outstandingBalance, sym)}</span> },
+                  { label: 'Total Qty', value: `${summary.totalQuantity} units`, align: 'right' },
+                  {
+                    label: 'Products',
+                    fullWidth: true,
+                    value: (
+                      <div className="space-y-1 font-normal">
+                        {summary.visibleItems.map((it) => (
+                          <div key={it.productId} className="flex items-center justify-between gap-2 text-[11.5px]">
+                            <span className="truncate">{it.productName}</span>
+                            <span className="font-mono-num shrink-0">×{it.quantity} {it.unitType}</span>
+                          </div>
+                        ))}
+                        {summary.hiddenCount > 0 && (
+                          <div className="text-[11px] text-[#858B95]">+{summary.hiddenCount} more item{summary.hiddenCount === 1 ? '' : 's'}</div>
+                        )}
+                      </div>
+                    ),
+                  },
+                ]}
+                actions={
+                  <button
+                    type="button"
+                    onClick={() => setProductsPopupOrder(o)}
+                    className="px-3 py-1.5 rounded-xl text-xs font-semibold text-[var(--accent)] border border-[var(--accent-border)]"
+                  >
+                    View Products
+                  </button>
+                }
+              />
+            );
+          })}
+        </div>
+        <div className="hidden md:block overflow-x-auto">
           <table className="w-full text-sm">
             <thead>
               <tr className="text-left text-xs text-[#858B95] border-b border-[#E9EBEF] dark:border-[#30333A]">
@@ -1451,7 +1557,77 @@ export function OfflineBusinessView() {
         {offlineSales.length === 0 ? (
           <EmptyState title="No offline sales logged" description="Record counter or warehouse pickup sales here." />
         ) : (
-          <div className="overflow-x-auto">
+          <>
+          <div className="md:hidden space-y-2.5">
+            {offlineSales.map((s, idx) => (
+              <ExpandableMobileCard
+                key={`m-sale-${s.id}`}
+                index={idx}
+                className={s.reversed ? 'opacity-60' : ''}
+                title={s.customerName}
+                subtitle={`${s.transactionId} · ${new Date(s.createdAt).toLocaleDateString('en-IN')}`}
+                badge={s.reversed ? <span className="text-[10px] font-semibold text-red-500">Reversed</span> : undefined}
+                primaryValue={formatCurrency(s.grandTotal, sym)}
+                primarySub={s.outstandingBalance > 0.01 ? `Due ${formatCurrency(s.outstandingBalance, sym)}` : 'Paid'}
+                details={[
+                  { label: 'Cash Recd', value: <span className="text-emerald-600 dark:text-emerald-400">{formatCurrency(s.cashReceived, sym)}</span> },
+                  { label: 'Due', value: s.outstandingBalance > 0.01 ? <span className="text-amber-600 dark:text-amber-400">{formatCurrency(s.outstandingBalance, sym)}</span> : 'Paid', align: 'right' },
+                  ...(s.customerPhone ? [{ label: 'Phone', value: s.customerPhone, fullWidth: true }] : []),
+                  {
+                    label: 'Products',
+                    fullWidth: true,
+                    value: (
+                      <div className="flex flex-wrap gap-1.5 font-normal">
+                        {s.items.map((i, iIdx) => (
+                          <span key={`${s.id}-m-${i.productId}-${iIdx}`} className="px-2 py-0.5 rounded-md text-[11px] bg-[#F7F8FA] dark:bg-[#22252B] border border-[#E9EBEF] dark:border-[#30333A]">
+                            <strong>{i.quantity}×</strong> {i.productName || i.sku}
+                          </span>
+                        ))}
+                      </div>
+                    ),
+                  },
+                ]}
+                actions={
+                  <>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setEditingSale(s);
+                        setCustomerName(s.customerName);
+                        setCustomerPhone(s.customerPhone || '');
+                        setSaleDiscount(s.discount);
+                        setSaleCash(s.cashReceived);
+                        setSaleNotes(s.notes || '');
+                      }}
+                      className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl text-xs font-medium border border-[#E9EBEF] dark:border-[#30333A]"
+                    >
+                      <Edit3 className="w-3.5 h-3.5" />
+                      Edit
+                    </button>
+                    {!s.reversed && (
+                      <button
+                        type="button"
+                        onClick={() => void reverseOfflineSale(s.id, 'Admin adjustment reversal')}
+                        className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl text-xs font-medium border border-amber-200 dark:border-amber-500/30 text-amber-600"
+                      >
+                        <RotateCcw className="w-3.5 h-3.5" />
+                        Reverse
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => setDeleteSaleTarget(s)}
+                      className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl text-xs font-medium border border-red-200 dark:border-red-500/30 text-red-600"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                      Delete
+                    </button>
+                  </>
+                }
+              />
+            ))}
+          </div>
+          <div className="hidden md:block overflow-x-auto">
             <table className="w-full text-sm">
               <thead>
                 <tr className="text-left text-xs text-[#858B95] border-b border-[#E9EBEF] dark:border-[#30333A]">
@@ -1545,13 +1721,71 @@ export function OfflineBusinessView() {
               </tbody>
             </table>
           </div>
+          </>
         )}
       </div>
 
       {/* Expenses Table */}
       <div className="card-shell p-6">
         <h2 className="text-base font-semibold mb-4">Logged Business Expenses</h2>
-        <div className="overflow-x-auto">
+        <div className="md:hidden space-y-2.5">
+          {expenses.map((e, idx) => (
+            <ExpandableMobileCard
+              key={`m-bexp-${e.id}`}
+              index={idx}
+              className={e.reversed ? 'opacity-60' : ''}
+              title={e.category}
+              subtitle={e.transactionId}
+              badge={e.reversed ? <span className="text-[10px] font-semibold text-red-500">Reversed</span> : undefined}
+              primaryValue={formatCurrency(e.amount, sym)}
+              primaryValueClassName="text-red-600 dark:text-red-400"
+              primarySub={e.source}
+              details={[
+                { label: 'Channel', value: <span className="capitalize">{e.source}</span> },
+                { label: 'TXN ID', value: <span className="font-mono-num">{e.transactionId}</span>, align: 'right' },
+                { label: 'Description', value: e.description || '—', fullWidth: true },
+              ]}
+              actions={
+                <>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setEditingExp(e);
+                      setExpCategory(e.category);
+                      setExpAmount(e.amount);
+                      setExpDesc(e.description);
+                      setExpSource(e.source);
+                      setExpModalOpen(true);
+                    }}
+                    className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl text-xs font-medium border border-[#E9EBEF] dark:border-[#30333A]"
+                  >
+                    <Edit3 className="w-3.5 h-3.5" />
+                    Edit
+                  </button>
+                  {!e.reversed && (
+                    <button
+                      type="button"
+                      onClick={() => void reverseExpense(e.id, 'Traceable accounting reversal')}
+                      className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl text-xs font-medium border border-amber-200 dark:border-amber-500/30 text-amber-600"
+                    >
+                      <RotateCcw className="w-3.5 h-3.5" />
+                      Reverse
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => setDeleteExpTarget(e)}
+                    className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl text-xs font-medium border border-red-200 dark:border-red-500/30 text-red-600"
+                  >
+                    <Trash2 className="w-3.5 h-3.5" />
+                    Delete
+                  </button>
+                </>
+              }
+            />
+          ))}
+        </div>
+        <div className="hidden md:block overflow-x-auto">
           <table className="w-full text-sm">
             <thead>
               <tr className="text-left text-xs text-[#858B95] border-b border-[#E9EBEF] dark:border-[#30333A]">

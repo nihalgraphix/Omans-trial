@@ -24,6 +24,7 @@ import { getOfflineSaleCollectionStatus } from '../../utils/offlineSales';
 import { generateOfflineCollectionStatementPdf } from '../../utils/pdf';
 import { prepareOfflineCollectionStatementData } from '../../utils/statementPdfBuilder';
 import { EmptyState, Modal, StatCard } from '../ui/Primitives';
+import { ExpandableMobileCard } from '../ui/ExpandableMobileCard';
 import { LiquidSegmentedControl } from '../ui/LiquidBento';
 
 function OfflineCollectionBadge({ status }: { status: PaymentCollectionStatus }) {
@@ -341,7 +342,87 @@ export function OfflineCollectionsPanel({
             }
           />
         ) : (
-          <div className="overflow-x-auto">
+          <>
+          <div className="md:hidden space-y-2.5">
+            {filteredSales.map((sale, idx) => {
+              const due = roundMoney(Math.max(0, sale.grandTotal - sale.cashReceived));
+              const status = getOfflineSaleCollectionStatus(sale);
+              const totalQty = sale.items.reduce((acc, it) => acc + it.quantity, 0);
+              return (
+                <ExpandableMobileCard
+                  key={`m-off-${sale.id}`}
+                  index={idx}
+                  title={sale.customerName}
+                  subtitle={`${sale.transactionId} · ${new Date(sale.createdAt).toLocaleDateString('en-IN', { day: '2-digit', month: 'short' })}`}
+                  badge={<OfflineCollectionBadge status={status} />}
+                  primaryValue={due > 0.01 ? formatCurrency(due, sym) : formatCurrency(sale.grandTotal, sym)}
+                  primaryValueClassName={
+                    due > 0.01
+                      ? 'text-amber-600 dark:text-amber-400'
+                      : 'text-emerald-600 dark:text-emerald-400'
+                  }
+                  primarySub={due > 0.01 ? 'Due Balance' : 'Settled'}
+                  details={[
+                    { label: 'Bill Total', value: formatCurrency(sale.grandTotal, sym) },
+                    { label: 'Collected', value: <span className="text-emerald-600 dark:text-emerald-400">{formatCurrency(sale.cashReceived, sym)}</span>, align: 'right' },
+                    ...(sale.customerPhone ? [{ label: 'Phone', value: sale.customerPhone }] : []),
+                    { label: 'Items', value: `${sale.items.length} item${sale.items.length === 1 ? '' : 's'} (${totalQty} qty)`, align: sale.customerPhone ? ('right' as const) : ('left' as const) },
+                    {
+                      label: 'Products Sold',
+                      fullWidth: true,
+                      value: (
+                        <div className="space-y-1 font-normal">
+                          {sale.items.map((it, i) => (
+                            <div key={`${sale.id}-m-${it.productId}-${i}`} className="flex items-center justify-between gap-2 text-[11.5px]">
+                              <span className="truncate">{it.productName || it.sku} × {it.quantity}</span>
+                              <span className="font-mono-num font-semibold shrink-0">{formatCurrency(it.lineTotal, sym)}</span>
+                            </div>
+                          ))}
+                        </div>
+                      ),
+                    },
+                    ...(sale.collectionHistory && sale.collectionHistory.length > 0
+                      ? [
+                          {
+                            label: 'Collection Trail',
+                            fullWidth: true,
+                            value: (
+                              <div className="space-y-1 font-normal">
+                                {sale.collectionHistory.map((entry) => (
+                                  <div key={entry.id} className="flex items-center justify-between gap-2 text-[11.5px]">
+                                    <span className="truncate text-[#6B7280] dark:text-[#9CA3AF]">
+                                      {entry.receiptNumber} · {new Date(entry.createdAt).toLocaleDateString('en-IN', { day: '2-digit', month: 'short' })}
+                                    </span>
+                                    <span className="font-mono-num font-semibold text-emerald-600 dark:text-emerald-400 shrink-0">
+                                      +{formatCurrency(entry.amount, sym)}
+                                    </span>
+                                  </div>
+                                ))}
+                              </div>
+                            ),
+                          },
+                        ]
+                      : []),
+                  ]}
+                  actions={
+                    due > 0.01 ? (
+                      <button
+                        type="button"
+                        onClick={() => openCollectModal(sale)}
+                        className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl text-xs font-semibold bg-[var(--accent)] text-[var(--accent-foreground)]"
+                      >
+                        <Banknote className="w-3.5 h-3.5" />
+                        <span>Collect Cash</span>
+                      </button>
+                    ) : (
+                      <span className="text-xs font-semibold text-emerald-600 dark:text-emerald-400">Settled</span>
+                    )
+                  }
+                />
+              );
+            })}
+          </div>
+          <div className="hidden md:block overflow-x-auto">
             <table className="w-full text-sm">
               <thead>
                 <tr className="border-b border-[#E9EBEF] dark:border-[#30333A] text-left text-xs text-[#858B95]">
@@ -355,7 +436,7 @@ export function OfflineCollectionsPanel({
                   <th className="pb-3 font-medium text-right">Action</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-[#E9EBEF] dark:divide-[#30333A]">
+              <tbody className="divide-y divide-[#E9EBEF] dark:divide-[#30333A] finance-tbody-stagger">
                 {filteredSales.map((sale) => {
                   const due = roundMoney(Math.max(0, sale.grandTotal - sale.cashReceived));
                   const status = getOfflineSaleCollectionStatus(sale);
@@ -539,6 +620,7 @@ export function OfflineCollectionsPanel({
               </tbody>
             </table>
           </div>
+          </>
         )}
       </div>
 

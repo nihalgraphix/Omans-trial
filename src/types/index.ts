@@ -436,6 +436,16 @@ export interface HeroSlide {
   active: boolean;
 }
 
+export interface NotificationSettings {
+  inAppToasts: boolean;
+  osPushEnabled: boolean;
+  orders: boolean;
+  payments: boolean;
+  chat: boolean;
+  inventory: boolean;
+  system: boolean;
+}
+
 export interface SiteSettings {
   brandName: string;
   tagline: string;
@@ -460,6 +470,7 @@ export interface SiteSettings {
   /** Single switch: when true (default), show stock counts on the shopping web and block orders when out of stock; when false, hide stock counts on the shopping web and allow ordering even when out of stock. */
   enforceStorefrontStock?: boolean;
   lowStockConfig?: LowStockThresholdConfig;
+  notificationSettings?: NotificationSettings;
   adminDisplayName?: string;
   adminAvatarUrl?: string;
   adminTitle?: string;

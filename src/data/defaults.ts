@@ -2,6 +2,7 @@ import type { SiteSettings } from '../types';
 import { DEFAULT_LOW_STOCK_CONFIG } from '../utils/lowStockAlerts';
 import { DEFAULT_BRAND_LOGO_URL } from '../utils/brandLogo';
 import { DEFAULT_DEPOT_ADDRESS, DEFAULT_MAP_COORDS } from '../utils/mapLocation';
+import { DEFAULT_NOTIFICATION_SETTINGS } from '../utils/pwaNotifications';
 
 export const BRAND_HERO_IMAGE = '/src/assets/images/hero_wholesale_depot_1796651055180.jpg';
 
@@ -29,5 +30,6 @@ export const DEFAULT_SITE_SETTINGS: SiteSettings = {
   showOutOfStock: true,
   enforceStorefrontStock: true,
   lowStockConfig: { ...DEFAULT_LOW_STOCK_CONFIG },
+  notificationSettings: { ...DEFAULT_NOTIFICATION_SETTINGS },
   updatedAt: new Date().toISOString(),
 };

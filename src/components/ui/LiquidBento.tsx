@@ -6,6 +6,7 @@ import {
   LIQUID_GLASS_SPRING,
   LIQUID_THUMB_SPRING,
 } from '../../utils/liquidMotion';
+import { AnimatedNumber } from './AnimatedNumber';
 
 function splitFormattedCurrency(amount: number, currencySymbol: string): {
   whole: string;
@@ -60,7 +61,7 @@ export function SplitAmount({
 
   return (
     <span className={`font-mono-num inline-flex items-baseline ${wholeClass} ${className}`}>
-      <span>{whole}</span>
+      <AnimatedNumber value={whole} />
       <span className={fracClass}>{fraction}</span>
     </span>
   );
@@ -113,7 +114,7 @@ export function BentoHeroCard({
       initial={{ opacity: 0, y: 14, scale: 0.975, filter: 'blur(6px)' }}
       animate={{ opacity: 1, y: 0, scale: 1, filter: 'blur(0px)' }}
       transition={{ ...LIQUID_GLASS_SPRING, filter: { duration: 0.28, ease: LIQUID_EASE } }}
-      className={`rounded-[26px] bg-[#0B0B0D] dark:bg-[#191C22] text-white p-5 sm:p-6 border border-black/10 dark:border-white/[0.08] shadow-[0_18px_40px_-18px_rgba(10,10,12,0.45)] space-y-4 ${className}`}
+      className={`rounded-[26px] bg-[#0B0B0D] dark:bg-[#191C22] text-white p-5 sm:p-6 border border-black/10 dark:border-white/[0.08] shadow-[0_18px_40px_-18px_rgba(10,10,12,0.45)] liquid-card-hover space-y-4 ${className}`}
     >
       <div className="flex items-start justify-between gap-3">
         <div className="space-y-1.5 min-w-0">
@@ -370,11 +371,10 @@ export function BentoTile({
     <Tag
       type={onClick ? 'button' : undefined}
       onClick={onClick}
-      whileHover={onClick ? { y: -2, scale: 1.01 } : undefined}
-      whileTap={onClick ? { scale: 0.96 } : undefined}
+      whileTap={onClick ? { scale: 0.97 } : undefined}
       transition={LIQUID_GLASS_SPRING}
-      className={`text-left w-full rounded-[22px] bg-[#F4F5F6] dark:bg-[#17191D] p-4 flex flex-col justify-between gap-3.5 transition-colors ${
-        onClick ? 'hover:bg-[#ECEEEF] dark:hover:bg-[#1E2127] cursor-pointer' : ''
+      className={`text-left w-full rounded-[22px] bg-[#F4F5F6] dark:bg-[#17191D] liquid-card-hover p-4 flex flex-col justify-between gap-3.5 ${
+        onClick ? 'hover:bg-[#F9FAFB] dark:hover:bg-[#1B1E24] cursor-pointer' : 'hover:bg-[#F9FAFB] dark:hover:bg-[#1B1E24]'
       }`}
     >
       <div className="flex items-center justify-between gap-2 w-full">
@@ -394,7 +394,11 @@ export function BentoTile({
           {title}
         </p>
         <div className="text-[17px] font-bold font-mono-num tracking-tight text-[#0B0B0D] dark:text-white truncate">
-          {value}
+          {typeof value === 'string' || typeof value === 'number' ? (
+            <AnimatedNumber value={value} />
+          ) : (
+            value
+          )}
         </div>
         {subtext && (
           <p className="text-[11px] text-[#7A818D] dark:text-[#8E96A4] truncate">{subtext}</p>
@@ -421,7 +425,7 @@ export function BentoReminderRow({
       onClick={onClick}
       whileTap={{ scale: 0.97 }}
       transition={LIQUID_GLASS_SPRING}
-      className="w-full rounded-[20px] bg-[#F4F5F6] dark:bg-[#17191D] hover:bg-[#ECEEEF] dark:hover:bg-[#1E2127] px-4 py-3.5 flex items-center gap-3 text-left transition-colors"
+      className="w-full rounded-[20px] bg-[#F4F5F6] dark:bg-[#17191D] liquid-card-hover hover:bg-[#F9FAFB] dark:hover:bg-[#1B1E24] px-4 py-3.5 flex items-center gap-3 text-left"
     >
       <span className="w-9 h-9 rounded-full bg-white dark:bg-[#232730] text-[#0B0B0D] dark:text-white flex items-center justify-center shrink-0 shadow-[0_2px_6px_rgba(15,23,42,0.06)]">
         {icon}

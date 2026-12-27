@@ -25,6 +25,7 @@ import {
 import { generateDailyDeliveryPlanPdf } from '../../utils/pdf';
 import { DeliveryRouteMap } from '../maps/GoogleMapsWidgets';
 import { EmptyState, StatusText, UserAvatar } from '../ui/Primitives';
+import { ExpandableMobileCard } from '../ui/ExpandableMobileCard';
 import { resolveEffectiveAvatarUrl } from '../../utils/profileUtils';
 
 const WEEKDAY_LABELS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
@@ -431,8 +432,90 @@ export function DailyDeliveryPlanPanel({
               description="Approved orders automatically populate each day's plan. Select another date on the calendar to review previous day lists."
             />
           ) : (
-            <div className="border border-[#E9EBEF] dark:border-[#30333A] rounded-2xl overflow-hidden">
-              <div className="overflow-x-auto">
+            <div className="md:border md:border-[#E9EBEF] dark:md:border-[#30333A] md:rounded-2xl md:overflow-hidden">
+              <div className="md:hidden space-y-2.5">
+                {plan.entries.map((entry, idx) => {
+                  const shop = usersByUid[entry.order.shopId];
+                  const canConfirmHere = !entry.deliveredDateKey && !isFutureSelected;
+                  const matchedStop = dayPlanStops.find(
+                    (st) => st.shopId === entry.order.shopId || st.orderIds.includes(entry.order.id)
+                  );
+                  return (
+                    <ExpandableMobileCard
+                      key={`m-dp-${plan.dateKey}-${entry.order.id}`}
+                      index={idx}
+                      leading={
+                        <UserAvatar
+                          src={resolveEffectiveAvatarUrl(shop)}
+                          name={entry.order.shopName}
+                          fallbackName={shop?.fullName}
+                          size="sm"
+                        />
+                      }
+                      title={entry.order.shopName}
+                      subtitle={`#${idx + 1} · ${entry.order.orderNumber}`}
+                      badge={<StatusText status={entry.dayStatus} />}
+                      primaryValue={`${entry.totalQuantity} qty`}
+                      primarySub={entry.isCarryOver ? `Carry ${entry.carryOverDays}d` : formatDisplayDate(entry.orderedDateKey)}
+                      details={[
+                        { label: 'Ordered', value: formatDisplayDate(entry.orderedDateKey) },
+                        { label: 'Total Qty', value: `${entry.totalQuantity} units`, align: 'right' },
+                        { label: 'Address', value: entry.order.deliveryAddress || '—', fullWidth: true },
+                        ...(entry.order.shopPhone ? [{ label: 'Phone', value: entry.order.shopPhone, fullWidth: true }] : []),
+                        {
+                          label: 'Products',
+                          fullWidth: true,
+                          value: (
+                            <div className="space-y-1 font-normal">
+                              {entry.order.items.map((item) => (
+                                <div key={`${entry.order.id}-m-${item.productId}`} className="flex items-center justify-between gap-2 text-[11.5px]">
+                                  <span className="truncate">{item.productName}</span>
+                                  <span className="font-mono-num font-semibold shrink-0">
+                                    ×{item.quantity} {item.unitType}
+                                  </span>
+                                </div>
+                              ))}
+                            </div>
+                          ),
+                        },
+                      ]}
+                      actions={
+                        <>
+                          {matchedStop && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setShowPlanMap(true);
+                                setActivePlanStopKey(`${matchedStop.shopId}-${matchedStop.stopIndex}`);
+                              }}
+                              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl text-xs font-medium border border-[#E9EBEF] dark:border-[#30333A] text-[var(--accent)]"
+                            >
+                              <MapPin className="w-3.5 h-3.5" />
+                              Stop #{matchedStop.stopIndex}
+                            </button>
+                          )}
+                          {canConfirmHere ? (
+                            <button
+                              type="button"
+                              disabled={confirmingOrderId === entry.order.id}
+                              onClick={() => void handleConfirm(entry.order)}
+                              className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl text-xs font-semibold bg-emerald-600 text-white disabled:opacity-60"
+                            >
+                              <CheckCircle2 className="w-3.5 h-3.5" />
+                              {confirmingOrderId === entry.order.id ? 'Confirming...' : 'Confirm Delivery'}
+                            </button>
+                          ) : entry.confirmedLaterDateKey ? (
+                            <span className="text-[11px] font-medium text-emerald-600 dark:text-emerald-400">
+                              Confirmed {formatDisplayDate(entry.confirmedLaterDateKey)}
+                            </span>
+                          ) : null}
+                        </>
+                      }
+                    />
+                  );
+                })}
+              </div>
+              <div className="hidden md:block overflow-x-auto">
                 <table className="w-full text-xs">
                   <thead>
                     <tr className="bg-[#F7F8FA] dark:bg-[#22252B]/60 border-b border-[#E9EBEF] dark:border-[#30333A] text-left text-[11px] text-[#858B95]">

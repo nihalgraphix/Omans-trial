@@ -11,6 +11,7 @@ import {
 } from '../../utils/profileUtils';
 import { getBrandMonogram, resolveBrandLogoUrl } from '../../utils/brandLogo';
 import { LIQUID_EASE, LIQUID_SPRING } from '../../utils/liquidMotion';
+import { AnimatedNumber } from './AnimatedNumber';
 
 export function Modal({
   open,
@@ -197,10 +198,9 @@ export function StatCard({
     <motion.div
       initial={{ opacity: 0, y: 10, scale: 0.985, filter: 'blur(3px)' }}
       animate={{ opacity: 1, y: 0, scale: 1, filter: 'blur(0px)' }}
-      whileHover={{ y: -2 }}
       whileTap={{ scale: 0.985 }}
       transition={{ ...LIQUID_SPRING, filter: { duration: 0.22, ease: LIQUID_EASE } }}
-      className="rounded-[22px] bg-[#F4F5F6] dark:bg-[#17191D] liquid-card-hover p-4 sm:p-5 flex flex-col justify-between gap-3.5 min-w-0 hover:bg-[#ECEEEF] dark:hover:bg-[#1E2127]"
+      className="group rounded-[22px] bg-[#F4F5F6] dark:bg-[#17191D] liquid-card-hover p-4 sm:p-5 flex flex-col justify-between gap-3.5 min-w-0 hover:bg-[#F9FAFB] dark:hover:bg-[#1B1E24]"
     >
       <div className="flex items-center justify-between gap-2 w-full">
         <div
@@ -231,7 +231,7 @@ export function StatCard({
           {label}
         </p>
         <div className={`text-[19px] sm:text-[22px] font-bold tracking-[-0.02em] font-mono-num truncate ${toneClass}`}>
-          {value}
+          <AnimatedNumber value={value} />
         </div>
         {subtext && (
           <p className="text-[11px] sm:text-[11.5px] text-[#7A818D] dark:text-[#8E96A4] truncate">{subtext}</p>

@@ -31,6 +31,7 @@ import {
   type StockRiskLevel,
 } from '../../utils/intelligence';
 import { EmptyState, Modal, SectionHeader, StatCard } from '../../components/ui/Primitives';
+import { ExpandableMobileCard } from '../../components/ui/ExpandableMobileCard';
 import { LiquidSegmentedControl } from '../../components/ui/LiquidBento';
 import { LIQUID_SPRING, TAB_PANEL_TRANSITION } from '../../utils/liquidMotion';
 
@@ -299,7 +300,43 @@ export function AdminIntelligenceView({
                 description="Add products or adjust your filter to review demand velocity and replenishment suggestions."
               />
             ) : (
-              <div className="overflow-x-auto">
+              <>
+              <div className="md:hidden p-3 space-y-2.5">
+                {filteredForecastRows.map((row, idx) => (
+                  <ExpandableMobileCard
+                    key={`m-fc-${row.productId}`}
+                    index={idx}
+                    title={row.productName}
+                    subtitle={`${row.sku} · Avail ${row.availableStock}`}
+                    badge={<span className={`text-[10.5px] ${RISK_TEXT_CLASS[row.riskLevel]}`}>{row.riskLevel}</span>}
+                    primaryValue={row.daysOfCover !== null ? `${row.daysOfCover}d` : '—'}
+                    primarySub="Cover"
+                    details={[
+                      { label: 'Available', value: `${row.availableStock}${row.reservedStock > 0 ? ` (${row.reservedStock}r)` : ''}` },
+                      { label: `${lookbackDays}d Sold`, value: String(row.unitsSoldWindow), align: 'right' },
+                      { label: 'Velocity / Day', value: row.dailyVelocity.toFixed(2) },
+                      { label: 'Min Stock', value: String(row.minStockLevel), align: 'right' },
+                      ...(row.suggestedReorderQty > 0
+                        ? [{ label: 'Suggested Reorder', value: <span className="text-[var(--accent)]">+{row.suggestedReorderQty} ({formatCurrency(row.estimatedReorderCost, sym)})</span>, fullWidth: true }]
+                        : []),
+                    ]}
+                    actions={
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setRestockRow(row);
+                          setRestockQty(Math.max(row.suggestedReorderQty, row.minStockLevel, 10));
+                          setRestockNote(`Smart reorder replenishment (${targetCoverDays}d target)`);
+                        }}
+                        className="px-3 py-1.5 rounded-xl text-xs font-semibold bg-[var(--accent)] text-[var(--accent-foreground)]"
+                      >
+                        Restock
+                      </button>
+                    }
+                  />
+                ))}
+              </div>
+              <div className="hidden md:block overflow-x-auto">
                 <table className="w-full text-sm">
                   <thead>
                     <tr className="text-left text-xs text-[#858B95] border-b border-[#E9EBEF] dark:border-[#30333A] bg-[#F7F8FA]/70 dark:bg-[#22252B]/40">
@@ -366,6 +403,7 @@ export function AdminIntelligenceView({
                   </tbody>
                 </table>
               </div>
+              </>
             )}
           </div>
         </div>
@@ -458,7 +496,52 @@ export function AdminIntelligenceView({
                   description="Once wholesale shops sign in and place orders, their credit utilization appears here."
                 />
               ) : (
-                <div className="overflow-x-auto">
+                <>
+                <div className="md:hidden p-3 space-y-2.5">
+                  {aging.shopRisks.map((sr, idx) => {
+                    const pctBar = Math.min(100, sr.creditUtilizationPct);
+                    const barTone =
+                      sr.riskTier === 'Over Limit'
+                        ? 'bg-red-600'
+                        : sr.riskTier === 'High Risk'
+                        ? 'bg-amber-500'
+                        : 'bg-emerald-500';
+                    return (
+                      <ExpandableMobileCard
+                        key={`m-ag-${sr.shopId}`}
+                        index={idx}
+                        title={sr.shopName}
+                        subtitle={sr.businessTitle}
+                        badge={<span className={`text-[10.5px] ${CREDIT_TEXT_CLASS[sr.riskTier]}`}>{sr.riskTier}</span>}
+                        primaryValue={formatCurrency(sr.outstandingBalance, sym)}
+                        primarySub={`${sr.creditUtilizationPct}% used`}
+                        details={[
+                          { label: '15d+ Overdue', value: sr.overdue15Plus > 0 ? <span className="text-red-600 dark:text-red-400">{formatCurrency(sr.overdue15Plus, sym)}</span> : '—' },
+                          { label: 'Credit Limit', value: sr.creditLimit > 0 ? formatCurrency(sr.creditLimit, sym) : 'COD', align: 'right' },
+                          {
+                            label: 'Credit Usage',
+                            fullWidth: true,
+                            value: (
+                              <div className="w-full h-1.5 rounded-full bg-[#E9EBEF] dark:bg-[#30333A] overflow-hidden mt-1">
+                                <div className={`h-full rounded-full ${barTone}`} style={{ width: `${pctBar}%` }} />
+                              </div>
+                            ),
+                          },
+                        ]}
+                        actions={
+                          <button
+                            type="button"
+                            onClick={() => onOpenLedger(sr.shopId)}
+                            className="px-3 py-1.5 rounded-xl text-xs font-semibold border border-[#E9EBEF] dark:border-[#30333A] text-[var(--accent)]"
+                          >
+                            Open Ledger
+                          </button>
+                        }
+                      />
+                    );
+                  })}
+                </div>
+                <div className="hidden md:block overflow-x-auto">
                   <table className="w-full text-xs">
                     <thead>
                       <tr className="text-left text-[#858B95] border-b border-[#E9EBEF] dark:border-[#30333A] bg-[#F7F8FA]/70 dark:bg-[#22252B]/40">
@@ -518,6 +601,7 @@ export function AdminIntelligenceView({
                     </tbody>
                   </table>
                 </div>
+                </>
               )}
             </div>
           </div>
@@ -580,7 +664,40 @@ export function AdminIntelligenceView({
             {filteredProfitRows.length === 0 ? (
               <EmptyState title="No products to analyze" description="Add products and record sales to see ABC classification and margins." />
             ) : (
-              <div className="overflow-x-auto">
+              <>
+              <div className="md:hidden p-3 space-y-2.5">
+                {filteredProfitRows.map((row, idx) => (
+                  <ExpandableMobileCard
+                    key={`m-pf-${row.productId}`}
+                    index={idx}
+                    title={row.productName}
+                    subtitle={row.sku}
+                    badge={
+                      <span
+                        className={`text-[10.5px] font-bold ${
+                          row.abcClass === 'A'
+                            ? 'text-emerald-600 dark:text-emerald-400'
+                            : row.abcClass === 'B'
+                            ? 'text-[var(--accent)]'
+                            : 'text-[#858B95]'
+                        }`}
+                      >
+                        Class {row.abcClass}
+                      </span>
+                    }
+                    primaryValue={formatCurrency(row.grossProfit, sym)}
+                    primaryValueClassName="text-emerald-600 dark:text-emerald-400"
+                    primarySub={`${row.marginPct}% margin`}
+                    details={[
+                      { label: 'Revenue', value: formatCurrency(row.revenue, sym) },
+                      { label: 'Units Sold', value: String(row.unitsSold), align: 'right' },
+                      { label: 'Sell-Through', value: `${row.sellThroughPct}%` },
+                      { label: 'Category', value: row.categoryName, align: 'right' },
+                    ]}
+                  />
+                ))}
+              </div>
+              <div className="hidden md:block overflow-x-auto">
                 <table className="w-full text-sm">
                   <thead>
                     <tr className="text-left text-xs text-[#858B95] border-b border-[#E9EBEF] dark:border-[#30333A] bg-[#F7F8FA]/70 dark:bg-[#22252B]/40">
@@ -631,6 +748,7 @@ export function AdminIntelligenceView({
                   </tbody>
                 </table>
               </div>
+              </>
             )}
           </div>
         </div>

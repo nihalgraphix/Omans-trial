@@ -3,6 +3,9 @@ import assert from 'node:assert/strict';
 import {
   collectNewlyArrivedNotifications,
   computeUnreadBadgeCount,
+  DEFAULT_NOTIFICATION_SETTINGS,
+  evaluateNotificationDelivery,
+  resolveNotificationSettings,
   shouldSurfaceNotificationToUser,
 } from './pwaNotifications';
 import type { AppNotification } from '../types';
@@ -71,5 +74,51 @@ test('shouldSurfaceNotificationToUser respects shop alert preferences while keep
       notifyChat: false,
     }),
     true
+  );
+});
+
+test('resolveNotificationSettings defaults unset flags to enabled', () => {
+  assert.deepEqual(resolveNotificationSettings(undefined), DEFAULT_NOTIFICATION_SETTINGS);
+  assert.deepEqual(resolveNotificationSettings({ orders: false, osPushEnabled: false }), {
+    ...DEFAULT_NOTIFICATION_SETTINGS,
+    orders: false,
+    osPushEnabled: false,
+  });
+});
+
+test('evaluateNotificationDelivery applies category and channel toggles', () => {
+  assert.deepEqual(
+    evaluateNotificationDelivery(makeNotif({ category: 'order' }), {
+      orders: false,
+      inAppToasts: true,
+      osPushEnabled: true,
+    }),
+    { showToast: false, showOsPush: false }
+  );
+  assert.deepEqual(
+    evaluateNotificationDelivery(makeNotif({ category: 'delivery' }), {
+      orders: false,
+    }),
+    { showToast: false, showOsPush: false }
+  );
+  assert.deepEqual(
+    evaluateNotificationDelivery(makeNotif({ category: 'payment' }), {
+      payments: true,
+      inAppToasts: true,
+      osPushEnabled: false,
+    }),
+    { showToast: true, showOsPush: false }
+  );
+  assert.deepEqual(
+    evaluateNotificationDelivery(makeNotif({ category: 'inventory' }), {
+      inventory: false,
+    }),
+    { showToast: false, showOsPush: false }
+  );
+  assert.deepEqual(
+    evaluateNotificationDelivery(makeNotif({ category: 'shop' }), {
+      system: false,
+    }),
+    { showToast: false, showOsPush: false }
   );
 });

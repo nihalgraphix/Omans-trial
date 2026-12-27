@@ -25,6 +25,7 @@ export interface QuickNoteDoc {
   id: string;
   title: string;
   content: string;
+  category: ReminderCategory;
   color: NoteColorTag;
   pinned: boolean;
   updatedAt: string;
@@ -185,6 +186,8 @@ export function parseQuickNotesState(raw: string | null | undefined): QuickNotes
         id: doc.id,
         title: (typeof doc.title === 'string' ? doc.title : '').trim().slice(0, MAX_NOTE_TITLE_LENGTH) || 'Untitled note',
         content: typeof doc.content === 'string' ? doc.content.slice(0, MAX_NOTEPAD_LENGTH) : '',
+        category:
+          doc.category && VALID_CATEGORIES.has(doc.category) ? doc.category : 'general',
         color: doc.color && VALID_COLORS.has(doc.color) ? doc.color : 'slate',
         pinned: Boolean(doc.pinned),
         updatedAt:
@@ -201,6 +204,7 @@ export function parseQuickNotesState(raw: string | null | undefined): QuickNotes
           id: 'note_migrated_1',
           title: 'Daily Scratchpad',
           content: legacyNoteText,
+          category: 'general',
           color: 'slate',
           pinned: false,
           updatedAt: fallbackIso,
@@ -347,8 +351,15 @@ export function filterAndSortReminders(
       if (filter === 'pinned' && !item.pinned) return false;
       if (filter === 'high' && item.priority !== 'high') return false;
       if (category !== 'all' && item.category !== category) return false;
-      if (query && !item.text.toLowerCase().includes(query) && !item.category.toLowerCase().includes(query)) {
-        return false;
+      if (query) {
+        const categoryLabel =
+          REMINDER_CATEGORY_OPTIONS.find((opt) => opt.id === item.category)?.label.toLowerCase() ?? '';
+        const matches =
+          item.text.toLowerCase().includes(query) ||
+          item.category.toLowerCase().includes(query) ||
+          categoryLabel.includes(query) ||
+          item.priority.toLowerCase().includes(query);
+        if (!matches) return false;
       }
       return true;
     })
@@ -374,6 +385,7 @@ export function createQuickNoteDoc(
     id?: string;
     title?: string;
     content?: string;
+    category?: ReminderCategory;
     color?: NoteColorTag;
     pinned?: boolean;
     nowIso?: string;
@@ -384,6 +396,7 @@ export function createQuickNoteDoc(
     id: options?.id ?? `note_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
     title: (options?.title ?? 'Untitled note').trim().slice(0, MAX_NOTE_TITLE_LENGTH) || 'Untitled note',
     content: (options?.content ?? '').slice(0, MAX_NOTEPAD_LENGTH),
+    category: options?.category && VALID_CATEGORIES.has(options.category) ? options.category : 'general',
     color: options?.color && VALID_COLORS.has(options.color) ? options.color : 'slate',
     pinned: Boolean(options?.pinned),
     updatedAt: nowIso,
@@ -403,7 +416,7 @@ export function createQuickNoteDoc(
 export function updateQuickNoteDoc(
   state: QuickNotesState,
   id: string,
-  patch: Partial<Pick<QuickNoteDoc, 'title' | 'content' | 'color' | 'pinned'>>,
+  patch: Partial<Pick<QuickNoteDoc, 'title' | 'content' | 'category' | 'color' | 'pinned'>>,
   nowIso = new Date().toISOString()
 ): QuickNotesState {
   let changed = false;
@@ -420,6 +433,8 @@ export function updateQuickNoteDoc(
         typeof patch.content === 'string'
           ? patch.content.slice(0, MAX_NOTEPAD_LENGTH)
           : doc.content,
+      category:
+        patch.category && VALID_CATEGORIES.has(patch.category) ? patch.category : doc.category,
       color: patch.color && VALID_COLORS.has(patch.color) ? patch.color : doc.color,
       pinned: typeof patch.pinned === 'boolean' ? patch.pinned : doc.pinned,
       updatedAt: nowIso,
@@ -459,14 +474,40 @@ export function deleteQuickNoteDoc(
   };
 }
 
-export function filterAndSortNoteDocs(notes: QuickNoteDoc[], search = ''): QuickNoteDoc[] {
-  const query = search.trim().toLowerCase();
+export interface NoteDocFilterOptions {
+  search?: string;
+  category?: ReminderCategory | 'all';
+  color?: NoteColorTag | 'all';
+  pinnedOnly?: boolean;
+}
+
+export function filterAndSortNoteDocs(
+  notes: QuickNoteDoc[],
+  searchOrOptions: string | NoteDocFilterOptions = ''
+): QuickNoteDoc[] {
+  const opts: NoteDocFilterOptions =
+    typeof searchOrOptions === 'string' ? { search: searchOrOptions } : searchOrOptions;
+  const query = (opts.search ?? '').trim().toLowerCase();
+  const category = opts.category ?? 'all';
+  const color = opts.color ?? 'all';
+  const pinnedOnly = Boolean(opts.pinnedOnly);
+
   return notes
     .filter((doc) => {
-      if (!query) return true;
-      return (
-        doc.title.toLowerCase().includes(query) || doc.content.toLowerCase().includes(query)
-      );
+      if (pinnedOnly && !doc.pinned) return false;
+      if (category !== 'all' && doc.category !== category) return false;
+      if (color !== 'all' && doc.color !== color) return false;
+      if (query) {
+        const categoryLabel =
+          REMINDER_CATEGORY_OPTIONS.find((opt) => opt.id === doc.category)?.label.toLowerCase() ?? '';
+        const matches =
+          doc.title.toLowerCase().includes(query) ||
+          doc.content.toLowerCase().includes(query) ||
+          doc.category.toLowerCase().includes(query) ||
+          categoryLabel.includes(query);
+        if (!matches) return false;
+      }
+      return true;
     })
     .slice()
     .sort((a, b) => {

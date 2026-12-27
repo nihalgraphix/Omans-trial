@@ -174,16 +174,37 @@
   border-radius: 24px;
   box-shadow: none;
   transition:
-    transform 340ms var(--ease-liquid),
-    box-shadow 360ms var(--ease-liquid),
+    transform 320ms var(--ease-liquid),
+    box-shadow 340ms var(--ease-liquid),
     border-color 240ms var(--ease-liquid),
     background-color 260ms var(--ease-liquid);
+}
+
+.card-shell:not(form):not(.no-hover-lift):hover {
+  transform: translate3d(0, -3px, 0);
+  border-color: var(--accent-border);
+  box-shadow:
+    0 14px 28px -14px rgba(15, 23, 42, 0.14),
+    0 0 0 1px var(--accent-soft),
+    0 0 22px -8px var(--accent-ring);
+}
+
+.dark .card-shell:not(form):not(.no-hover-lift):hover {
+  border-color: var(--accent-border);
+  box-shadow:
+    0 18px 34px -14px rgba(0, 0, 0, 0.56),
+    0 0 0 1px var(--accent-soft),
+    0 0 24px -8px var(--accent-ring);
 }
 
 .bento-inner {
   background-color: var(--surface-elevated);
   border-radius: 18px;
   box-shadow: 0 2px 8px rgba(15, 23, 42, 0.04);
+  transition:
+    transform 280ms var(--ease-liquid),
+    box-shadow 300ms var(--ease-liquid),
+    border-color 220ms var(--ease-liquid);
 }
 
 .dark .bento-inner {
@@ -191,12 +212,22 @@
 }
 
 .liquid-card-hover {
+  border: 1px solid transparent;
   will-change: transform;
+  transition:
+    transform 300ms var(--ease-liquid),
+    box-shadow 320ms var(--ease-liquid),
+    border-color 240ms var(--ease-liquid),
+    background-color 240ms var(--ease-liquid);
 }
 
 .liquid-card-hover:hover {
-  transform: translate3d(0, -3px, 0) scale(1.005);
-  box-shadow: 0 14px 30px -14px rgba(15, 23, 42, 0.14);
+  transform: translate3d(0, -3px, 0);
+  border-color: var(--accent-border);
+  box-shadow:
+    0 14px 28px -12px rgba(15, 23, 42, 0.14),
+    0 0 0 1px var(--accent-soft),
+    0 0 22px -8px var(--accent-ring);
 }
 
 .liquid-card-hover:active {
@@ -205,7 +236,11 @@
 }
 
 .dark .liquid-card-hover:hover {
-  box-shadow: 0 18px 36px -14px rgba(0, 0, 0, 0.52);
+  border-color: var(--accent-border);
+  box-shadow:
+    0 18px 36px -14px rgba(0, 0, 0, 0.58),
+    0 0 0 1px var(--accent-soft),
+    0 0 24px -8px var(--accent-ring);
 }
 
 /* Smooth frosted glass surface token matching liquid navigation */
@@ -259,6 +294,58 @@ tbody tr {
   transition: background-color 200ms var(--ease-liquid), color 180ms var(--ease-liquid), transform 200ms var(--ease-liquid);
 }
 
+/* Staggered smooth fade-in for Profit & Loss and financial statement rows */
+@keyframes finance-row-fade-in {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 12px, 0);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+.finance-row-stagger {
+  animation: finance-row-fade-in 380ms var(--ease-liquid) both;
+  animation-delay: calc(var(--row-idx, 0) * 52ms);
+}
+
+.finance-tbody-stagger > tr {
+  animation: finance-row-fade-in 380ms var(--ease-liquid) both;
+}
+
+.finance-tbody-stagger > tr:nth-child(1) { animation-delay: 20ms; }
+.finance-tbody-stagger > tr:nth-child(2) { animation-delay: 70ms; }
+.finance-tbody-stagger > tr:nth-child(3) { animation-delay: 120ms; }
+.finance-tbody-stagger > tr:nth-child(4) { animation-delay: 170ms; }
+.finance-tbody-stagger > tr:nth-child(5) { animation-delay: 220ms; }
+.finance-tbody-stagger > tr:nth-child(6) { animation-delay: 270ms; }
+.finance-tbody-stagger > tr:nth-child(7) { animation-delay: 320ms; }
+.finance-tbody-stagger > tr:nth-child(8) { animation-delay: 370ms; }
+.finance-tbody-stagger > tr:nth-child(9) { animation-delay: 420ms; }
+.finance-tbody-stagger > tr:nth-child(10) { animation-delay: 470ms; }
+.finance-tbody-stagger > tr:nth-child(11) { animation-delay: 520ms; }
+.finance-tbody-stagger > tr:nth-child(12) { animation-delay: 570ms; }
+.finance-tbody-stagger > tr:nth-child(n+13) { animation-delay: 610ms; }
+
+@keyframes finance-bar-grow {
+  from {
+    transform: scaleX(0);
+    opacity: 0.4;
+  }
+  to {
+    transform: scaleX(1);
+    opacity: 1;
+  }
+}
+
+.finance-bar-fill {
+  transform-origin: left center;
+  animation: finance-bar-grow 580ms var(--ease-liquid) both;
+  animation-delay: calc(160ms + var(--row-idx, 0) * 55ms);
+}
+
 /* Smooth Recharts & SVG visual transitions */
 .recharts-wrapper path,
 .recharts-wrapper rect {
@@ -293,7 +380,10 @@ tbody tr {
     scroll-behavior: auto;
   }
 
-  .liquid-page-stage > * > * {
+  .liquid-page-stage > * > *,
+  .finance-row-stagger,
+  .finance-tbody-stagger > tr,
+  .finance-bar-fill {
     animation: none !important;
   }
 

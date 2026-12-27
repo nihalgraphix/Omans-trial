@@ -6,6 +6,7 @@ import { summarizeOrderItems } from '../../utils/productCatalog';
 import { DEFAULT_MAP_COORDS, resolveOrderCoordinates } from '../../utils/mapLocation';
 import { OrderDeliveryRouteMap } from '../maps/DetailedMapViews';
 import { Modal, ProductImage, StatusText, UserAvatar } from '../ui/Primitives';
+import { ExpandableMobileCard } from '../ui/ExpandableMobileCard';
 import { resolveEffectiveAvatarUrl } from '../../utils/profileUtils';
 
 interface OrderProductsPopupProps {
@@ -150,8 +151,44 @@ export function OrderProductsPopup({
               <span>No products recorded on this order.</span>
             </div>
           ) : (
-            <div className="border border-[#E9EBEF] dark:border-[#30333A] rounded-xl overflow-hidden">
-              <div className="overflow-x-auto">
+            <div className="md:border md:border-[#E9EBEF] dark:md:border-[#30333A] md:rounded-xl md:overflow-hidden">
+              <div className="md:hidden space-y-2">
+                {order.items.map((item, idx) => {
+                  const catalogProduct = products.find((p) => p.id === item.productId);
+                  return (
+                    <ExpandableMobileCard
+                      key={`m-op-${order.id}-${item.productId}-${idx}`}
+                      index={idx}
+                      leading={
+                        <ProductImage
+                          src={catalogProduct?.imageUrl}
+                          alt={item.productName}
+                          className="w-9 h-9 shrink-0"
+                          compact
+                        />
+                      }
+                      title={item.productName}
+                      subtitle={item.sku}
+                      primaryValue={formatCurrency(item.lineTotal, currencySymbol)}
+                      primarySub={`${item.quantity} ${item.unitType}`}
+                      details={[
+                        { label: 'Quantity', value: `${item.quantity} ${item.unitType}` },
+                        { label: 'Rate', value: formatCurrency(item.unitPrice, currencySymbol), align: 'right' },
+                        { label: 'Subtotal', value: formatCurrency(item.lineTotal, currencySymbol), fullWidth: true },
+                      ]}
+                    />
+                  );
+                })}
+                <div className="flex items-center justify-between px-3.5 py-2.5 rounded-2xl bg-[#F7F8FA] dark:bg-[#22252B] text-xs font-semibold">
+                  <span>
+                    Total ({summary.itemCount} item{summary.itemCount === 1 ? '' : 's'} · {summary.totalQuantity} qty)
+                  </span>
+                  <span className="font-mono-num font-bold text-sm">
+                    {formatCurrency(order.grandTotal, currencySymbol)}
+                  </span>
+                </div>
+              </div>
+              <div className="hidden md:block overflow-x-auto">
                 <table className="w-full text-xs sm:text-sm">
                   <thead className="bg-[#F7F8FA] dark:bg-[#22252B] text-[11px] sm:text-xs text-[#858B95] dark:text-[#A1A5AE] border-b border-[#E9EBEF] dark:border-[#30333A]">
                     <tr>
