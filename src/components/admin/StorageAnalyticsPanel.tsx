@@ -26,6 +26,7 @@ import {
 } from 'lucide-react';
 import { useApp } from '../../contexts/AppContext';
 import { Modal } from '../ui/Primitives';
+import { LiquidSegmentedControl } from '../ui/LiquidBento';
 import {
   computeStorageAnalytics,
   computeStoragePercentageBars,
@@ -866,40 +867,22 @@ export function StorageAnalyticsContent({
               </div>
 
               {/* Interactive Segmented Chart Switcher */}
-              <div
-                role="tablist"
-                aria-label="Storage breakdown chart view"
-                className="inline-flex items-center gap-1 p-1 rounded-xl bg-[#F4F5F8] dark:bg-[#14161B] border border-[#E9EBEF] dark:border-[#2B2E36] self-start sm:self-auto"
-              >
-                {(
-                  [
+              <div className="max-w-full overflow-x-auto no-scrollbar self-start sm:self-auto">
+                <LiquidSegmentedControl<'graph' | 'image' | 'text' | 'junk'>
+                  value={viewMode}
+                  onChange={(next) => {
+                    setHoveredSubId(null);
+                    setViewMode(next);
+                  }}
+                  size="sm"
+                  ariaLabel="Storage breakdown chart view"
+                  options={[
                     { id: 'graph', label: '% Graph' },
                     { id: 'image', label: 'Image Pie' },
                     { id: 'text', label: 'Text Pie' },
                     { id: 'junk', label: 'Junk Pie' },
-                  ] as const
-                ).map((tab) => {
-                  const active = viewMode === tab.id;
-                  return (
-                    <button
-                      key={tab.id}
-                      type="button"
-                      role="tab"
-                      aria-selected={active}
-                      onClick={() => {
-                        setHoveredSubId(null);
-                        setViewMode(tab.id);
-                      }}
-                      className={`px-2.5 py-1.5 text-xs font-medium rounded-lg transition-colors whitespace-nowrap shrink-0 ${
-                        active
-                          ? 'bg-[var(--accent)] text-[var(--accent-foreground)] shadow-xs'
-                          : 'text-[#525866] dark:text-[#A1A5AE] hover:text-[#17191C] dark:hover:text-white'
-                      }`}
-                    >
-                      {tab.label}
-                    </button>
-                  );
-                })}
+                  ]}
+                />
               </div>
             </div>
 

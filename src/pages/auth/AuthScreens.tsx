@@ -18,6 +18,7 @@ import { useApp } from '../../contexts/AppContext';
 import { BRAND_HERO_IMAGE } from '../../data/defaults';
 import { DeliveryLocationPicker } from '../../components/maps/GoogleMapsWidgets';
 import { BrandLogo } from '../../components/ui/Primitives';
+import { LiquidSegmentedControl } from '../../components/ui/LiquidBento';
 import firebaseConfig from '../../../firebase-applet-config.json';
 
 type AuthTab = 'signin' | 'signup' | 'reset';
@@ -196,38 +197,16 @@ export function SignInScreen({ onBackToShop }: { onBackToShop?: () => void }) {
 
             {tab !== 'reset' && (
               <>
-                <div
-                  role="tablist"
-                  aria-label="Authentication mode"
-                  className="grid grid-cols-2 p-1 rounded-xl border border-[#E9EBEF] dark:border-[#30333A] bg-[#F7F8FA] dark:bg-[#101114]"
-                >
-                  <button
-                    type="button"
-                    role="tab"
-                    aria-selected={tab === 'signin'}
-                    onClick={() => switchTab('signin')}
-                    className={`py-2 text-xs font-semibold rounded-lg transition-colors ${
-                      tab === 'signin'
-                        ? 'bg-[var(--accent)] text-[var(--accent-foreground)]'
-                        : 'text-[#858B95] hover:text-[#17191C] dark:hover:text-white'
-                    }`}
-                  >
-                    Sign In
-                  </button>
-                  <button
-                    type="button"
-                    role="tab"
-                    aria-selected={tab === 'signup'}
-                    onClick={() => switchTab('signup')}
-                    className={`py-2 text-xs font-semibold rounded-lg transition-colors ${
-                      tab === 'signup'
-                        ? 'bg-[var(--accent)] text-[var(--accent-foreground)]'
-                        : 'text-[#858B95] hover:text-[#17191C] dark:hover:text-white'
-                    }`}
-                  >
-                    Create Account
-                  </button>
-                </div>
+                <LiquidSegmentedControl<'signin' | 'signup'>
+                  value={tab}
+                  onChange={switchTab}
+                  fullWidth
+                  ariaLabel="Authentication mode"
+                  options={[
+                    { id: 'signin', label: 'Sign In' },
+                    { id: 'signup', label: 'Create Account' },
+                  ]}
+                />
 
                 <button
                   type="button"

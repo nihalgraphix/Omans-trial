@@ -257,7 +257,7 @@ export function NotificationPopover({
       >
         <Bell className="w-[15px] h-[15px] md:w-4 md:h-4" />
         {partitioned.unreadCount > 0 && (
-          <span className="absolute -top-0.5 -right-0.5 md:-top-1 md:-right-1 min-w-[16px] h-[16px] md:min-w-[18px] md:h-[18px] px-1 rounded-full bg-[#0B0B0D] dark:bg-white md:bg-[var(--accent)] text-white dark:text-[#0B0B0D] md:text-[var(--accent-foreground)] text-[9px] md:text-[10px] font-mono-num font-bold flex items-center justify-center shadow-xs">
+          <span className="absolute -top-0.5 -right-0.5 md:-top-1 md:-right-1 min-w-[16px] h-[16px] md:min-w-[18px] md:h-[18px] px-1 rounded-full bg-[var(--accent)] text-[var(--accent-foreground)] text-[9px] md:text-[10px] font-mono-num font-bold flex items-center justify-center shadow-xs">
             {partitioned.unreadCount > 99 ? '99+' : partitioned.unreadCount}
           </span>
         )}
@@ -306,82 +306,63 @@ export function NotificationPopover({
 
             {/* Tabs + Settings Gear Bar */}
             {!settingsMode && (
-              <div className="px-5 border-b border-[#ECEDF1] dark:border-[#2C2F37] flex items-center justify-between gap-2">
-                <div className="flex items-center gap-4" role="tablist" aria-label="Notification categories">
-                  <button
-                    type="button"
-                    role="tab"
-                    aria-selected={activeTab === 'inbox'}
-                    onClick={() => setActiveTab('inbox')}
-                    className={`relative pb-3 text-[13px] inline-flex items-center gap-1.5 transition-colors whitespace-nowrap ${
-                      activeTab === 'inbox'
-                        ? 'font-semibold text-[var(--accent)]'
-                        : 'font-medium text-[#858B95] hover:text-[#17191C] dark:hover:text-white'
-                    }`}
-                  >
-                    <span>Inbox</span>
-                    <span
-                      className={`min-w-[20px] h-[20px] px-1.5 rounded-full text-[11px] font-mono-num font-semibold inline-flex items-center justify-center ${
-                        activeTab === 'inbox' || partitioned.inboxUnreadCount > 0
-                          ? 'bg-[var(--accent)] text-[var(--accent-foreground)]'
-                          : 'bg-[#F0F1F4] dark:bg-[#262931] text-[#6B7280] dark:text-[#A1A5AE]'
-                      }`}
-                    >
-                      {partitioned.inboxUnreadCount > 0
-                        ? partitioned.inboxUnreadCount
-                        : partitioned.inbox.length}
-                    </span>
-                    {activeTab === 'inbox' && (
-                      <span className="absolute left-0 right-0 -bottom-px h-[2px] rounded-full bg-[var(--accent)]" />
-                    )}
-                  </button>
-
-                  <button
-                    type="button"
-                    role="tab"
-                    aria-selected={activeTab === 'general'}
-                    onClick={() => setActiveTab('general')}
-                    className={`relative pb-3 text-[13px] inline-flex items-center gap-1.5 transition-colors whitespace-nowrap ${
-                      activeTab === 'general'
-                        ? 'font-semibold text-[var(--accent)]'
-                        : 'font-medium text-[#858B95] hover:text-[#17191C] dark:hover:text-white'
-                    }`}
-                  >
-                    <span>General</span>
-                    <span className="min-w-[22px] h-[20px] px-1.5 rounded-full bg-[#F0F1F4] dark:bg-[#262931] text-[#6B7280] dark:text-[#A1A5AE] text-[11px] font-mono-num font-medium inline-flex items-center justify-center">
-                      {partitioned.general.length}
-                    </span>
-                    {activeTab === 'general' && (
-                      <span className="absolute left-0 right-0 -bottom-px h-[2px] rounded-full bg-[var(--accent)]" />
-                    )}
-                  </button>
-
-                  <span
-                    aria-hidden="true"
-                    className="h-3.5 w-px bg-[#E5E7EB] dark:bg-[#30333A] mb-3"
-                  />
-
-                  <button
-                    type="button"
-                    role="tab"
-                    aria-selected={activeTab === 'archived'}
-                    onClick={() => setActiveTab('archived')}
-                    className={`relative pb-3 text-[13px] inline-flex items-center gap-1.5 transition-colors whitespace-nowrap ${
-                      activeTab === 'archived'
-                        ? 'font-semibold text-[var(--accent)]'
-                        : 'font-medium text-[#858B95] hover:text-[#17191C] dark:hover:text-white'
-                    }`}
-                  >
-                    <span>Archived</span>
-                    {partitioned.archived.length > 0 && (
-                      <span className="min-w-[20px] h-[20px] px-1.5 rounded-full bg-[#F0F1F4] dark:bg-[#262931] text-[#6B7280] dark:text-[#A1A5AE] text-[11px] font-mono-num font-medium inline-flex items-center justify-center">
-                        {partitioned.archived.length}
-                      </span>
-                    )}
-                    {activeTab === 'archived' && (
-                      <span className="absolute left-0 right-0 -bottom-px h-[2px] rounded-full bg-[var(--accent)]" />
-                    )}
-                  </button>
+              <div className="px-5 pb-3 flex items-center justify-between gap-2">
+                <div
+                  className="inline-flex items-center p-1 rounded-full bg-[#EFEFF2] dark:bg-[#1E2128] gap-0.5 overflow-x-auto no-scrollbar"
+                  role="tablist"
+                  aria-label="Notification categories"
+                >
+                  {(
+                    [
+                      {
+                        id: 'inbox',
+                        label: 'Inbox',
+                        count:
+                          partitioned.inboxUnreadCount > 0
+                            ? partitioned.inboxUnreadCount
+                            : partitioned.inbox.length,
+                      },
+                      { id: 'general', label: 'General', count: partitioned.general.length },
+                      { id: 'archived', label: 'Archived', count: partitioned.archived.length },
+                    ] as const
+                  ).map((t) => {
+                    const isActive = activeTab === t.id;
+                    return (
+                      <button
+                        key={t.id}
+                        type="button"
+                        role="tab"
+                        aria-selected={isActive}
+                        onClick={() => setActiveTab(t.id)}
+                        className={`relative px-3 py-1.5 text-[12px] rounded-full inline-flex items-center gap-1.5 transition-colors whitespace-nowrap ${
+                          isActive
+                            ? 'font-semibold text-[var(--accent-foreground)]'
+                            : 'font-medium text-[#6B7280] dark:text-[#9CA3AF] hover:text-[#0B0B0D] dark:hover:text-white'
+                        }`}
+                      >
+                        {isActive && (
+                          <motion.span
+                            layoutId="notif-popover-tab-pill"
+                            transition={LIQUID_SPRING}
+                            aria-hidden="true"
+                            className="pointer-events-none absolute inset-0 rounded-full bg-[var(--accent)] shadow-xs"
+                          />
+                        )}
+                        <span className="relative z-10">{t.label}</span>
+                        {(t.id !== 'archived' || t.count > 0) && (
+                          <span
+                            className={`relative z-10 min-w-[18px] h-[18px] px-1 rounded-full text-[10px] font-mono-num font-semibold inline-flex items-center justify-center ${
+                              isActive
+                                ? 'bg-white/20 text-[var(--accent-foreground)]'
+                                : 'bg-white dark:bg-[#2A2E37] text-[#6B7280] dark:text-[#A1A5AE]'
+                            }`}
+                          >
+                            {t.count}
+                          </span>
+                        )}
+                      </button>
+                    );
+                  })}
                 </div>
 
                 <button

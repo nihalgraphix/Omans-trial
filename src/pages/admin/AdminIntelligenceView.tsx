@@ -31,6 +31,7 @@ import {
   type StockRiskLevel,
 } from '../../utils/intelligence';
 import { EmptyState, Modal, SectionHeader, StatCard } from '../../components/ui/Primitives';
+import { LiquidSegmentedControl } from '../../components/ui/LiquidBento';
 import { LIQUID_SPRING, TAB_PANEL_TRANSITION } from '../../utils/liquidMotion';
 
 const RISK_TEXT_CLASS: Record<StockRiskLevel, string> = {
@@ -176,36 +177,17 @@ export function AdminIntelligenceView({
         title="Business Intelligence & Forecasting"
         description="Live demand velocity, stockout forecasting, receivables aging, credit utilization, and ABC SKU profitability derived from real ledger and sales data."
         actions={
-          <div className="inline-flex p-1 rounded-xl bg-white dark:bg-[#191B20] border border-[#E9EBEF] dark:border-[#30333A] gap-1">
-            {[
-              { id: 'forecast' as const, label: 'Reorder Forecast' },
-              { id: 'aging' as const, label: 'Receivables Aging' },
-              { id: 'profitability' as const, label: 'ABC Profitability' },
-            ].map((tab) => {
-              const isActive = activeSubTab === tab.id;
-              return (
-                <button
-                  key={tab.id}
-                  type="button"
-                  onClick={() => setActiveSubTab(tab.id)}
-                  className={`relative px-3.5 py-1.5 text-xs font-semibold rounded-lg whitespace-nowrap shrink-0 transition-colors ${
-                    isActive
-                      ? 'text-[var(--accent-foreground)]'
-                      : 'text-[#858B95] hover:text-[#17191C] dark:hover:text-white'
-                  }`}
-                >
-                  {isActive && (
-                    <motion.span
-                      layoutId="intel-subtab-pill"
-                      transition={LIQUID_SPRING}
-                      aria-hidden="true"
-                      className="pointer-events-none absolute inset-0 rounded-lg bg-[var(--accent)] shadow-xs"
-                    />
-                  )}
-                  <span className="relative z-10">{tab.label}</span>
-                </button>
-              );
-            })}
+          <div className="max-w-full overflow-x-auto no-scrollbar">
+            <LiquidSegmentedControl<'forecast' | 'aging' | 'profitability'>
+              value={activeSubTab}
+              onChange={setActiveSubTab}
+              ariaLabel="Intelligence report section"
+              options={[
+                { id: 'forecast', label: 'Reorder Forecast' },
+                { id: 'aging', label: 'Receivables Aging' },
+                { id: 'profitability', label: 'ABC Profitability' },
+              ]}
+            />
           </div>
         }
       />
@@ -250,7 +232,7 @@ export function AdminIntelligenceView({
           </div>
 
           <div className="flex flex-wrap items-center justify-between gap-3">
-            <div className="inline-flex flex-wrap p-1 rounded-xl bg-white dark:bg-[#191B20] border border-[#E9EBEF] dark:border-[#30333A] gap-1">
+            <div className="inline-flex flex-wrap p-1 rounded-full bg-[#EFEFF2] dark:bg-[#1E2128] gap-0.5">
               {(['All', 'Critical', 'Watch', 'Healthy', 'Overstock'] as const).map((lvl) => {
                 const isActive = riskFilter === lvl;
                 return (
@@ -258,10 +240,10 @@ export function AdminIntelligenceView({
                     key={lvl}
                     type="button"
                     onClick={() => setRiskFilter(lvl)}
-                    className={`relative px-3 py-1.5 text-xs font-medium rounded-lg whitespace-nowrap transition-colors ${
+                    className={`relative px-3.5 py-1.5 text-xs font-semibold rounded-full whitespace-nowrap transition-colors duration-200 ${
                       isActive
                         ? 'text-[var(--accent-foreground)]'
-                        : 'text-[#858B95] hover:text-[#17191C] dark:hover:text-white'
+                        : 'text-[#6B7280] dark:text-[#9CA3AF] hover:text-[#17191C] dark:hover:text-white'
                     }`}
                   >
                     {isActive && (
@@ -269,7 +251,7 @@ export function AdminIntelligenceView({
                         layoutId="intel-risk-pill"
                         transition={LIQUID_SPRING}
                         aria-hidden="true"
-                        className="pointer-events-none absolute inset-0 rounded-lg bg-[var(--accent)] shadow-xs"
+                        className="pointer-events-none absolute inset-0 rounded-full bg-[var(--accent)] shadow-xs"
                       />
                     )}
                     <span className="relative z-10">{lvl}</span>
@@ -572,22 +554,18 @@ export function AdminIntelligenceView({
           </div>
 
           <div className="flex flex-wrap items-center justify-between gap-3">
-            <div className="inline-flex p-1 rounded-xl bg-white dark:bg-[#191B20] border border-[#E9EBEF] dark:border-[#30333A] gap-1">
-              {(['All', 'A', 'B', 'C'] as const).map((cls) => (
-                <button
-                  key={cls}
-                  type="button"
-                  onClick={() => setAbcFilter(cls)}
-                  className={`px-3.5 py-1.5 text-xs font-medium rounded-lg ${
-                    abcFilter === cls
-                      ? 'bg-[var(--accent)] text-[var(--accent-foreground)]'
-                      : 'text-[#858B95]'
-                  }`}
-                >
-                  {cls === 'All' ? 'All Classes' : `Class ${cls}`}
-                </button>
-              ))}
-            </div>
+            <LiquidSegmentedControl<'All' | 'A' | 'B' | 'C'>
+              value={abcFilter}
+              onChange={setAbcFilter}
+              size="sm"
+              ariaLabel="ABC class filter"
+              options={[
+                { id: 'All', label: 'All Classes' },
+                { id: 'A', label: 'Class A' },
+                { id: 'B', label: 'Class B' },
+                { id: 'C', label: 'Class C' },
+              ]}
+            />
             <button
               type="button"
               onClick={handleExportProfitCsv}

@@ -33,7 +33,11 @@ import { useApp } from '../../contexts/AppContext';
 import type { Category, Order, OrderItem, OrderStatus, Product, StockMovement } from '../../types';
 import { LIQUID_SPRING } from '../../utils/liquidMotion';
 import { exportRowsToCsv, formatCurrency } from '../../utils/accounting';
-import { ALLOWED_ADMIN_TRANSITIONS, computeInventoryValuation } from '../../utils/inventory';
+import {
+  ALLOWED_ADMIN_TRANSITIONS,
+  computeInventoryValuation,
+  isStorefrontStockEnforced,
+} from '../../utils/inventory';
 import { parseBulkProductsCsv } from '../../utils/intelligence';
 import { generateBatchOrdersPdf, generateInventoryReportPdf, generateOrderInvoicePdf } from '../../utils/pdf';
 import {
@@ -58,6 +62,7 @@ import {
 } from '../../components/ui/Primitives';
 import { resolveEffectiveAvatarUrl } from '../../utils/profileUtils';
 import { ConfirmDeleteModal } from '../../components/ui/ConfirmDeleteModal';
+import { LiquidSegmentedControl } from '../../components/ui/LiquidBento';
 import { OrderProductsPopup } from '../../components/admin/OrderProductsPopup';
 import {
   LowStockThresholdModal,
@@ -341,32 +346,15 @@ export function AdminOrdersView() {
         description="Real-time order approval, bulk fulfillment actions, pipeline board, stock deduction, cash collection, and PDF invoicing."
         actions={
           <div className="flex flex-wrap items-center gap-2">
-            <div className="inline-flex p-1 rounded-xl bg-white dark:bg-[#191B20] border border-[#E9EBEF] dark:border-[#30333A]">
-              <button
-                type="button"
-                onClick={() => setViewMode('table')}
-                className={`px-3 py-1.5 rounded-lg text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap ${
-                  viewMode === 'table'
-                    ? 'bg-[var(--accent)] text-[var(--accent-foreground)]'
-                    : 'text-[#858B95]'
-                }`}
-              >
-                <List className="w-3.5 h-3.5" />
-                <span>Table</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => setViewMode('pipeline')}
-                className={`px-3 py-1.5 rounded-lg text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap ${
-                  viewMode === 'pipeline'
-                    ? 'bg-[var(--accent)] text-[var(--accent-foreground)]'
-                    : 'text-[#858B95]'
-                }`}
-              >
-                <Kanban className="w-3.5 h-3.5" />
-                <span>Pipeline</span>
-              </button>
-            </div>
+            <LiquidSegmentedControl<'table' | 'pipeline'>
+              value={viewMode}
+              onChange={setViewMode}
+              ariaLabel="Orders view mode"
+              options={[
+                { id: 'table', label: 'Table', icon: <List className="w-3.5 h-3.5" /> },
+                { id: 'pipeline', label: 'Pipeline', icon: <Kanban className="w-3.5 h-3.5" /> },
+              ]}
+            />
             <button
               type="button"
               onClick={handleExportSelectedCsv}
@@ -394,7 +382,7 @@ export function AdminOrdersView() {
 
       <div className="flex flex-wrap items-center justify-between gap-3">
         {viewMode === 'table' ? (
-          <div className="inline-flex flex-wrap p-1 rounded-xl bg-white dark:bg-[#191B20] border border-[#E9EBEF] dark:border-[#30333A] gap-1">
+          <div className="inline-flex flex-wrap p-1 rounded-full bg-[#EFEFF2] dark:bg-[#1E2128] gap-0.5">
             {['All', 'Pending', 'Approved', 'Delivered', 'Completed', 'Amendment Requested', 'Delivery Failed', 'Cancelled'].map(
               (st) => {
                 const isActive = statusFilter === st;
@@ -403,17 +391,18 @@ export function AdminOrdersView() {
                     key={st}
                     type="button"
                     onClick={() => setStatusFilter(st)}
-                    className={`relative px-3 py-1.5 text-xs font-medium rounded-lg whitespace-nowrap transition-colors ${
+                    className={`relative px-3.5 py-1.5 text-xs font-semibold rounded-full whitespace-nowrap transition-colors duration-200 ${
                       isActive
                         ? 'text-[var(--accent-foreground)]'
-                        : 'text-[#858B95] hover:text-[#17191C] dark:hover:text-white'
+                        : 'text-[#6B7280] dark:text-[#9CA3AF] hover:text-[#17191C] dark:hover:text-white'
                     }`}
                   >
                     {isActive && (
                       <motion.span
                         layoutId="orders-status-filter-pill"
                         transition={LIQUID_SPRING}
-                        className="absolute inset-0 rounded-lg bg-[var(--accent)] shadow-sm"
+                        aria-hidden="true"
+                        className="pointer-events-none absolute inset-0 rounded-full bg-[var(--accent)] shadow-xs"
                       />
                     )}
                     <span className="relative z-10">{st}</span>
@@ -1589,6 +1578,7 @@ export function AdminProductsView() {
   const [deleteProductTarget, setDeleteProductTarget] = useState<Product | null>(null);
 
   const sym = settings.currencySymbol;
+  const enforceStock = isStorefrontStockEnforced(settings);
 
   const productStatusCounts = useMemo(() => {
     let active = 0;
@@ -1852,73 +1842,82 @@ export function AdminProductsView() {
       <div className="flex flex-col gap-3">
         <div className="flex flex-wrap items-center justify-between gap-3">
           {/* Active / Archived / All Status Tabs */}
-          <div
-            role="tablist"
-            aria-label="Product archive filter"
-            className="inline-flex p-1 rounded-xl bg-white dark:bg-[#191B20] border border-[#E9EBEF] dark:border-[#30333A] gap-1"
-          >
-            {(
-              [
-                { id: 'active', label: 'Active', count: productStatusCounts.active },
-                { id: 'archived', label: 'Archived', count: productStatusCounts.archived },
-                { id: 'all', label: 'All', count: productStatusCounts.all },
-              ] as const
-            ).map((tab) => (
-              <button
-                key={tab.id}
-                type="button"
-                role="tab"
-                aria-selected={statusFilter === tab.id}
-                onClick={() => setStatusFilter(tab.id)}
-                className={`px-3 py-1.5 text-xs font-semibold rounded-lg inline-flex items-center gap-1.5 transition-colors ${
-                  statusFilter === tab.id
-                    ? 'bg-[var(--accent)] text-[var(--accent-foreground)]'
-                    : 'text-[#858B95] hover:text-[#17191C] dark:hover:text-white'
-                }`}
-              >
-                <span>{tab.label}</span>
-                <span
-                  className={`font-mono-num text-[10px] px-1.5 py-0.5 rounded ${
-                    statusFilter === tab.id
-                      ? 'bg-white/20 text-current'
-                      : 'bg-[#F7F8FA] dark:bg-[#22252B] text-[#5B606A] dark:text-[#C4C8D0]'
-                  }`}
-                >
-                  {tab.count}
-                </span>
-              </button>
-            ))}
-          </div>
+          <LiquidSegmentedControl<'active' | 'archived' | 'all'>
+            value={statusFilter}
+            onChange={setStatusFilter}
+            ariaLabel="Product archive filter"
+            options={[
+              {
+                id: 'active',
+                label: 'Active',
+                badge: (
+                  <span
+                    className={`font-mono-num text-[10px] px-1.5 py-0.5 rounded-full ${
+                      statusFilter === 'active'
+                        ? 'bg-white/20 text-current'
+                        : 'bg-white dark:bg-[#2B2F38] text-[#5B606A] dark:text-[#C4C8D0]'
+                    }`}
+                  >
+                    {productStatusCounts.active}
+                  </span>
+                ),
+              },
+              {
+                id: 'archived',
+                label: 'Archived',
+                badge: (
+                  <span
+                    className={`font-mono-num text-[10px] px-1.5 py-0.5 rounded-full ${
+                      statusFilter === 'archived'
+                        ? 'bg-white/20 text-current'
+                        : 'bg-white dark:bg-[#2B2F38] text-[#5B606A] dark:text-[#C4C8D0]'
+                    }`}
+                  >
+                    {productStatusCounts.archived}
+                  </span>
+                ),
+              },
+              {
+                id: 'all',
+                label: 'All',
+                badge: (
+                  <span
+                    className={`font-mono-num text-[10px] px-1.5 py-0.5 rounded-full ${
+                      statusFilter === 'all'
+                        ? 'bg-white/20 text-current'
+                        : 'bg-white dark:bg-[#2B2F38] text-[#5B606A] dark:text-[#C4C8D0]'
+                    }`}
+                  >
+                    {productStatusCounts.all}
+                  </span>
+                ),
+              },
+            ]}
+          />
 
           <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto">
             <select
               aria-label="Sort catalog"
               value={sortBy}
               onChange={(e) => setSortBy(e.target.value as typeof sortBy)}
-              className="px-3 py-2 text-xs rounded-xl border border-[#E9EBEF] dark:border-[#30333A] bg-white dark:bg-[#191B20]"
+              className="px-3.5 py-2 text-xs rounded-full border border-[#E9EBEF] dark:border-[#30333A] bg-white dark:bg-[#191B20]"
             >
               <option value="newest">Sort: Newest</option>
               <option value="margin">Sort: Highest Margin</option>
               <option value="lowStock">Sort: Lowest Stock</option>
               <option value="price">Sort: Highest Price</option>
             </select>
-            <div className="hidden md:inline-flex p-1 rounded-xl bg-white dark:bg-[#191B20] border border-[#E9EBEF] dark:border-[#30333A]">
-              <button
-                type="button"
-                onClick={() => setLayoutMode('grid')}
-                aria-label="Grid view"
-                className={`p-1.5 rounded-lg ${layoutMode === 'grid' ? 'bg-[var(--accent)] text-[var(--accent-foreground)]' : 'text-[#858B95]'}`}
-              >
-                <LayoutGrid className="w-3.5 h-3.5" />
-              </button>
-              <button
-                type="button"
-                onClick={() => setLayoutMode('table')}
-                aria-label="Table view"
-                className={`p-1.5 rounded-lg ${layoutMode === 'table' ? 'bg-[var(--accent)] text-[var(--accent-foreground)]' : 'text-[#858B95]'}`}
-              >
-                <List className="w-3.5 h-3.5" />
-              </button>
+            <div className="hidden md:inline-flex">
+              <LiquidSegmentedControl<'grid' | 'table'>
+                value={layoutMode}
+                onChange={setLayoutMode}
+                size="sm"
+                ariaLabel="Product catalog layout"
+                options={[
+                  { id: 'grid', label: '', icon: <LayoutGrid className="w-3.5 h-3.5" />, ariaLabel: 'Grid view' },
+                  { id: 'table', label: '', icon: <List className="w-3.5 h-3.5" />, ariaLabel: 'Table view' },
+                ]}
+              />
             </div>
             <div className="relative flex-1 sm:w-56">
               <Search className="w-4 h-4 text-[#858B95] absolute left-3 top-1/2 -translate-y-1/2" />
@@ -2618,21 +2617,21 @@ export function AdminProductsView() {
                 <label className="block text-xs font-medium mb-1" htmlFor="prod-price">Wholesale Price ({sym}) *</label>
                 <input id="prod-price" type="number" required min={0} value={editing.wholesalePrice ?? 0} onChange={(e) => setEditing({ ...editing, wholesalePrice: Number(e.target.value) })} className="w-full px-3.5 py-2 text-sm rounded-xl border border-[#E9EBEF] dark:border-[#30333A] bg-white dark:bg-[#191B20] font-mono-num" />
               </div>
-              <div>
-                <label className="block text-xs font-medium mb-1" htmlFor="prod-stock">Available Stock *</label>
-                <input id="prod-stock" type="number" required min={0} value={editing.availableStock ?? 0} onChange={(e) => setEditing({ ...editing, availableStock: Number(e.target.value) })} className="w-full px-3.5 py-2 text-sm rounded-xl border border-[#E9EBEF] dark:border-[#30333A] bg-white dark:bg-[#191B20] font-mono-num" />
-              </div>
-              <div>
-                <label className="block text-xs font-medium mb-1" htmlFor="prod-min">Minimum Stock Alert</label>
-                <input id="prod-min" type="number" min={0} value={editing.minStockLevel ?? 5} onChange={(e) => setEditing({ ...editing, minStockLevel: Number(e.target.value) })} className="w-full px-3.5 py-2 text-sm rounded-xl border border-[#E9EBEF] dark:border-[#30333A] bg-white dark:bg-[#191B20] font-mono-num" />
-              </div>
-              <div>
+              {enforceStock && (
+                <>
+                  <div>
+                    <label className="block text-xs font-medium mb-1" htmlFor="prod-stock">Available Stock *</label>
+                    <input id="prod-stock" type="number" required min={0} value={editing.availableStock ?? 0} onChange={(e) => setEditing({ ...editing, availableStock: Number(e.target.value) })} className="w-full px-3.5 py-2 text-sm rounded-xl border border-[#E9EBEF] dark:border-[#30333A] bg-white dark:bg-[#191B20] font-mono-num" />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-medium mb-1" htmlFor="prod-min">Minimum Stock Alert</label>
+                    <input id="prod-min" type="number" min={0} value={editing.minStockLevel ?? 5} onChange={(e) => setEditing({ ...editing, minStockLevel: Number(e.target.value) })} className="w-full px-3.5 py-2 text-sm rounded-xl border border-[#E9EBEF] dark:border-[#30333A] bg-white dark:bg-[#191B20] font-mono-num" />
+                  </div>
+                </>
+              )}
+              <div className="sm:col-span-2">
                 <label className="block text-xs font-medium mb-1" htmlFor="prod-disc">Discount (%)</label>
                 <input id="prod-disc" type="number" min={0} max={50} value={editing.discountPercent ?? 0} onChange={(e) => setEditing({ ...editing, discountPercent: Number(e.target.value) })} className="w-full px-3.5 py-2 text-sm rounded-xl border border-[#E9EBEF] dark:border-[#30333A] bg-white dark:bg-[#191B20] font-mono-num" />
-              </div>
-              <div>
-                <label className="block text-xs font-medium mb-1" htmlFor="prod-exp">Expiry Date</label>
-                <input id="prod-exp" type="date" value={editing.expiryDate || ''} onChange={(e) => setEditing({ ...editing, expiryDate: e.target.value })} className="w-full px-3.5 py-2 text-sm rounded-xl border border-[#E9EBEF] dark:border-[#30333A] bg-white dark:bg-[#191B20]" />
               </div>
               <div className="sm:col-span-2">
                 <label className="block text-xs font-medium mb-1" htmlFor="prod-desc">Description</label>
@@ -3310,32 +3309,15 @@ export function AdminInventoryView() {
         description="Track available, reserved, damaged, expired, and returned stock pools with customizable low-stock warning badges and a live audit trail."
         actions={
           <div className="flex flex-wrap items-center gap-2">
-            <div className="inline-flex p-1 rounded-xl bg-white dark:bg-[#191B20] border border-[#E9EBEF] dark:border-[#30333A]">
-              <button
-                type="button"
-                onClick={() => setInvTab('pools')}
-                className={`px-3 py-1.5 rounded-lg text-xs font-semibold inline-flex items-center gap-1.5 ${
-                  invTab === 'pools'
-                    ? 'bg-[var(--accent)] text-[var(--accent-foreground)]'
-                    : 'text-[#858B95]'
-                }`}
-              >
-                <Package className="w-3.5 h-3.5" />
-                <span>Stock Pools</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => setInvTab('movements')}
-                className={`px-3 py-1.5 rounded-lg text-xs font-semibold inline-flex items-center gap-1.5 ${
-                  invTab === 'movements'
-                    ? 'bg-[var(--accent)] text-[var(--accent-foreground)]'
-                    : 'text-[#858B95]'
-                }`}
-              >
-                <History className="w-3.5 h-3.5" />
-                <span>Audit Ledger ({stockMovements.length})</span>
-              </button>
-            </div>
+            <LiquidSegmentedControl<'pools' | 'movements'>
+              value={invTab}
+              onChange={setInvTab}
+              ariaLabel="Inventory view"
+              options={[
+                { id: 'pools', label: 'Stock Pools', icon: <Package className="w-3.5 h-3.5" /> },
+                { id: 'movements', label: `Audit Ledger (${stockMovements.length})`, icon: <History className="w-3.5 h-3.5" /> },
+              ]}
+            />
             <button
               type="button"
               onClick={() => setThresholdModalOpen(true)}
@@ -3381,7 +3363,7 @@ export function AdminInventoryView() {
         <div className="space-y-4">
           {/* Stock Alert Filter & Search Toolbar */}
           <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
-            <div className="inline-flex flex-wrap items-center gap-1 p-1 rounded-xl bg-white dark:bg-[#191B20] border border-[#E9EBEF] dark:border-[#30333A]">
+            <div className="inline-flex flex-wrap items-center gap-0.5 p-1 rounded-full bg-[#EFEFF2] dark:bg-[#1E2128]">
               {(
                 [
                   { id: 'all', label: 'All SKUs', count: alertSummary.totalActive },
@@ -3396,29 +3378,40 @@ export function AdminInventoryView() {
                     : []),
                   { id: 'healthy', label: 'In Stock', count: alertSummary.healthy },
                 ] as { id: 'all' | 'alerts' | StockAlertSeverity; label: string; count: number }[]
-              ).map((tab) => (
-                <button
-                  key={tab.id}
-                  type="button"
-                  onClick={() => setAlertFilter(tab.id)}
-                  className={`px-2.5 py-1.5 rounded-lg text-xs font-medium inline-flex items-center gap-1.5 transition-colors ${
-                    alertFilter === tab.id
-                      ? 'bg-[var(--accent)] text-[var(--accent-foreground)]'
-                      : 'text-[#6B7280] dark:text-[#9CA3AF] hover:text-[#17191C] dark:hover:text-white'
-                  }`}
-                >
-                  <span>{tab.label}</span>
-                  <span
-                    className={`font-mono-num text-[10px] px-1.5 py-0.5 rounded ${
-                      alertFilter === tab.id
-                        ? 'bg-white/20 dark:bg-black/15'
-                        : 'bg-[#F3F4F6] dark:bg-[#262932]'
+              ).map((tab) => {
+                const isActive = alertFilter === tab.id;
+                return (
+                  <button
+                    key={tab.id}
+                    type="button"
+                    onClick={() => setAlertFilter(tab.id)}
+                    className={`relative px-3 py-1.5 rounded-full text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap transition-colors duration-200 ${
+                      isActive
+                        ? 'text-[var(--accent-foreground)]'
+                        : 'text-[#6B7280] dark:text-[#9CA3AF] hover:text-[#17191C] dark:hover:text-white'
                     }`}
                   >
-                    {tab.count}
-                  </span>
-                </button>
-              ))}
+                    {isActive && (
+                      <motion.span
+                        layoutId="inventory-alert-filter-pill"
+                        transition={LIQUID_SPRING}
+                        aria-hidden="true"
+                        className="pointer-events-none absolute inset-0 rounded-full bg-[var(--accent)] shadow-xs"
+                      />
+                    )}
+                    <span className="relative z-10">{tab.label}</span>
+                    <span
+                      className={`relative z-10 font-mono-num text-[10px] px-1.5 py-0.5 rounded-full ${
+                        isActive
+                          ? 'bg-white/20 dark:bg-black/15'
+                          : 'bg-white/80 dark:bg-[#262932]'
+                      }`}
+                    >
+                      {tab.count}
+                    </span>
+                  </button>
+                );
+              })}
             </div>
 
             <div className="flex flex-wrap items-center gap-2">
@@ -3680,22 +3673,33 @@ export function AdminInventoryView() {
       ) : (
         <div className="space-y-4">
           <div className="flex flex-wrap items-center justify-between gap-3">
-            <div className="inline-flex flex-wrap p-1 rounded-xl bg-white dark:bg-[#191B20] border border-[#E9EBEF] dark:border-[#30333A] gap-1">
+            <div className="inline-flex flex-wrap p-1 rounded-full bg-[#EFEFF2] dark:bg-[#1E2128] gap-0.5">
               {['All', 'purchase', 'reserve', 'deduct', 'release', 'return', 'damage', 'expiry', 'adjustment'].map(
-                (t) => (
-                  <button
-                    key={t}
-                    type="button"
-                    onClick={() => setMoveFilter(t)}
-                    className={`px-2.5 py-1 text-xs font-medium rounded-lg capitalize ${
-                      moveFilter === t
-                        ? 'bg-[var(--accent)] text-[var(--accent-foreground)]'
-                        : 'text-[#858B95]'
-                    }`}
-                  >
-                    {t}
-                  </button>
-                )
+                (t) => {
+                  const isActive = moveFilter === t;
+                  return (
+                    <button
+                      key={t}
+                      type="button"
+                      onClick={() => setMoveFilter(t)}
+                      className={`relative px-3 py-1.5 text-xs font-semibold rounded-full capitalize whitespace-nowrap transition-colors duration-200 ${
+                        isActive
+                          ? 'text-[var(--accent-foreground)]'
+                          : 'text-[#6B7280] dark:text-[#9CA3AF] hover:text-[#17191C] dark:hover:text-white'
+                      }`}
+                    >
+                      {isActive && (
+                        <motion.span
+                          layoutId="inventory-move-filter-pill"
+                          transition={LIQUID_SPRING}
+                          aria-hidden="true"
+                          className="pointer-events-none absolute inset-0 rounded-full bg-[var(--accent)] shadow-xs"
+                        />
+                      )}
+                      <span className="relative z-10">{t}</span>
+                    </button>
+                  );
+                }
               )}
             </div>
             <div className="flex items-center gap-2">

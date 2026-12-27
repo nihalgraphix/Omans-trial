@@ -89,6 +89,7 @@ import { DeliveryLocationPicker } from '../../components/maps/GoogleMapsWidgets'
 import { DangerZoneResetPanel } from '../../components/admin/DangerZoneResetPanel';
 import { ClearCacheControl } from '../../components/ui/ClearCacheControl';
 import { HeroSlideManager } from '../../components/admin/HeroSlideManager';
+import { LiquidSegmentedControl } from '../../components/ui/LiquidBento';
 import { StorageAnalyticsPanel } from '../../components/admin/StorageAnalyticsPanel';
 import { FinanceCalendarFilter } from '../../components/admin/FinanceCalendarFilter';
 import {
@@ -636,63 +637,46 @@ export function AdminPaymentsView({
 
       {/* Unified 2-Tab Switcher + Shared Floating Calendar */}
       <div className="flex flex-col xl:flex-row xl:items-center justify-between gap-3">
-        <div
-          role="tablist"
-          aria-label="Payments and collections sections"
-          className="inline-flex flex-wrap p-1 rounded-2xl bg-white dark:bg-[#191B20] border border-[#E9EBEF] dark:border-[#30333A] gap-1 self-start"
-        >
-          <button
-            type="button"
-            role="tab"
-            aria-selected={activeFinanceTab === 'collections'}
-            onClick={() => setActiveFinanceTab('collections')}
-            className={`inline-flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-semibold transition-colors ${
-              activeFinanceTab === 'collections'
-                ? 'bg-[var(--accent)] text-[var(--accent-foreground)]'
-                : 'text-[#858B95] hover:text-[#17191C] dark:hover:text-white'
-            }`}
-          >
-            <Banknote className="w-3.5 h-3.5" />
-            <span>Order Collections</span>
-            {unconfirmedOrders.length > 0 && (
-              <span
-                className={`px-1.5 py-0.5 rounded-full text-[10px] font-mono-num ${
-                  activeFinanceTab === 'collections'
-                    ? 'bg-white/20 text-current'
-                    : 'bg-[#F7F8FA] dark:bg-[#22252B] text-[#5B606A] dark:text-[#C4C8D0]'
-                }`}
-              >
-                {unconfirmedOrders.length}
-              </span>
-            )}
-          </button>
-
-          <button
-            type="button"
-            role="tab"
-            aria-selected={activeFinanceTab === 'offline'}
-            onClick={() => setActiveFinanceTab('offline')}
-            className={`inline-flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-semibold transition-colors ${
-              activeFinanceTab === 'offline'
-                ? 'bg-[var(--accent)] text-[var(--accent-foreground)]'
-                : 'text-[#858B95] hover:text-[#17191C] dark:hover:text-white'
-            }`}
-          >
-            <Store className="w-3.5 h-3.5" />
-            <span>Offline Collections</span>
-            {offlinePendingDues.length > 0 && (
-              <span
-                className={`px-1.5 py-0.5 rounded-full text-[10px] font-mono-num font-semibold ${
-                  activeFinanceTab === 'offline'
-                    ? 'bg-white/20 text-current'
-                    : 'bg-amber-100 text-amber-800 dark:bg-amber-500/20 dark:text-amber-300'
-                }`}
-              >
-                {offlinePendingDues.length} due · {formatCurrency(offlinePendingDueTotal, sym)}
-              </span>
-            )}
-          </button>
-        </div>
+        <LiquidSegmentedControl<'collections' | 'offline'>
+          value={activeFinanceTab}
+          onChange={setActiveFinanceTab}
+          ariaLabel="Payments and collections sections"
+          className="self-start flex-wrap max-w-full"
+          options={[
+            {
+              id: 'collections',
+              label: 'Order Collections',
+              icon: <Banknote className="w-3.5 h-3.5" />,
+              badge: unconfirmedOrders.length > 0 ? (
+                <span
+                  className={`px-1.5 py-0.5 rounded-full text-[10px] font-mono-num ${
+                    activeFinanceTab === 'collections'
+                      ? 'bg-white/20 text-current'
+                      : 'bg-white dark:bg-[#2B2F38] text-[#5B606A] dark:text-[#C4C8D0]'
+                  }`}
+                >
+                  {unconfirmedOrders.length}
+                </span>
+              ) : undefined,
+            },
+            {
+              id: 'offline',
+              label: 'Offline Collections',
+              icon: <Store className="w-3.5 h-3.5" />,
+              badge: offlinePendingDues.length > 0 ? (
+                <span
+                  className={`px-1.5 py-0.5 rounded-full text-[10px] font-mono-num font-semibold ${
+                    activeFinanceTab === 'offline'
+                      ? 'bg-white/20 text-current'
+                      : 'bg-amber-100 text-amber-800 dark:bg-amber-500/20 dark:text-amber-300'
+                  }`}
+                >
+                  {offlinePendingDues.length} due · {formatCurrency(offlinePendingDueTotal, sym)}
+                </span>
+              ) : undefined,
+            },
+          ]}
+        />
 
         <FinanceCalendarFilter
           value={calendarFilter}
@@ -733,27 +717,18 @@ export function AdminPaymentsView({
               Select an order from the dropdown list to review its order code, products, quantities, and confirm received payment. Completed orders automatically leave this dropdown.
             </p>
           </div>
-          <div className="inline-flex p-1 rounded-xl bg-[#F7F8FA] dark:bg-[#101114] border border-[#E9EBEF] dark:border-[#30333A] self-start lg:self-auto">
-            {(
-              [
+          <div className="max-w-full overflow-x-auto no-scrollbar self-start lg:self-auto">
+            <LiquidSegmentedControl<'all' | 'Not Completed' | 'Pending Payment'>
+              value={queueFilter}
+              onChange={setQueueFilter}
+              size="sm"
+              ariaLabel="Payment queue filter"
+              options={[
                 { id: 'all', label: `All Open (${unconfirmedOrders.length})` },
                 { id: 'Not Completed', label: `Not Completed (${queueNotCompletedCount})` },
                 { id: 'Pending Payment', label: `Pending Payment (${queuePendingPaymentCount})` },
-              ] as const
-            ).map((tab) => (
-              <button
-                key={tab.id}
-                type="button"
-                onClick={() => setQueueFilter(tab.id)}
-                className={`px-3 py-1.5 rounded-lg text-xs font-medium whitespace-nowrap transition-colors ${
-                  queueFilter === tab.id
-                    ? 'bg-[var(--accent)] text-[var(--accent-foreground)]'
-                    : 'text-[#858B95] hover:text-[#17191C] dark:hover:text-white'
-                }`}
-              >
-                {tab.label}
-              </button>
-            ))}
+              ]}
+            />
           </div>
         </div>
 
@@ -1102,46 +1077,32 @@ export function AdminPaymentsView({
       <div className="card-shell p-4 sm:p-5 space-y-4">
         <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
           <div className="flex flex-wrap items-center gap-2">
-            <div className="inline-flex p-1 rounded-xl bg-[#F7F8FA] dark:bg-[#101114] border border-[#E9EBEF] dark:border-[#30333A]">
-              <button
-                type="button"
-                onClick={() => setHistoryTab('records')}
-                className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors ${
-                  historyTab === 'records'
-                    ? 'bg-[var(--accent)] text-[var(--accent-foreground)]'
-                    : 'text-[#858B95]'
-                }`}
-              >
-                Saved Payment Records ({payments.length})
-              </button>
-              <button
-                type="button"
-                onClick={() => setHistoryTab('orders')}
-                className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors ${
-                  historyTab === 'orders'
-                    ? 'bg-[var(--accent)] text-[var(--accent-foreground)]'
-                    : 'text-[#858B95]'
-                }`}
-              >
-                All Orders Payment Tracker ({activeOrders.length})
-              </button>
+            <div className="max-w-full overflow-x-auto no-scrollbar">
+              <LiquidSegmentedControl<'records' | 'orders'>
+                value={historyTab}
+                onChange={setHistoryTab}
+                size="sm"
+                ariaLabel="Payment ledger view"
+                options={[
+                  { id: 'records', label: `Saved Payment Records (${payments.length})` },
+                  { id: 'orders', label: `All Orders Payment Tracker (${activeOrders.length})` },
+                ]}
+              />
             </div>
 
-            <div className="inline-flex flex-wrap p-1 rounded-xl bg-white dark:bg-[#191B20] border border-[#E9EBEF] dark:border-[#30333A] gap-1">
-              {(['All', 'Completed', 'Pending Payment', 'Not Completed'] as const).map((st) => (
-                <button
-                  key={st}
-                  type="button"
-                  onClick={() => setRecordStatusFilter(st)}
-                  className={`px-2.5 py-1 rounded-lg text-xs font-medium whitespace-nowrap ${
-                    recordStatusFilter === st
-                      ? 'bg-[var(--accent)] text-[var(--accent-foreground)]'
-                      : 'text-[#858B95] hover:text-[#17191C] dark:hover:text-white'
-                  }`}
-                >
-                  {st}
-                </button>
-              ))}
+            <div className="max-w-full overflow-x-auto no-scrollbar">
+              <LiquidSegmentedControl<'All' | 'Completed' | 'Pending Payment' | 'Not Completed'>
+                value={recordStatusFilter}
+                onChange={setRecordStatusFilter}
+                size="sm"
+                ariaLabel="Payment record status filter"
+                options={[
+                  { id: 'All', label: 'All' },
+                  { id: 'Completed', label: 'Completed' },
+                  { id: 'Pending Payment', label: 'Pending Payment' },
+                  { id: 'Not Completed', label: 'Not Completed' },
+                ]}
+              />
             </div>
           </div>
 

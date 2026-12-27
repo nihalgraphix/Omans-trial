@@ -15,6 +15,7 @@ import {
   Tag,
 } from 'lucide-react';
 import { useApp } from '../../contexts/AppContext';
+import { LiquidSegmentedControl } from '../ui/LiquidBento';
 import type { Product } from '../../types';
 import {
   addMonthsToDateKey,
@@ -213,43 +214,31 @@ export function ProductStickerModal({
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
         {/* Left: Switchable Sticker Content & Advanced Layout Studio */}
         <div className="lg:col-span-7 space-y-4">
-          <div
-            role="tablist"
-            aria-label="Sticker editor sections"
-            className="grid grid-cols-2 gap-1.5 p-1 rounded-xl bg-[#F4F5F8] dark:bg-[#191B20] border border-[#E9EBEF] dark:border-[#30333A]"
-          >
-            <button
-              type="button"
-              role="tab"
-              aria-selected={leftTab === 'content'}
-              onClick={() => handleSwitchLeftTab('content')}
-              className={`inline-flex items-center justify-center gap-2 px-3 py-2 text-xs sm:text-sm font-semibold rounded-lg transition-colors ${
-                leftTab === 'content'
-                  ? 'bg-white dark:bg-[#101114] text-[#17191C] dark:text-white shadow-xs'
-                  : 'text-[#6E7480] hover:text-[#17191C] dark:hover:text-white'
-              }`}
-            >
-              <Tag className="w-3.5 h-3.5" />
-              <span>Sticker Content</span>
-            </button>
-            <button
-              type="button"
-              role="tab"
-              aria-selected={leftTab === 'layout'}
-              onClick={() => handleSwitchLeftTab('layout')}
-              className={`inline-flex items-center justify-center gap-2 px-3 py-2 text-xs sm:text-sm font-semibold rounded-lg transition-colors ${
-                leftTab === 'layout'
-                  ? 'bg-white dark:bg-[#101114] text-[#17191C] dark:text-white shadow-xs'
-                  : 'text-[#6E7480] hover:text-[#17191C] dark:hover:text-white'
-              }`}
-            >
-              <Sliders className="w-3.5 h-3.5" />
-              <span>Copies &amp; Print Layout</span>
-              <span className="font-mono-num text-[10px] px-1.5 py-0.5 rounded bg-[var(--accent-soft)] text-[var(--accent)]">
-                {computedLayout.copies}x
-              </span>
-            </button>
-          </div>
+          <LiquidSegmentedControl
+            fullWidth
+            ariaLabel="Sticker editor sections"
+            value={leftTab}
+            onChange={(next) => handleSwitchLeftTab(next)}
+            options={[
+              { id: 'content', label: 'Sticker Content', icon: <Tag className="w-3.5 h-3.5" /> },
+              {
+                id: 'layout',
+                label: 'Copies & Print Layout',
+                icon: <Sliders className="w-3.5 h-3.5" />,
+                badge: (
+                  <span
+                    className={`font-mono-num text-[10px] px-1.5 py-0.5 rounded-full ${
+                      leftTab === 'layout'
+                        ? 'bg-white/20 text-[var(--accent-foreground)]'
+                        : 'bg-[var(--accent-soft)] text-[var(--accent)]'
+                    }`}
+                  >
+                    {computedLayout.copies}x
+                  </span>
+                ),
+              },
+            ]}
+          />
 
           {leftTab === 'content' ? (
             <div className="space-y-4">
@@ -1064,40 +1053,16 @@ export function ProductStickerModal({
         <div className="lg:col-span-5 flex flex-col justify-between gap-4">
           <div className="rounded-2xl border border-[#E9EBEF] dark:border-[#30333A] bg-[#F7F8FA] dark:bg-[#101114] p-4 space-y-3">
             <div className="flex items-center justify-between gap-2">
-              <div
-                role="tablist"
-                aria-label="Sticker preview mode"
-                className="inline-flex rounded-xl border border-[#E9EBEF] dark:border-[#30333A] bg-white dark:bg-[#191B20] p-0.5"
-              >
-                <button
-                  type="button"
-                  role="tab"
-                  aria-selected={previewTab === 'sticker'}
-                  onClick={() => setPreviewTab('sticker')}
-                  className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 text-[11px] font-semibold rounded-lg transition-colors ${
-                    previewTab === 'sticker'
-                      ? 'bg-[var(--accent)] text-[var(--accent-foreground)]'
-                      : 'text-[#6E7480] hover:text-[#17191C] dark:hover:text-white'
-                  }`}
-                >
-                  <Tag className="w-3 h-3" />
-                  <span>Single Sticker</span>
-                </button>
-                <button
-                  type="button"
-                  role="tab"
-                  aria-selected={previewTab === 'sheet'}
-                  onClick={() => setPreviewTab('sheet')}
-                  className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 text-[11px] font-semibold rounded-lg transition-colors ${
-                    previewTab === 'sheet'
-                      ? 'bg-[var(--accent)] text-[var(--accent-foreground)]'
-                      : 'text-[#6E7480] hover:text-[#17191C] dark:hover:text-white'
-                  }`}
-                >
-                  <Layers className="w-3 h-3" />
-                  <span>Sheet Layout</span>
-                </button>
-              </div>
+              <LiquidSegmentedControl<'sticker' | 'sheet'>
+                value={previewTab}
+                onChange={setPreviewTab}
+                size="sm"
+                ariaLabel="Sticker preview mode"
+                options={[
+                  { id: 'sticker', label: 'Single Sticker', icon: <Tag className="w-3 h-3" /> },
+                  { id: 'sheet', label: 'Sheet Layout', icon: <Layers className="w-3 h-3" /> },
+                ]}
+              />
 
               <span className="font-mono-num text-[11px] text-[#858B95]">
                 {computedLayout.stickerWidthMm}×{computedLayout.stickerHeightMm}mm

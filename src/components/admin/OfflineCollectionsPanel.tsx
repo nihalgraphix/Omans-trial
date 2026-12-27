@@ -24,6 +24,7 @@ import { getOfflineSaleCollectionStatus } from '../../utils/offlineSales';
 import { generateOfflineCollectionStatementPdf } from '../../utils/pdf';
 import { prepareOfflineCollectionStatementData } from '../../utils/statementPdfBuilder';
 import { EmptyState, Modal, StatCard } from '../ui/Primitives';
+import { LiquidSegmentedControl } from '../ui/LiquidBento';
 
 function OfflineCollectionBadge({ status }: { status: PaymentCollectionStatus }) {
   if (status === 'Completed') {
@@ -281,27 +282,18 @@ export function OfflineCollectionsPanel({
       <div className="card-shell p-4 sm:p-5 space-y-4">
         <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
           <div className="flex flex-wrap items-center gap-2">
-            <div className="inline-flex p-1 rounded-xl bg-[#F7F8FA] dark:bg-[#101114] border border-[#E9EBEF] dark:border-[#30333A]">
-              {(
-                [
+            <div className="max-w-full overflow-x-auto no-scrollbar">
+              <LiquidSegmentedControl<'with_dues' | 'all' | 'paid'>
+                value={statusFilter}
+                onChange={setStatusFilter}
+                size="sm"
+                ariaLabel="Offline collections filter"
+                options={[
                   { id: 'with_dues', label: `Pending Dues (${stats.dueCount})` },
                   { id: 'all', label: `All Offline Bills (${activeOfflineSales.length})` },
                   { id: 'paid', label: `Settled (${stats.paidCount})` },
-                ] as const
-              ).map((tab) => (
-                <button
-                  key={tab.id}
-                  type="button"
-                  onClick={() => setStatusFilter(tab.id)}
-                  className={`px-3 py-1.5 rounded-lg text-xs font-semibold whitespace-nowrap transition-colors ${
-                    statusFilter === tab.id
-                      ? 'bg-[var(--accent)] text-[var(--accent-foreground)]'
-                      : 'text-[#858B95] hover:text-[#17191C] dark:hover:text-white'
-                  }`}
-                >
-                  {tab.label}
-                </button>
-              ))}
+                ]}
+              />
             </div>
 
             <button

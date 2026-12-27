@@ -693,7 +693,7 @@ export function ShopCatalogView({
             onClick={() => setCategoryId('all')}
             className={`relative px-4 py-2 text-xs font-semibold rounded-full whitespace-nowrap shrink-0 transition-colors ${
               categoryId === 'all'
-                ? 'text-white dark:text-[#0B0B0D]'
+                ? 'text-[var(--accent-foreground)]'
                 : 'bg-[#F4F5F6] dark:bg-[#17191D] text-[#525866] dark:text-[#9CA3AF] hover:text-[#0B0B0D] dark:hover:text-white'
             }`}
           >
@@ -702,7 +702,7 @@ export function ShopCatalogView({
                 layoutId="shop-catalog-category-pill"
                 transition={LIQUID_THUMB_SPRING}
                 aria-hidden="true"
-                className="pointer-events-none absolute inset-0 rounded-full bg-[#0B0B0D] dark:bg-white shadow-xs"
+                className="pointer-events-none absolute inset-0 rounded-full bg-[var(--accent)] shadow-xs"
               />
             )}
             <span className="relative z-10">All Categories</span>
@@ -718,7 +718,7 @@ export function ShopCatalogView({
                   onClick={() => setCategoryId(cat.id)}
                   className={`relative px-4 py-2 text-xs font-semibold rounded-full inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-colors ${
                     isActive
-                      ? 'text-white dark:text-[#0B0B0D]'
+                      ? 'text-[var(--accent-foreground)]'
                       : 'bg-[#F4F5F6] dark:bg-[#17191D] text-[#525866] dark:text-[#9CA3AF] hover:text-[#0B0B0D] dark:hover:text-white'
                   }`}
                 >
@@ -727,7 +727,7 @@ export function ShopCatalogView({
                       layoutId="shop-catalog-category-pill"
                       transition={LIQUID_THUMB_SPRING}
                       aria-hidden="true"
-                      className="pointer-events-none absolute inset-0 rounded-full bg-[#0B0B0D] dark:bg-white shadow-xs"
+                      className="pointer-events-none absolute inset-0 rounded-full bg-[var(--accent)] shadow-xs"
                     />
                   )}
                   <span className="relative z-10 inline-flex items-center gap-1.5">
@@ -774,7 +774,7 @@ export function ShopCatalogView({
                 type="button"
                 whileTap={{ scale: 0.96 }}
                 onClick={onRequireSignIn}
-                className="inline-flex items-center gap-2 px-5 py-2.5 text-xs font-semibold rounded-full bg-[#0B0B0D] dark:bg-white text-white dark:text-[#0B0B0D] hover:opacity-90 transition-opacity"
+                className="inline-flex items-center gap-2 px-5 py-2.5 text-xs font-semibold rounded-full bg-[var(--accent)] text-[var(--accent-foreground)] hover:opacity-90 transition-opacity"
               >
                 <Lock className="w-3.5 h-3.5" />
                 Sign In to Account
@@ -888,7 +888,7 @@ export function ShopCatalogView({
                       className={`w-full py-2 min-h-[38px] px-3 text-xs font-semibold rounded-full whitespace-nowrap truncate transition-opacity ${
                         isOrderBlocked
                           ? 'bg-red-50 dark:bg-red-950/40 text-red-600 dark:text-red-400 cursor-not-allowed opacity-75'
-                          : 'bg-[#0B0B0D] dark:bg-white text-white dark:text-[#0B0B0D] hover:opacity-90'
+                          : 'bg-[var(--accent)] text-[var(--accent-foreground)] hover:opacity-90'
                       }`}
                     >
                       {isOrderBlocked ? 'Out of Stock' : inCartQty > 0 ? `+ Add (${inCartQty})` : 'Add to Cart'}
@@ -1480,7 +1480,7 @@ export function ShopCartView({
               <button
                 type="button"
                 onClick={() => onRequireSignIn?.()}
-                className="w-full py-3.5 text-sm font-semibold rounded-full bg-[#0B0B0D] dark:bg-white text-white dark:text-[#0B0B0D] hover:opacity-90 inline-flex items-center justify-center gap-2 transition-opacity"
+                className="w-full py-3.5 text-sm font-semibold rounded-full bg-[var(--accent)] text-[var(--accent-foreground)] hover:opacity-90 inline-flex items-center justify-center gap-2 transition-opacity"
               >
                 <Lock className="w-4 h-4" />
                 <span>Sign In or Register to Place Order</span>
@@ -1572,7 +1572,7 @@ export function ShopCartView({
               <button
                 type="submit"
                 disabled={submitting}
-                className="w-full py-3.5 text-sm font-semibold rounded-full bg-[#0B0B0D] dark:bg-white text-white dark:text-[#0B0B0D] hover:opacity-90 disabled:opacity-60 transition-opacity"
+                className="w-full py-3.5 text-sm font-semibold rounded-full bg-[var(--accent)] text-[var(--accent-foreground)] hover:opacity-90 disabled:opacity-60 transition-opacity"
               >
                 {submitting ? 'Reserving Stock & Placing Order...' : 'Place Wholesale Order (Cash on Delivery)'}
               </button>

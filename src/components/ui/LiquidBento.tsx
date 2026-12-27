@@ -154,7 +154,7 @@ export function BentoHeroCard({
               type="button"
               whileTap={{ scale: 0.96 }}
               onClick={primaryAction.onClick}
-              className={`h-[46px] px-3 rounded-full bg-white hover:bg-white/90 text-[#0B0B0D] text-[13px] font-semibold inline-flex items-center justify-center gap-1.5 whitespace-nowrap transition-colors ${
+              className={`h-[46px] px-3 rounded-full bg-[var(--accent)] text-[var(--accent-foreground)] hover:opacity-90 text-[13px] font-semibold inline-flex items-center justify-center gap-1.5 whitespace-nowrap transition-opacity ${
                 secondaryAction ? '' : 'col-span-2'
               }`}
             >
@@ -172,21 +172,42 @@ export function LiquidSegmentedControl<T extends string>({
   options,
   value,
   onChange,
-  variant = 'light',
+  variant = 'accent',
+  size = 'md',
   className = '',
+  ariaLabel,
+  fullWidth = false,
 }: {
-  options: ReadonlyArray<{ id: T; label: string }>;
+  options: ReadonlyArray<{
+    id: T;
+    label: string;
+    icon?: React.ReactNode;
+    badge?: React.ReactNode;
+    ariaLabel?: string;
+  }>;
   value: T;
   onChange: (next: T) => void;
-  variant?: 'light' | 'dark-thumb';
+  variant?: 'light' | 'accent' | 'dark-thumb';
+  size?: 'sm' | 'md';
   className?: string;
+  ariaLabel?: string;
+  fullWidth?: boolean;
 }) {
   const groupId = useId();
+  const useAccent = variant === 'accent' || variant === 'dark-thumb';
+  const sizeClass =
+    size === 'sm'
+      ? 'px-3 py-1.5 text-[11.5px] gap-1.5'
+      : 'px-3.5 py-1.5 text-xs gap-1.5';
 
   return (
     <div
       role="tablist"
-      className={`inline-flex items-center p-1 rounded-full bg-[#EFEFF2] dark:bg-[#1E2128] gap-0.5 ${className}`}
+      aria-label={ariaLabel}
+      className={`${
+        fullWidth ? 'grid' : 'inline-flex'
+      } items-center p-1 rounded-full bg-[#EFEFF2] dark:bg-[#1E2128] gap-0.5 ${className}`}
+      style={fullWidth ? { gridTemplateColumns: `repeat(${options.length}, minmax(0, 1fr))` } : undefined}
     >
       {options.map((opt) => {
         const active = opt.id === value;
@@ -196,11 +217,12 @@ export function LiquidSegmentedControl<T extends string>({
             type="button"
             role="tab"
             aria-selected={active}
+            aria-label={opt.ariaLabel}
             onClick={() => onChange(opt.id)}
-            className={`relative px-3.5 py-1.5 text-[12px] font-semibold rounded-full whitespace-nowrap transition-colors duration-200 ${
+            className={`relative ${sizeClass} inline-flex items-center justify-center font-semibold rounded-full whitespace-nowrap transition-colors duration-200 ${
               active
-                ? variant === 'dark-thumb'
-                  ? 'text-white dark:text-[#0B0B0D]'
+                ? useAccent
+                  ? 'text-[var(--accent-foreground)]'
                   : 'text-[#0B0B0D] dark:text-white'
                 : 'text-[#6B7280] dark:text-[#9CA3AF] hover:text-[#17191C] dark:hover:text-white'
             }`}
@@ -211,13 +233,17 @@ export function LiquidSegmentedControl<T extends string>({
                 transition={LIQUID_THUMB_SPRING}
                 aria-hidden="true"
                 className={`pointer-events-none absolute inset-0 rounded-full ${
-                  variant === 'dark-thumb'
-                    ? 'bg-[#0B0B0D] dark:bg-white shadow-xs'
+                  useAccent
+                    ? 'bg-[var(--accent)] shadow-xs'
                     : 'bg-white dark:bg-[#2C303A] shadow-[0_2px_8px_rgba(15,23,42,0.1)]'
                 }`}
               />
             )}
-            <span className="relative z-10">{opt.label}</span>
+            <span className="relative z-10 inline-flex items-center justify-center gap-1.5">
+              {opt.icon}
+              {opt.label && <span>{opt.label}</span>}
+              {opt.badge}
+            </span>
           </button>
         );
       })}
@@ -284,19 +310,18 @@ export function SemiCircleGauge({
             className="text-[#8E939D] dark:text-[#6B7280]"
           />
         )}
-        {/* Primary dark arc (collected / completed) */}
+        {/* Primary accent arc (collected / completed) */}
         {primaryLen > 0.5 && (
           <motion.path
             d="M 21 104 A 84 84 0 0 1 189 104"
             fill="none"
-            stroke="currentColor"
+            stroke="var(--accent)"
             strokeWidth={strokeWidth}
             strokeLinecap="butt"
             strokeDasharray={`${primaryLen} ${circumference}`}
             initial={{ strokeDashoffset: primaryLen }}
             animate={{ strokeDashoffset: 0 }}
             transition={{ duration: 0.85, ease: LIQUID_EASE }}
-            className="text-[#0B0B0D] dark:text-white"
           />
         )}
       </svg>

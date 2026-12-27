@@ -497,29 +497,19 @@ function ShopMessagesViewInner({ onBack }: { onBack?: () => void }) {
               </div>
 
               <div className="flex items-center justify-between sm:justify-end gap-2">
-                <div className="inline-flex items-center gap-1 p-1 rounded-xl border border-[#E9EBEF] dark:border-[#30333A] bg-[#F7F8FA] dark:bg-[#101114] overflow-x-auto max-w-full">
-                  {(
-                    [
-                      { key: 'all', label: `All (${rawMessages.length})` },
-                      { key: 'pinned', label: `Pinned (${pinnedMessages.length})` },
-                      { key: 'orders', label: `Orders (${orderRefCount})` },
-                      { key: 'media', label: `Media (${mediaCount})` },
-                    ] as { key: ChatMessageFilter; label: string }[]
-                  ).map((tab) => (
-                    <button
-                      key={tab.key}
-                      type="button"
-                      onClick={() => setThreadFilter(tab.key)}
-                      className={`px-3 py-1 text-[11px] font-medium rounded-lg transition-colors whitespace-nowrap ${
-                        threadFilter === tab.key
-                          ? 'bg-[var(--accent)] text-[var(--accent-foreground)]'
-                          : 'text-[#858B95] hover:text-[#17191C] dark:hover:text-white'
-                      }`}
-                    >
-                      {tab.label}
-                    </button>
-                  ))}
-                </div>
+                <LiquidSegmentedControl<ChatMessageFilter>
+                  size="sm"
+                  ariaLabel="Filter messages"
+                  className="overflow-x-auto max-w-full"
+                  value={threadFilter}
+                  onChange={setThreadFilter}
+                  options={[
+                    { id: 'all', label: `All (${rawMessages.length})` },
+                    { id: 'pinned', label: `Pinned (${pinnedMessages.length})` },
+                    { id: 'orders', label: `Orders (${orderRefCount})` },
+                    { id: 'media', label: `Media (${mediaCount})` },
+                  ]}
+                />
                 {(searchQuery || threadFilter !== 'all') && (
                   <button
                     type="button"

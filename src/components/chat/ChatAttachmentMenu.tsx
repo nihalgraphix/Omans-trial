@@ -18,6 +18,7 @@ import {
   X,
 } from 'lucide-react';
 import { Modal } from '../ui/Primitives';
+import { LiquidSegmentedControl } from '../ui/LiquidBento';
 import type { ChatAttachmentType } from '../../types';
 import {
   PRESET_WHOLESALE_STICKERS,
@@ -1181,30 +1182,16 @@ export function ChatAttachmentModalsAndPickers({
         maxWidth="max-w-md"
       >
         <div className="space-y-3.5">
-          <div className="inline-flex p-1 rounded-xl border border-[#E9EBEF] dark:border-[#30333A] bg-[#F7F8FA] dark:bg-[#101114]">
-            <button
-              type="button"
-              onClick={() => setContactTab('directory')}
-              className={`px-3 py-1.5 text-xs font-medium rounded-lg ${
-                contactTab === 'directory'
-                  ? 'bg-[var(--accent)] text-[var(--accent-foreground)]'
-                  : 'text-[#858B95]'
-              }`}
-            >
-              Directory ({availableContacts.length})
-            </button>
-            <button
-              type="button"
-              onClick={() => setContactTab('custom')}
-              className={`px-3 py-1.5 text-xs font-medium rounded-lg ${
-                contactTab === 'custom'
-                  ? 'bg-[var(--accent)] text-[var(--accent-foreground)]'
-                  : 'text-[#858B95]'
-              }`}
-            >
-              Custom Contact
-            </button>
-          </div>
+          <LiquidSegmentedControl<'directory' | 'custom'>
+            value={contactTab}
+            onChange={setContactTab}
+            size="sm"
+            ariaLabel="Contact source"
+            options={[
+              { id: 'directory', label: `Directory (${availableContacts.length})` },
+              { id: 'custom', label: 'Custom Contact' },
+            ]}
+          />
 
           {contactTab === 'directory' ? (
             <div className="space-y-2.5">

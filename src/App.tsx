@@ -20,6 +20,7 @@ import {
   LogOut,
   MessageSquare,
   Moon,
+  NotebookPen,
   Package,
   Palette,
   QrCode,
@@ -96,6 +97,7 @@ import {
 } from './pages/shop/ShopAnalyticsLedgerInvoices';
 import { ProductDetailView } from './pages/shop/ProductDetailView';
 import { MessagesView, NotificationsView } from './pages/shared/ChatAndNotifications';
+import { QuickNotesView } from './pages/shared/QuickNotesView';
 import { ShopAccountGate } from './components/shop/ShopAccountGate';
 import { ProfilePopover } from './components/profile/ProfilePopover';
 import type { ProfileTab } from './components/profile/UserProfileHub';
@@ -138,6 +140,7 @@ const SHOP_ALLOWED_TABS = new Set<string>([
   'shop-dues',
   'shop-invoices',
   'shop-profile',
+  'quick-notes',
   'messages',
   'notifications',
 ]);
@@ -462,6 +465,7 @@ function AppShell() {
         items: [
           { id: 'notifications', label: 'Notifications', icon: Bell, badge: unreadNotifs },
           { id: 'messages', label: 'Messages', icon: MessageSquare, badge: unreadMessages },
+          { id: 'quick-notes', label: 'Quick Notes', icon: NotebookPen },
         ],
       },
       {
@@ -509,6 +513,7 @@ function AppShell() {
       {
         group: 'ACCOUNT',
         items: [
+          { id: 'quick-notes', label: 'Quick Notes', icon: NotebookPen },
           { id: 'notifications', label: 'Notifications', icon: Bell, badge: unreadNotifs },
           { id: 'messages', label: 'Messages', icon: MessageSquare, badge: unreadMessages },
           { id: 'shop-profile', label: 'My Profile', icon: User },
@@ -823,6 +828,9 @@ function AppShell() {
           />
         );
       }
+      if (activeTab === 'quick-notes') {
+        return <QuickNotesView />;
+      }
       if (!isSignedIn) {
         return (
           <ShopAccountGate
@@ -833,6 +841,10 @@ function AppShell() {
           />
         );
       }
+    }
+
+    if (activeTab === 'quick-notes') {
+      return <QuickNotesView />;
     }
 
     const openShopPaymentsInHub = (sid: string) => {
@@ -1088,7 +1100,7 @@ function AppShell() {
                   title={compact ? item.label : undefined}
                   className={`relative w-full flex items-center justify-between gap-2.5 px-3.5 py-2.5 rounded-full text-xs font-semibold transition-colors duration-200 ${
                     active
-                      ? 'text-white dark:text-[#0B0B0D]'
+                      ? 'text-[var(--accent-foreground)]'
                       : 'text-[#525866] dark:text-[#9CA3AF] hover:bg-[#F4F5F6] dark:hover:bg-[#1E2128] hover:text-[#0B0B0D] dark:hover:text-white'
                   }`}
                 >
@@ -1097,7 +1109,7 @@ function AppShell() {
                       layoutId={`sidebar-active-pill-${layoutScope}`}
                       transition={LIQUID_SPRING}
                       aria-hidden="true"
-                      className="pointer-events-none absolute inset-0 rounded-full bg-[#0B0B0D] dark:bg-white shadow-xs"
+                      className="pointer-events-none absolute inset-0 rounded-full bg-[var(--accent)] shadow-xs"
                     />
                   )}
                   <div className="relative z-10 flex items-center gap-2.5 min-w-0">
@@ -1111,7 +1123,7 @@ function AppShell() {
                       wrapperClassName="relative z-10 inline-flex shrink-0"
                       badgeClassName={`text-[10px] font-mono-num font-semibold px-2 py-0.5 rounded-full inline-flex items-center justify-center ${
                         active
-                          ? 'bg-white/20 text-white dark:bg-black/15 dark:text-[#0B0B0D]'
+                          ? 'bg-white/20 text-[var(--accent-foreground)]'
                           : 'bg-[#ECEEEF] dark:bg-white/10 text-[#0B0B0D] dark:text-white'
                       }`}
                     />
@@ -1122,7 +1134,7 @@ function AppShell() {
                       <span
                         className={`relative z-10 text-[10px] font-mono-num font-semibold px-2 py-0.5 rounded-full ${
                           active
-                            ? 'bg-white/20 text-white dark:bg-black/15 dark:text-[#0B0B0D]'
+                            ? 'bg-white/20 text-[var(--accent-foreground)]'
                             : 'bg-[#ECEEEF] dark:bg-white/10 text-[#0B0B0D] dark:text-white'
                         }`}
                       >
@@ -1215,7 +1227,7 @@ function AppShell() {
                 setMobileNavOpen(false);
                 setShowAuthScreen(true);
               }}
-              className="w-full flex items-center justify-center gap-2 px-4 py-2.5 min-h-[42px] rounded-full text-xs font-semibold text-white bg-[#0B0B0D] dark:bg-white dark:text-[#0B0B0D] hover:opacity-90 transition-opacity"
+              className="w-full flex items-center justify-center gap-2 px-4 py-2.5 min-h-[42px] rounded-full text-xs font-semibold text-[var(--accent-foreground)] bg-[var(--accent)] hover:opacity-90 transition-opacity"
             >
               <LogIn className="w-4 h-4 shrink-0" />
               {!compact && <span>Sign In / Register</span>}
@@ -1337,13 +1349,13 @@ function AppShell() {
             </button>
 
             {isSuperAdmin && (
-              <div className="relative hidden md:block">
+              <div className="relative">
                 <button
                   type="button"
                   onClick={() => setAccentMenuOpen((v) => !v)}
                   aria-label="Change accent color"
                   aria-expanded={accentMenuOpen}
-                  className="min-h-[38px] min-w-[38px] px-2.5 flex items-center justify-center gap-1.5 rounded-full bg-[#F4F5F6] dark:bg-[#17191D] hover:bg-[#ECEEEF] dark:hover:bg-[#232730] transition-colors"
+                  className="min-h-[36px] min-w-[36px] md:min-h-[38px] md:min-w-[38px] px-2 md:px-2.5 flex items-center justify-center gap-1.5 rounded-full bg-[#ECEEF2] dark:bg-[#242832] md:bg-[#F4F5F6] md:dark:bg-[#17191D] hover:bg-[#E1E4EB] dark:hover:bg-[#2D323E] md:hover:bg-[#ECEEEF] md:dark:hover:bg-[#232730] transition-colors"
                 >
                   <span
                     className="w-3.5 h-3.5 rounded-full border border-black/15 shrink-0"
@@ -1513,7 +1525,7 @@ function AppShell() {
               <button
                 type="button"
                 onClick={() => setShowAuthScreen(true)}
-                className="inline-flex items-center gap-1.5 px-3.5 sm:px-4 min-h-[34px] md:min-h-[38px] rounded-full text-[11.5px] sm:text-xs font-semibold text-white bg-[#0B0B0D] dark:bg-white dark:text-[#0B0B0D] hover:opacity-90 whitespace-nowrap shrink-0 transition-opacity"
+                className="inline-flex items-center gap-1.5 px-3.5 sm:px-4 min-h-[34px] md:min-h-[38px] rounded-full text-[11.5px] sm:text-xs font-semibold text-[var(--accent-foreground)] bg-[var(--accent)] hover:opacity-90 whitespace-nowrap shrink-0 transition-opacity"
               >
                 <LogIn className="w-3.5 h-3.5 hidden md:block" />
                 <span>Sign In</span>

@@ -198,6 +198,8 @@ export function StatCard({
                 ? 'bg-[#DCFCE7] dark:bg-emerald-500/15 text-[#166534] dark:text-emerald-300'
                 : tone === 'danger'
                 ? 'bg-[#FEE2E2] dark:bg-red-500/15 text-[#B91C1C] dark:text-red-300'
+                : tone === 'accent'
+                ? 'bg-[var(--accent-soft)] text-[var(--accent)]'
                 : 'bg-white dark:bg-[#232730] shadow-[0_2px_6px_rgba(15,23,42,0.06)] dark:shadow-none text-[#0B0B0D] dark:text-white'
             }`}
           >
@@ -289,7 +291,7 @@ export function DateFilterBar({
                 onClick={() => onPresetChange(item.key)}
                 className={`relative px-3.5 py-1.5 text-xs font-semibold rounded-full transition-colors whitespace-nowrap shrink-0 ${
                   active
-                    ? 'text-white dark:text-[#0B0B0D]'
+                    ? 'text-[var(--accent-foreground)]'
                     : 'text-[#6B7280] dark:text-[#9CA3AF] hover:text-[#0B0B0D] dark:hover:text-white'
                 }`}
               >
@@ -298,7 +300,7 @@ export function DateFilterBar({
                     layoutId={`date-preset-pill-${layoutGroupId}`}
                     transition={LIQUID_SPRING}
                     aria-hidden="true"
-                    className="pointer-events-none absolute inset-0 rounded-full bg-[#0B0B0D] dark:bg-white shadow-xs"
+                    className="pointer-events-none absolute inset-0 rounded-full bg-[var(--accent)] shadow-xs"
                   />
                 )}
                 <span className="relative z-10">{item.label}</span>

@@ -514,7 +514,7 @@ export function AdminOverview({ onNavigate }: { onNavigate: (tab: string) => voi
           <button
             type="button"
             onClick={() => onNavigate('orders')}
-            className="px-4 py-2 rounded-full text-xs font-semibold bg-white dark:bg-[#232730] text-[#0B0B0D] dark:text-white shadow-[0_2px_6px_rgba(15,23,42,0.06)] dark:shadow-none hover:bg-[#0B0B0D] hover:text-white dark:hover:bg-white dark:hover:text-[#0B0B0D] transition-colors"
+            className="px-4 py-2 rounded-full text-xs font-semibold bg-white dark:bg-[#232730] text-[#0B0B0D] dark:text-white shadow-[0_2px_6px_rgba(15,23,42,0.06)] dark:shadow-none hover:bg-[var(--accent)] hover:text-[var(--accent-foreground)] transition-colors"
           >
             Open Full Orders Queue ({orders.length})
           </button>
@@ -985,7 +985,69 @@ export function OnlineBusinessView({ onNavigate }: { onNavigate: (tab: string) =
         onCustomEndChange={setCustomEnd}
       />
 
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+      {/* Mobile Bento KPI Tiles */}
+      <LiquidReveal delay={0.04} className="md:hidden space-y-2.5">
+        <div className="grid grid-cols-2 gap-2.5">
+          <BentoTile
+            icon={<TrendingUp className="w-4 h-4" />}
+            title="Recognized"
+            value={formatCurrency(metrics.recognizedRevenue, sym)}
+            subtext={`Excl. ${formatCurrency(metrics.pendingOrderValue, sym)} pending`}
+          />
+          <BentoTile
+            icon={<CheckCircle2 className="w-4 h-4" />}
+            title="Completed"
+            value={formatCurrency(metrics.completedSales, sym)}
+            subtext={`${metrics.completedOrders} delivered`}
+          />
+          <BentoTile
+            icon={<Banknote className="w-4 h-4" />}
+            title="Collected"
+            value={formatCurrency(metrics.cashReceived, sym)}
+            subtext={`${metrics.partialCollectionsCount} partial`}
+            tag="Cash"
+            tagTone="positive"
+          />
+          <BentoTile
+            icon={<Wallet className="w-4 h-4" />}
+            title="Receivables"
+            value={formatCurrency(metrics.outstandingReceivables, sym)}
+            subtext="Unpaid approved"
+            tag={metrics.outstandingReceivables > 0 ? 'Due' : 'OK'}
+            tagTone={metrics.outstandingReceivables > 0 ? 'warning' : 'positive'}
+          />
+          <BentoTile
+            icon={<Package className="w-4 h-4" />}
+            title="COGS"
+            value={formatCurrency(metrics.costOfGoodsSold, sym)}
+            subtext="Product cost"
+          />
+          <BentoTile
+            icon={<ArrowDownRight className="w-4 h-4" />}
+            title="Expenses"
+            value={formatCurrency(metrics.operatingExpenses, sym)}
+            subtext="Online delivery"
+          />
+          <BentoTile
+            icon={<ArrowUpRight className="w-4 h-4" />}
+            title="Gross Profit"
+            value={formatCurrency(metrics.grossProfit, sym)}
+            subtext="Before expenses"
+            tag={metrics.grossProfit >= 0 ? 'OK' : 'Low'}
+            tagTone={metrics.grossProfit >= 0 ? 'positive' : 'warning'}
+          />
+          <BentoTile
+            icon={<TrendingUp className="w-4 h-4" />}
+            title="Net Profit"
+            value={formatCurrency(metrics.netProfit, sym)}
+            subtext="After COGS & exp"
+            tag={metrics.netProfit >= 0 ? 'Net' : 'Loss'}
+            tagTone={metrics.netProfit >= 0 ? 'accent' : 'warning'}
+          />
+        </div>
+      </LiquidReveal>
+
+      <div className="hidden md:grid grid-cols-2 lg:grid-cols-4 gap-4">
         <StatCard
           label="Confirmed / Recognized Sales"
           value={formatCurrency(metrics.recognizedRevenue, sym)}
@@ -1010,7 +1072,7 @@ export function OnlineBusinessView({ onNavigate }: { onNavigate: (tab: string) =
         />
       </div>
 
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+      <div className="hidden md:grid grid-cols-2 lg:grid-cols-4 gap-4">
         <StatCard label="Cost of Goods Sold (COGS)" value={formatCurrency(metrics.costOfGoodsSold, sym)} />
         <StatCard label="Online Delivery Expenses" value={formatCurrency(metrics.operatingExpenses, sym)} />
         <StatCard label="Online Gross Profit" value={formatCurrency(metrics.grossProfit, sym)} tone="positive" />
@@ -1340,7 +1402,43 @@ export function OfflineBusinessView() {
         }
       />
 
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+      {/* Mobile Bento KPI Tiles */}
+      <LiquidReveal delay={0.04} className="md:hidden">
+        <div className="grid grid-cols-2 gap-2.5">
+          <BentoTile
+            icon={<ShoppingBag className="w-4 h-4" />}
+            title="Revenue"
+            value={formatCurrency(metrics.recognizedRevenue, sym)}
+            subtext={`${metrics.salesCount} active bills`}
+          />
+          <BentoTile
+            icon={<Banknote className="w-4 h-4" />}
+            title="Cash received"
+            value={formatCurrency(metrics.cashReceived, sym)}
+            subtext="Counter cash"
+            tag="OK"
+            tagTone="positive"
+          />
+          <BentoTile
+            icon={<Wallet className="w-4 h-4" />}
+            title="Receivables"
+            value={formatCurrency(metrics.outstandingReceivables, sym)}
+            subtext="Pending dues"
+            tag={metrics.outstandingReceivables > 0 ? 'Due' : 'OK'}
+            tagTone={metrics.outstandingReceivables > 0 ? 'warning' : 'positive'}
+          />
+          <BentoTile
+            icon={<TrendingUp className="w-4 h-4" />}
+            title="Net profit"
+            value={formatCurrency(metrics.netProfit, sym)}
+            subtext={`Exp ${formatCurrency(metrics.operatingExpenses, sym)}`}
+            tag={metrics.netProfit >= 0 ? 'Net' : 'Loss'}
+            tagTone={metrics.netProfit >= 0 ? 'accent' : 'warning'}
+          />
+        </div>
+      </LiquidReveal>
+
+      <div className="hidden md:grid grid-cols-2 lg:grid-cols-4 gap-4">
         <StatCard label="Offline Revenue" value={formatCurrency(metrics.recognizedRevenue, sym)} subtext={`${metrics.salesCount} active bills`} />
         <StatCard label="Offline Cash Received" value={formatCurrency(metrics.cashReceived, sym)} tone="positive" />
         <StatCard label="Offline Receivables" value={formatCurrency(metrics.outstandingReceivables, sym)} tone="warning" />
@@ -2004,27 +2102,21 @@ export function CombinedBusinessView() {
         title="Combined Business"
         description="Unified online and offline accounting without duplicate transactions. Clearly distinguishes recognized sales from cash collected."
         actions={
-          <div className="flex items-center gap-2">
-            <div className="inline-flex p-1 rounded-xl bg-white dark:bg-[#191B20] border border-[#E9EBEF] dark:border-[#30333A]">
-              {(['all', 'online', 'offline'] as const).map((src) => (
-                <button
-                  key={src}
-                  type="button"
-                  onClick={() => setSourceFilter(src)}
-                  className={`px-3 py-1.5 text-xs font-medium rounded-lg capitalize ${
-                    sourceFilter === src
-                      ? 'bg-[var(--accent)] text-[var(--accent-foreground)]'
-                      : 'text-[#858B95]'
-                  }`}
-                >
-                  {src === 'all' ? 'Combined' : src}
-                </button>
-              ))}
-            </div>
+          <div className="flex flex-wrap items-center gap-2">
+            <LiquidSegmentedControl<'all' | 'online' | 'offline'>
+              value={sourceFilter}
+              onChange={setSourceFilter}
+              ariaLabel="Combined business channel filter"
+              options={[
+                { id: 'all', label: 'Combined' },
+                { id: 'online', label: 'Online' },
+                { id: 'offline', label: 'Offline' },
+              ]}
+            />
             <button
               type="button"
               onClick={() => generateFinancialReportPdf(combined, expenses, offlineSales, settings, `${sourceFilter.toUpperCase()} · ${preset}`)}
-              className="px-4 py-2 rounded-xl text-xs font-semibold text-[var(--accent-foreground)] bg-[var(--accent)] inline-flex items-center gap-1.5"
+              className="px-4 py-2 rounded-full text-xs font-semibold text-[var(--accent-foreground)] bg-[var(--accent)] hover:opacity-90 inline-flex items-center gap-1.5 transition-opacity"
             >
               <FileText className="w-3.5 h-3.5" />
               <span>Statement PDF</span>
@@ -2042,7 +2134,43 @@ export function CombinedBusinessView() {
         onCustomEndChange={setCustomEnd}
       />
 
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+      {/* Mobile Bento KPI Tiles */}
+      <LiquidReveal delay={0.04} className="md:hidden">
+        <div className="grid grid-cols-2 gap-2.5">
+          <BentoTile
+            icon={<TrendingUp className="w-4 h-4" />}
+            title="Revenue"
+            value={formatCurrency(display.revenue, sym)}
+            subtext={sourceFilter === 'all' ? 'Online + offline' : `${sourceFilter} only`}
+          />
+          <BentoTile
+            icon={<Banknote className="w-4 h-4" />}
+            title="Cash received"
+            value={formatCurrency(display.cash, sym)}
+            subtext="Actual collected"
+            tag="OK"
+            tagTone="positive"
+          />
+          <BentoTile
+            icon={<Wallet className="w-4 h-4" />}
+            title="Outstanding"
+            value={formatCurrency(display.outstanding, sym)}
+            subtext="Total due"
+            tag={display.outstanding > 0 ? 'Due' : 'OK'}
+            tagTone={display.outstanding > 0 ? 'warning' : 'positive'}
+          />
+          <BentoTile
+            icon={<ArrowUpRight className="w-4 h-4" />}
+            title="Net profit"
+            value={formatCurrency(display.net, sym)}
+            subtext={`Exp ${formatCurrency(display.expenses, sym)}`}
+            tag={display.net >= 0 ? 'Net' : 'Loss'}
+            tagTone={display.net >= 0 ? 'accent' : 'warning'}
+          />
+        </div>
+      </LiquidReveal>
+
+      <div className="hidden md:grid grid-cols-2 lg:grid-cols-4 gap-4">
         <StatCard label="Recognized Revenue" value={formatCurrency(display.revenue, sym)} />
         <StatCard label="Actual Cash Received" value={formatCurrency(display.cash, sym)} tone="positive" />
         <StatCard label="Total Outstanding" value={formatCurrency(display.outstanding, sym)} tone="warning" />

@@ -675,64 +675,72 @@ export function UserProfileHub({
             </div>
           </div>
 
-          {/* Horizontal Underline Tab Navigation (echoes Work | Moodboards | Likes | About) */}
-          <div
-            role="tablist"
-            aria-label="Profile sections"
-            className="mt-7 pt-1 border-b border-[#E9EBEF] dark:border-[#30333A] flex items-center gap-6 overflow-x-auto"
-          >
-            {(
-              [
-                {
-                  id: 'overview',
-                  label: isSuperAdmin ? 'Workspace' : 'Orders & Lists',
-                  count: isSuperAdmin ? orders.length : orders.length + savedLists.length,
-                },
-                {
-                  id: 'map',
-                  label: isSuperAdmin ? 'Depot Map' : 'Delivery Map',
-                },
-                {
-                  id: 'edit',
-                  label: 'Edit Profile',
-                },
-                {
-                  id: 'account',
-                  label: isSuperAdmin ? 'Security' : 'Account & Credit',
-                },
-              ] as { id: ProfileTab; label: string; count?: number }[]
-            ).map((t) => {
-              const active = activeTab === t.id;
-              return (
-                <button
-                  key={t.id}
-                  type="button"
-                  role="tab"
-                  aria-selected={active}
-                  onClick={() => setActiveTab(t.id)}
-                  className={`relative pb-3 text-sm font-medium whitespace-nowrap transition-colors flex items-center gap-1.5 ${
-                    active
-                      ? 'text-[var(--accent)] font-semibold'
-                      : 'text-[#858B95] hover:text-[#17191C] dark:hover:text-white'
-                  }`}
-                >
-                  <span>{t.label}</span>
-                  {typeof t.count === 'number' && t.count > 0 && (
-                    <span className="text-[11px] font-mono-num text-[#858B95] -mt-1.5">
-                      {t.count}
-                    </span>
-                  )}
-                  {active && (
-                    <motion.span
-                      layoutId="profile-active-tab-underline"
-                      transition={LIQUID_SPRING}
-                      aria-hidden="true"
-                      className="absolute left-0 right-0 bottom-0 h-[2px] rounded-full bg-[var(--accent)]"
-                    />
-                  )}
-                </button>
-              );
-            })}
+          {/* Rounded Liquid Pill Tab Navigation */}
+          <div className="mt-6 max-w-full overflow-x-auto no-scrollbar">
+            <div
+              role="tablist"
+              aria-label="Profile sections"
+              className="inline-flex items-center p-1 rounded-full bg-[#EFEFF2] dark:bg-[#1E2128] gap-0.5"
+            >
+              {(
+                [
+                  {
+                    id: 'overview',
+                    label: isSuperAdmin ? 'Workspace' : 'Orders & Lists',
+                    count: isSuperAdmin ? orders.length : orders.length + savedLists.length,
+                  },
+                  {
+                    id: 'map',
+                    label: isSuperAdmin ? 'Depot Map' : 'Delivery Map',
+                  },
+                  {
+                    id: 'edit',
+                    label: 'Edit Profile',
+                  },
+                  {
+                    id: 'account',
+                    label: isSuperAdmin ? 'Security' : 'Account & Credit',
+                  },
+                ] as { id: ProfileTab; label: string; count?: number }[]
+              ).map((t) => {
+                const active = activeTab === t.id;
+                return (
+                  <button
+                    key={t.id}
+                    type="button"
+                    role="tab"
+                    aria-selected={active}
+                    onClick={() => setActiveTab(t.id)}
+                    className={`relative px-4 py-2 text-xs font-semibold rounded-full whitespace-nowrap transition-colors flex items-center gap-1.5 ${
+                      active
+                        ? 'text-[var(--accent-foreground)]'
+                        : 'text-[#6B7280] dark:text-[#9CA3AF] hover:text-[#17191C] dark:hover:text-white'
+                    }`}
+                  >
+                    {active && (
+                      <motion.span
+                        layoutId="profile-active-tab-pill"
+                        transition={LIQUID_SPRING}
+                        aria-hidden="true"
+                        className="pointer-events-none absolute inset-0 rounded-full bg-[var(--accent)] shadow-xs"
+                      />
+                    )}
+                    <span className="relative z-10">{t.label}</span>
+                    {typeof t.count === 'number' && t.count > 0 && (
+                      <span
+                        className={`relative z-10 text-[10px] font-mono-num px-1.5 py-0.5 rounded-full ${
+                          active
+                            ? 'bg-white/20 text-[var(--accent-foreground)]'
+                            : 'bg-white dark:bg-[#2A2E37] text-[#5B606A] dark:text-[#C4C8D0]'
+                        }`}
+                      >
+                        {t.count}
+                      </span>
+                    )}
+                  </button>
+                );
+              })}
+            </div>
           </div>
         </div>
       </div>

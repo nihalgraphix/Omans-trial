@@ -311,7 +311,7 @@ export function ShopDuesView({ onNavigate }: { onNavigate?: (tab: string) => voi
               <button
                 type="button"
                 onClick={() => onNavigate('shop-products')}
-                className="px-5 py-2.5 rounded-full text-xs font-semibold bg-[#0B0B0D] dark:bg-white text-white dark:text-[#0B0B0D] hover:opacity-90 transition-opacity"
+                className="px-5 py-2.5 rounded-full text-xs font-semibold bg-[var(--accent)] text-[var(--accent-foreground)] hover:opacity-90 transition-opacity"
               >
                 Browse Products
               </button>
@@ -467,7 +467,7 @@ export function ShopInvoicesView() {
                     <button
                       type="button"
                       onClick={() => generateOrderInvoicePdf(ord, settings, currentUser, 'download')}
-                      className="inline-flex items-center gap-1.5 px-4 py-2 min-h-[36px] text-xs font-semibold rounded-full bg-[#0B0B0D] dark:bg-white text-white dark:text-[#0B0B0D]"
+                      className="inline-flex items-center gap-1.5 px-4 py-2 min-h-[36px] text-xs font-semibold rounded-full bg-[var(--accent)] text-[var(--accent-foreground)] hover:opacity-90 transition-opacity"
                     >
                       <Download className="w-3.5 h-3.5" />
                       Download
