@@ -502,19 +502,19 @@ export function AdminOverview({ onNavigate }: { onNavigate: (tab: string) => voi
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
             <div className="flex items-center gap-2.5">
-              <h2 className="text-base font-semibold">Incoming Shop Orders</h2>
-              <span className="font-mono-num text-xs font-semibold px-2 py-0.5 rounded-lg bg-[var(--accent-soft)] text-[var(--accent)]">
+              <h2 className="text-base font-bold tracking-tight text-[#0B0B0D] dark:text-white">Incoming Shop Orders</h2>
+              <span className="font-mono-num text-[11px] font-semibold px-2.5 py-0.5 rounded-full bg-white dark:bg-[#232730] text-[#0B0B0D] dark:text-white shadow-[0_2px_6px_rgba(15,23,42,0.05)] dark:shadow-none">
                 {incomingShopOrders.length} awaiting review
               </span>
             </div>
-            <p className="text-xs text-[#858B95] mt-0.5">
+            <p className="text-xs text-[#6B7280] dark:text-[#9CA3AF] mt-0.5">
               Orders submitted by shops arrive here immediately for approval, rejection, or full order management.
             </p>
           </div>
           <button
             type="button"
             onClick={() => onNavigate('orders')}
-            className="px-3.5 py-2 rounded-xl text-xs font-semibold border border-[#E9EBEF] dark:border-[#30333A] hover:border-[var(--accent)]"
+            className="px-4 py-2 rounded-full text-xs font-semibold bg-white dark:bg-[#232730] text-[#0B0B0D] dark:text-white shadow-[0_2px_6px_rgba(15,23,42,0.06)] dark:shadow-none hover:bg-[#0B0B0D] hover:text-white dark:hover:bg-white dark:hover:text-[#0B0B0D] transition-colors"
           >
             Open Full Orders Queue ({orders.length})
           </button>

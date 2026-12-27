@@ -677,7 +677,7 @@ export function ShopCatalogView({
             aria-label="Sort products"
             value={!enforceStock && sortBy === 'inStock' ? 'default' : sortBy}
             onChange={(e) => setSortBy(e.target.value as typeof sortBy)}
-            className="w-full sm:w-auto appearance-none pl-4 pr-10 py-2.5 min-h-[42px] text-xs font-medium rounded-full md:rounded-xl border-0 md:border md:border-[#E9EBEF] md:dark:border-[#30333A] bg-[#F4F5F6] dark:bg-[#17191D] md:bg-white md:dark:bg-[#191B20] focus:outline-none focus:ring-2 focus:ring-[#0B0B0D]/15 dark:focus:ring-white/20"
+            className="w-full sm:w-auto appearance-none pl-4 pr-10 py-2.5 min-h-[42px] text-xs font-semibold rounded-full border-0 bg-[#F4F5F6] dark:bg-[#17191D] text-[#0B0B0D] dark:text-white focus:outline-none focus:ring-2 focus:ring-[#0B0B0D]/15 dark:focus:ring-white/20"
           >
             <option value="default">Default Order</option>
             <option value="priceAsc">Price: Low to High</option>
@@ -691,10 +691,10 @@ export function ShopCatalogView({
           <button
             type="button"
             onClick={() => setCategoryId('all')}
-            className={`relative px-4 py-2 text-xs font-semibold rounded-full md:rounded-xl whitespace-nowrap shrink-0 transition-colors ${
+            className={`relative px-4 py-2 text-xs font-semibold rounded-full whitespace-nowrap shrink-0 transition-colors ${
               categoryId === 'all'
-                ? 'text-white dark:text-[#0B0B0D] md:text-[var(--accent-foreground)] md:dark:text-[var(--accent-foreground)]'
-                : 'bg-[#F4F5F6] dark:bg-[#17191D] md:bg-white md:dark:bg-[#191B20] md:border md:border-[#E9EBEF] md:dark:border-[#30333A] text-[#525866] dark:text-[#9CA3AF] hover:text-[#17191C] dark:hover:text-white'
+                ? 'text-white dark:text-[#0B0B0D]'
+                : 'bg-[#F4F5F6] dark:bg-[#17191D] text-[#525866] dark:text-[#9CA3AF] hover:text-[#0B0B0D] dark:hover:text-white'
             }`}
           >
             {categoryId === 'all' && (
@@ -702,7 +702,7 @@ export function ShopCatalogView({
                 layoutId="shop-catalog-category-pill"
                 transition={LIQUID_THUMB_SPRING}
                 aria-hidden="true"
-                className="pointer-events-none absolute inset-0 rounded-full md:rounded-xl bg-[#0B0B0D] dark:bg-white md:bg-[var(--accent)] md:dark:bg-[var(--accent)] shadow-xs"
+                className="pointer-events-none absolute inset-0 rounded-full bg-[#0B0B0D] dark:bg-white shadow-xs"
               />
             )}
             <span className="relative z-10">All Categories</span>
@@ -716,10 +716,10 @@ export function ShopCatalogView({
                   key={cat.id}
                   type="button"
                   onClick={() => setCategoryId(cat.id)}
-                  className={`relative px-4 py-2 text-xs font-semibold rounded-full md:rounded-xl inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-colors ${
+                  className={`relative px-4 py-2 text-xs font-semibold rounded-full inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-colors ${
                     isActive
-                      ? 'text-white dark:text-[#0B0B0D] md:text-[var(--accent-foreground)] md:dark:text-[var(--accent-foreground)]'
-                      : 'bg-[#F4F5F6] dark:bg-[#17191D] md:bg-white md:dark:bg-[#191B20] md:border md:border-[#E9EBEF] md:dark:border-[#30333A] text-[#525866] dark:text-[#9CA3AF] hover:text-[#17191C] dark:hover:text-white'
+                      ? 'text-white dark:text-[#0B0B0D]'
+                      : 'bg-[#F4F5F6] dark:bg-[#17191D] text-[#525866] dark:text-[#9CA3AF] hover:text-[#0B0B0D] dark:hover:text-white'
                   }`}
                 >
                   {isActive && (
@@ -727,7 +727,7 @@ export function ShopCatalogView({
                       layoutId="shop-catalog-category-pill"
                       transition={LIQUID_THUMB_SPRING}
                       aria-hidden="true"
-                      className="pointer-events-none absolute inset-0 rounded-full md:rounded-xl bg-[#0B0B0D] dark:bg-white md:bg-[var(--accent)] md:dark:bg-[var(--accent)] shadow-xs"
+                      className="pointer-events-none absolute inset-0 rounded-full bg-[#0B0B0D] dark:bg-white shadow-xs"
                     />
                   )}
                   <span className="relative z-10 inline-flex items-center gap-1.5">
@@ -749,14 +749,14 @@ export function ShopCatalogView({
           {Array.from({ length: 8 }).map((_, idx) => (
             <div
               key={idx}
-              className="rounded-[22px] md:rounded-2xl bg-[#F4F5F6] dark:bg-[#17191D] md:card-shell p-2.5 sm:p-4 space-y-2.5 sm:space-y-3 animate-pulse"
+              className="rounded-[24px] bg-[#F4F5F6] dark:bg-[#17191D] p-2.5 sm:p-4 space-y-2.5 sm:space-y-3 animate-pulse"
             >
-              <div className="aspect-[4/3] w-full rounded-[16px] sm:rounded-xl bg-[#E5E7EB] dark:bg-[#23262E]" />
+              <div className="aspect-[4/3] w-full rounded-[18px] bg-[#E5E7EB] dark:bg-[#23262E]" />
               <div className="space-y-1.5">
                 <div className="h-3.5 w-3/4 rounded-full bg-[#E5E7EB] dark:bg-[#23262E]" />
                 <div className="h-3 w-1/2 rounded-full bg-[#ECEEF2] dark:bg-[#1E2128]" />
               </div>
-              <div className="h-9 w-full rounded-full md:rounded-xl bg-[#E5E7EB] dark:bg-[#23262E]" />
+              <div className="h-9 w-full rounded-full bg-[#E5E7EB] dark:bg-[#23262E]" />
             </div>
           ))}
         </div>
@@ -774,7 +774,7 @@ export function ShopCatalogView({
                 type="button"
                 whileTap={{ scale: 0.96 }}
                 onClick={onRequireSignIn}
-                className="inline-flex items-center gap-2 px-5 py-2.5 text-xs font-semibold rounded-full md:rounded-xl bg-[#0B0B0D] dark:bg-white text-white dark:text-[#0B0B0D] md:bg-[var(--accent)] md:text-[var(--accent-foreground)] md:dark:bg-[var(--accent)] md:dark:text-[var(--accent-foreground)]"
+                className="inline-flex items-center gap-2 px-5 py-2.5 text-xs font-semibold rounded-full bg-[#0B0B0D] dark:bg-white text-white dark:text-[#0B0B0D] hover:opacity-90 transition-opacity"
               >
                 <Lock className="w-3.5 h-3.5" />
                 Sign In to Account
@@ -803,7 +803,7 @@ export function ShopCatalogView({
                   delay: computeStaggerDelay(idx),
                   filter: { duration: 0.28, ease: LIQUID_EASE, delay: computeStaggerDelay(idx) },
                 }}
-                className="rounded-[22px] bg-[#F4F5F6] dark:bg-[#17191D] md:bg-white md:dark:bg-[#191B20] md:border md:border-[#E9EBEF] md:dark:border-[#30333A] md:rounded-2xl liquid-card-hover p-2.5 sm:p-4 flex flex-col justify-between gap-2.5 sm:gap-4 md:hover:border-[var(--accent)]/60 group"
+                className="rounded-[24px] bg-[#F4F5F6] dark:bg-[#17191D] liquid-card-hover p-2.5 sm:p-4 flex flex-col justify-between gap-2.5 sm:gap-4 hover:bg-[#ECEEEF] dark:hover:bg-[#1E2127] group"
               >
                 <div className="relative">
                   <ProductShareButtons
@@ -980,15 +980,22 @@ export function ShopCategoriesView({
                   ease: LIQUID_EASE,
                 }}
                 onClick={() => onSelectCategory(cat.id)}
-                className="card-shell liquid-card-hover p-6 text-left hover:border-[var(--accent)] transition-colors flex flex-col justify-between gap-4 group"
+                className="rounded-[24px] bg-[#F4F5F6] dark:bg-[#17191D] hover:bg-[#ECEEEF] dark:hover:bg-[#1E2127] liquid-card-hover p-5 sm:p-6 text-left transition-colors flex flex-col justify-between gap-4 group"
               >
-                <CategoryIcon src={cat.imageUrl} name={cat.name} size="lg" />
-                <div>
-                  <h3 className="text-base font-semibold group-hover:text-[var(--accent)] transition-colors">{cat.name}</h3>
-                  <p className="text-xs text-[#858B95] mt-1">{cat.description || 'Wholesale supply department'}</p>
+                <div className="flex items-center justify-between gap-3 w-full">
+                  <div className="w-12 h-12 rounded-2xl bg-white dark:bg-[#232730] shadow-[0_2px_8px_rgba(15,23,42,0.06)] dark:shadow-none flex items-center justify-center overflow-hidden shrink-0">
+                    <CategoryIcon src={cat.imageUrl} name={cat.name} size="md" />
+                  </div>
+                  <span className="px-2.5 py-1 rounded-full bg-white dark:bg-[#232730] text-[11px] font-mono-num font-semibold text-[#0B0B0D] dark:text-white shadow-[0_2px_6px_rgba(15,23,42,0.05)] dark:shadow-none shrink-0">
+                    {count} SKUs
+                  </span>
                 </div>
-                <div className="text-xs font-medium text-[var(--accent)] flex items-center justify-between">
-                  <span className="font-mono-num">{count} active SKUs</span>
+                <div>
+                  <h3 className="text-[16px] font-bold tracking-tight text-[#0B0B0D] dark:text-white transition-colors">{cat.name}</h3>
+                  <p className="text-xs text-[#6B7280] dark:text-[#9CA3AF] mt-1">{cat.description || 'Wholesale supply department'}</p>
+                </div>
+                <div className="text-xs font-semibold text-[#0B0B0D] dark:text-white flex items-center justify-between pt-1">
+                  <span>Browse collection</span>
                   <ArrowRight className="w-4 h-4 transition-transform duration-200 group-hover:translate-x-1" />
                 </div>
               </motion.button>
@@ -1461,19 +1468,19 @@ export function ShopCartView({
 
           {!isSignedIn ? (
             <div className="space-y-3 pt-2">
-              <div className="p-4 rounded-xl bg-[#F7F8FA] dark:bg-[#22252B] border border-[#E9EBEF] dark:border-[#30333A] space-y-1.5 text-xs">
-                <div className="flex items-center gap-2 font-semibold text-[#17191C] dark:text-[#F5F5F5]">
-                  <Lock className="w-4 h-4 text-[var(--accent)] shrink-0" />
+              <div className="p-4 rounded-[20px] bg-white dark:bg-[#21242B] shadow-[0_2px_8px_rgba(15,23,42,0.04)] dark:shadow-none space-y-1.5 text-xs">
+                <div className="flex items-center gap-2 font-semibold text-[#0B0B0D] dark:text-white">
+                  <Lock className="w-4 h-4 shrink-0" />
                   <span>Sign in required to save data &amp; place orders</span>
                 </div>
-                <p className="text-[#858B95] leading-relaxed">
+                <p className="text-[#6B7280] dark:text-[#9CA3AF] leading-relaxed">
                   You are browsing as a guest. Cart items and activity are not saved until you sign in with a registered user or shop account.
                 </p>
               </div>
               <button
                 type="button"
                 onClick={() => onRequireSignIn?.()}
-                className="w-full py-3 text-sm font-semibold rounded-xl bg-[var(--accent)] text-[var(--accent-foreground)] hover:opacity-95 inline-flex items-center justify-center gap-2"
+                className="w-full py-3.5 text-sm font-semibold rounded-full bg-[#0B0B0D] dark:bg-white text-white dark:text-[#0B0B0D] hover:opacity-90 inline-flex items-center justify-center gap-2 transition-opacity"
               >
                 <Lock className="w-4 h-4" />
                 <span>Sign In or Register to Place Order</span>
@@ -1565,7 +1572,7 @@ export function ShopCartView({
               <button
                 type="submit"
                 disabled={submitting}
-                className="w-full py-3 text-sm font-medium rounded-xl bg-[var(--accent)] text-[var(--accent-foreground)] hover:opacity-95 disabled:opacity-60"
+                className="w-full py-3.5 text-sm font-semibold rounded-full bg-[#0B0B0D] dark:bg-white text-white dark:text-[#0B0B0D] hover:opacity-90 disabled:opacity-60 transition-opacity"
               >
                 {submitting ? 'Reserving Stock & Placing Order...' : 'Place Wholesale Order (Cash on Delivery)'}
               </button>

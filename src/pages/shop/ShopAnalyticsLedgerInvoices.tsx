@@ -311,7 +311,7 @@ export function ShopDuesView({ onNavigate }: { onNavigate?: (tab: string) => voi
               <button
                 type="button"
                 onClick={() => onNavigate('shop-products')}
-                className="px-4 py-2.5 rounded-xl text-xs font-semibold bg-[var(--accent)] text-[var(--accent-foreground)]"
+                className="px-5 py-2.5 rounded-full text-xs font-semibold bg-[#0B0B0D] dark:bg-white text-white dark:text-[#0B0B0D] hover:opacity-90 transition-opacity"
               >
                 Browse Products
               </button>
@@ -329,14 +329,14 @@ export function ShopDuesView({ onNavigate }: { onNavigate?: (tab: string) => voi
                 <div className="flex items-start justify-between gap-3">
                   <div className="min-w-0">
                     <div className="flex flex-wrap items-center gap-2">
-                      <span className="font-mono-num text-sm font-bold text-[var(--accent)]">
+                      <span className="font-mono-num text-sm font-bold text-[#0B0B0D] dark:text-white">
                         {ord.orderNumber}
                       </span>
                       <span
-                        className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-lg text-[11px] font-semibold border ${
+                        className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-semibold ${
                           isPartial
-                            ? 'bg-amber-50 text-amber-700 border-amber-200 dark:bg-amber-500/15 dark:text-amber-300 dark:border-amber-500/30'
-                            : 'bg-red-50 text-red-700 border-red-200 dark:bg-red-500/15 dark:text-red-300 dark:border-red-500/30'
+                            ? 'bg-[#FEF3D1] text-[#92400E] dark:bg-amber-500/15 dark:text-amber-300'
+                            : 'bg-[#FEE2E2] text-[#B91C1C] dark:bg-red-500/15 dark:text-red-300'
                         }`}
                       >
                         {isPartial ? 'Partial Payment' : 'Unpaid'}
@@ -433,19 +433,19 @@ export function ShopInvoicesView() {
           <EmptyState title="No invoices available" description="Invoices are generated automatically when you place an order." />
         ) : (
           <>
-            <div className="md:hidden divide-y divide-[#E9EBEF] dark:divide-[#30333A]">
+            <div className="md:hidden space-y-2.5">
               {orders.map((ord) => (
-                <div key={ord.id} className="py-3.5 first:pt-0 last:pb-0 space-y-2.5">
+                <div key={ord.id} className="bento-inner p-4 space-y-3">
                   <div className="flex items-start justify-between gap-2">
                     <div>
-                      <div className="font-mono-num font-semibold text-sm">
+                      <div className="font-mono-num font-bold text-sm text-[#0B0B0D] dark:text-white">
                         INV-{ord.orderNumber.replace(/^ORD-/, '')}
                       </div>
-                      <div className="text-xs text-[#858B95]">
+                      <div className="text-xs text-[#6B7280] dark:text-[#9CA3AF] mt-0.5">
                         {new Date(ord.createdAt).toLocaleDateString('en-IN')} · <StatusText status={ord.paymentStatus} />
                       </div>
                     </div>
-                    <div className="font-mono-num font-bold text-sm">
+                    <div className="font-mono-num font-bold text-sm text-[#0B0B0D] dark:text-white">
                       {formatCurrency(ord.grandTotal, settings.currencySymbol)}
                     </div>
                   </div>
@@ -459,7 +459,7 @@ export function ShopInvoicesView() {
                           setPreviewUrl(url);
                         }
                       }}
-                      className="inline-flex items-center gap-1.5 px-3 py-2 min-h-[38px] text-xs font-medium rounded-xl border border-[#E9EBEF] dark:border-[#30333A]"
+                      className="inline-flex items-center gap-1.5 px-3.5 py-2 min-h-[36px] text-xs font-semibold rounded-full bg-[#F4F5F6] dark:bg-[#2A2E37] text-[#0B0B0D] dark:text-white"
                     >
                       <Eye className="w-3.5 h-3.5" />
                       Preview
@@ -467,7 +467,7 @@ export function ShopInvoicesView() {
                     <button
                       type="button"
                       onClick={() => generateOrderInvoicePdf(ord, settings, currentUser, 'download')}
-                      className="inline-flex items-center gap-1.5 px-3.5 py-2 min-h-[38px] text-xs font-semibold rounded-xl bg-[var(--accent)] text-[var(--accent-foreground)]"
+                      className="inline-flex items-center gap-1.5 px-4 py-2 min-h-[36px] text-xs font-semibold rounded-full bg-[#0B0B0D] dark:bg-white text-white dark:text-[#0B0B0D]"
                     >
                       <Download className="w-3.5 h-3.5" />
                       Download

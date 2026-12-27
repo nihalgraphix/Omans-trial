@@ -249,9 +249,9 @@ export function NotificationPopover({
         aria-label="Notifications"
         aria-expanded={open}
         aria-haspopup="dialog"
-        className={`relative w-[34px] h-[34px] min-h-[34px] min-w-[34px] md:w-10 md:h-10 md:min-h-[40px] md:min-w-[40px] flex items-center justify-center rounded-full md:rounded-xl md:border md:border-[#E9EBEF] md:dark:border-[#30333A] bg-transparent md:bg-white md:dark:bg-[#191B20] hover:bg-white dark:hover:bg-[#232730] md:hover:border-[var(--accent)] transition-colors ${
+        className={`relative w-[36px] h-[36px] min-h-[36px] min-w-[36px] md:w-[38px] md:h-[38px] md:min-h-[38px] md:min-w-[38px] flex items-center justify-center rounded-full bg-[#E6E8ED] dark:bg-[#2C313C] md:bg-[#F4F5F6] md:dark:bg-[#17191D] hover:bg-[#DBDFE6] dark:hover:bg-[#353B48] md:hover:bg-[#ECEEEF] md:dark:hover:bg-[#232730] transition-colors ${
           open
-            ? 'md:border-[var(--accent)] ring-2 ring-[var(--accent-soft)] text-[var(--accent)] bg-white dark:bg-[#232730]'
+            ? 'ring-2 ring-[#0B0B0D]/15 dark:ring-white/25 text-[#0B0B0D] dark:text-white bg-[#DBDFE6] dark:bg-[#353B48]'
             : 'text-[#0B0B0D] dark:text-white'
         }`}
       >

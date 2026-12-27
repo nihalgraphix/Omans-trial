@@ -120,20 +120,20 @@ export function Modal({
             style={topModalMaxHeight ? { maxHeight: `${topModalMaxHeight}px` } : undefined}
             className={`w-full ${maxWidth} ${
               isTop ? 'max-h-[calc(100dvh-24px)]' : 'max-h-[92dvh]'
-            } flex flex-col bg-white dark:bg-[#191B20] border border-[#E9EBEF] dark:border-[#30333A] shadow-2xl rounded-2xl overflow-hidden`}
+            } flex flex-col bg-white dark:bg-[#15171C] border border-black/[0.04] dark:border-white/[0.08] shadow-2xl rounded-[28px] overflow-hidden`}
           >
-            <div className="flex items-start justify-between gap-3 px-4 sm:px-6 py-3.5 sm:py-5 border-b border-[#E9EBEF] dark:border-[#30333A] shrink-0">
+            <div className="flex items-start justify-between gap-3 px-5 sm:px-6 py-4 sm:py-5 border-b border-[#EFEFF2] dark:border-[#23262E] shrink-0">
               <div className="min-w-0">
-                <h2 className="text-base sm:text-lg font-semibold tracking-tight truncate">{title}</h2>
+                <h2 className="text-base sm:text-lg font-bold tracking-tight text-[#0B0B0D] dark:text-white truncate">{title}</h2>
                 {subtitle && (
-                  <p className="text-xs text-[#858B95] dark:text-[#A1A5AE] mt-0.5">{subtitle}</p>
+                  <p className="text-xs text-[#6B7280] dark:text-[#9CA3AF] mt-0.5">{subtitle}</p>
                 )}
               </div>
               <button
                 type="button"
                 onClick={onClose}
                 aria-label={`Close ${title}`}
-                className="w-9 h-9 min-h-[36px] min-w-[36px] flex items-center justify-center rounded-xl border border-[#E9EBEF] dark:border-[#30333A] bg-[#F7F8FA] dark:bg-[#22252B] text-[#858B95] hover:text-[#17191C] dark:hover:text-white transition-colors shrink-0 active:scale-95"
+                className="w-9 h-9 min-h-[36px] min-w-[36px] flex items-center justify-center rounded-full bg-[#F4F5F6] dark:bg-[#232730] text-[#525866] dark:text-[#9CA3AF] hover:bg-[#EAECEF] dark:hover:bg-[#2C303A] hover:text-[#0B0B0D] dark:hover:text-white transition-colors shrink-0 active:scale-95"
               >
                 <X className="w-4 h-4" />
               </button>
@@ -186,24 +186,30 @@ export function StatCard({
       whileHover={{ y: -3 }}
       whileTap={{ scale: 0.98 }}
       transition={{ ...LIQUID_SPRING, filter: { duration: 0.24, ease: LIQUID_EASE } }}
-      className="rounded-[22px] bg-[#F4F5F6] dark:bg-[#17191D] md:bg-white md:dark:bg-[#15171C] md:border md:border-[#E9EBEF] md:dark:border-[#2A2E37] md:shadow-[0_2px_6px_rgba(16,17,20,0.04)] liquid-card-hover p-4 sm:p-5 flex flex-col justify-between gap-3 min-w-0"
+      className="rounded-[22px] bg-[#F4F5F6] dark:bg-[#17191D] liquid-card-hover p-4 sm:p-5 flex flex-col justify-between gap-3.5 min-w-0 hover:bg-[#ECEEEF] dark:hover:bg-[#1E2127]"
     >
       <div className="flex items-center justify-between gap-2">
-        <span className="text-[12px] font-medium text-[#6B7280] dark:text-[#9CA3AF] truncate">{label}</span>
         {icon && (
           <div
-            className={`w-8 h-8 sm:w-9 sm:h-9 rounded-full md:rounded-xl flex items-center justify-center shrink-0 transition-transform duration-200 ${
-              tone === 'accent'
-                ? 'bg-[var(--accent-soft)] text-[var(--accent)] md:border md:border-[var(--accent-border)]'
-                : 'bg-white dark:bg-[#232730] md:bg-[#F7F8FA] md:dark:bg-[#22252B] shadow-[0_2px_6px_rgba(15,23,42,0.06)] md:shadow-none md:border md:border-[#E9EBEF] md:dark:border-[#30333A] text-[#0B0B0D] dark:text-white md:text-[#858B95]'
+            className={`w-8 h-8 sm:w-9 sm:h-9 rounded-full flex items-center justify-center shrink-0 transition-transform duration-200 ${
+              tone === 'warning'
+                ? 'bg-[#FEF3D1] dark:bg-amber-500/15 text-[#92400E] dark:text-amber-300'
+                : tone === 'positive'
+                ? 'bg-[#DCFCE7] dark:bg-emerald-500/15 text-[#166534] dark:text-emerald-300'
+                : tone === 'danger'
+                ? 'bg-[#FEE2E2] dark:bg-red-500/15 text-[#B91C1C] dark:text-red-300'
+                : 'bg-white dark:bg-[#232730] shadow-[0_2px_6px_rgba(15,23,42,0.06)] dark:shadow-none text-[#0B0B0D] dark:text-white'
             }`}
           >
             {icon}
           </div>
         )}
+        <span className="text-[11.5px] font-medium text-[#6B7280] dark:text-[#9CA3AF] truncate flex-1 text-right">
+          {label}
+        </span>
       </div>
       <div className="min-w-0">
-        <div className={`text-lg sm:text-2xl font-bold tracking-tight font-mono-num truncate ${toneClass}`}>
+        <div className={`text-lg sm:text-[22px] font-bold tracking-[-0.02em] font-mono-num truncate ${toneClass}`}>
           {value}
         </div>
         {subtext && (
@@ -272,8 +278,8 @@ export function DateFilterBar({
   const layoutGroupId = useId();
   return (
     <div className="flex flex-col sm:flex-row sm:flex-wrap sm:items-center gap-2 max-w-full">
-      <div className="max-w-full overflow-x-auto pb-0.5 sm:pb-0">
-        <div className="inline-flex flex-nowrap sm:flex-wrap items-center gap-1 p-1 rounded-xl border border-[#E9EBEF] dark:border-[#30333A] bg-[#F7F8FA] dark:bg-[#101114]">
+      <div className="max-w-full overflow-x-auto pb-0.5 sm:pb-0 no-scrollbar">
+        <div className="inline-flex flex-nowrap sm:flex-wrap items-center gap-1 p-1 rounded-full bg-[#EFEFF2] dark:bg-[#1E2128]">
           {DATE_PRESETS.map((item) => {
             const active = preset === item.key;
             return (
@@ -281,10 +287,10 @@ export function DateFilterBar({
                 key={item.key}
                 type="button"
                 onClick={() => onPresetChange(item.key)}
-                className={`relative px-3 py-1.5 text-xs font-medium rounded-lg transition-colors whitespace-nowrap shrink-0 ${
+                className={`relative px-3.5 py-1.5 text-xs font-semibold rounded-full transition-colors whitespace-nowrap shrink-0 ${
                   active
-                    ? 'text-[var(--accent-foreground)]'
-                    : 'text-[#858B95] hover:text-[#17191C] dark:hover:text-white'
+                    ? 'text-white dark:text-[#0B0B0D]'
+                    : 'text-[#6B7280] dark:text-[#9CA3AF] hover:text-[#0B0B0D] dark:hover:text-white'
                 }`}
               >
                 {active && (
@@ -292,7 +298,7 @@ export function DateFilterBar({
                     layoutId={`date-preset-pill-${layoutGroupId}`}
                     transition={LIQUID_SPRING}
                     aria-hidden="true"
-                    className="pointer-events-none absolute inset-0 rounded-lg bg-[var(--accent)]"
+                    className="pointer-events-none absolute inset-0 rounded-full bg-[#0B0B0D] dark:bg-white shadow-xs"
                   />
                 )}
                 <span className="relative z-10">{item.label}</span>
@@ -364,12 +370,12 @@ export function EmptyState({
       initial={{ opacity: 0, y: 12, scale: 0.985, filter: 'blur(4px)' }}
       animate={{ opacity: 1, y: 0, scale: 1, filter: 'blur(0px)' }}
       transition={{ duration: 0.3, ease: LIQUID_EASE }}
-      className="rounded-[26px] bg-[#F4F5F6] dark:bg-[#17191D] md:bg-white md:dark:bg-[#15171C] md:border md:border-[#E9EBEF] md:dark:border-[#2A2E37] p-7 sm:p-10 text-center flex flex-col items-center justify-center gap-3"
+      className="rounded-[26px] bg-[#F4F5F6] dark:bg-[#17191D] p-8 sm:p-12 text-center flex flex-col items-center justify-center gap-3"
     >
-      <div className="w-12 h-12 rounded-full bg-white dark:bg-[#232730] shadow-[0_4px_14px_rgba(15,23,42,0.08)] md:border md:border-[#E9EBEF] md:dark:border-[#30333A] text-[#0B0B0D] dark:text-white flex items-center justify-center">
+      <div className="w-12 h-12 rounded-full bg-white dark:bg-[#232730] shadow-[0_4px_14px_rgba(15,23,42,0.08)] dark:shadow-none text-[#0B0B0D] dark:text-white flex items-center justify-center">
         <Package className="w-5 h-5" />
       </div>
-      <h3 className="text-[16px] font-bold tracking-tight text-[#0B0B0D] dark:text-white">{title}</h3>
+      <h3 className="text-[16px] sm:text-[17px] font-bold tracking-tight text-[#0B0B0D] dark:text-white">{title}</h3>
       <p className="text-[12.5px] sm:text-sm text-[#6B7280] dark:text-[#9CA3AF] max-w-md leading-relaxed">{description}</p>
       {action && <div className="mt-2">{action}</div>}
     </motion.div>

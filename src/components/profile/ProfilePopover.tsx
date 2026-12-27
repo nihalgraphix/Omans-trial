@@ -134,7 +134,7 @@ export function ProfilePopover({
   }));
 
   return (
-    <div ref={containerRef} className="relative shrink-0">
+    <div ref={containerRef} className="relative shrink-0 ml-1.5 md:ml-1">
       <button
         ref={triggerRef}
         type="button"
@@ -143,9 +143,9 @@ export function ProfilePopover({
         aria-expanded={open}
         aria-haspopup="menu"
         title={currentUser?.fullName || 'Account menu'}
-        className={`relative w-10 h-10 rounded-full overflow-hidden border border-[#E9EBEF] dark:border-[#30333A] bg-white dark:bg-[#191B20] hover:border-[var(--accent)] transition-colors shrink-0 flex items-center justify-center p-0.5 ${
+        className={`relative w-[36px] h-[36px] md:w-10 md:h-10 rounded-full overflow-hidden bg-white dark:bg-[#232730] shadow-[0_2px_8px_rgba(15,23,42,0.1)] dark:shadow-none hover:ring-2 hover:ring-[#0B0B0D]/15 dark:hover:ring-white/25 transition-all shrink-0 flex items-center justify-center p-0.5 ${
           open || isProfileActive
-            ? 'border-[var(--accent)] ring-2 ring-[var(--accent-soft)]'
+            ? 'ring-2 ring-[#0B0B0D] dark:ring-white'
             : ''
         }`}
       >

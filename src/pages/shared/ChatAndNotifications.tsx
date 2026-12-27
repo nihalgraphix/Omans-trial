@@ -24,6 +24,7 @@ import {
   X,
 } from 'lucide-react';
 import { useApp } from '../../contexts/AppContext';
+import { LiquidSegmentedControl } from '../../components/ui/LiquidBento';
 import type { AppNotification, ChatMessage } from '../../types';
 import {
   filterChatMessages,
@@ -1212,49 +1213,22 @@ export function NotificationsView({
         description={`${unreadCount} unread notifications synced in real time.`}
         actions={
           <div className="flex flex-wrap items-center gap-2">
-            <div className="inline-flex p-1 rounded-xl border border-[#E9EBEF] dark:border-[#30333A] bg-[#F7F8FA] dark:bg-[#101114]">
-              <button
-                type="button"
-                onClick={() => setFilter('inbox')}
-                className={`px-3.5 py-1.5 text-xs font-medium rounded-lg transition-colors ${
-                  filter === 'inbox' ? 'bg-[var(--accent)] text-[var(--accent-foreground)]' : 'text-[#858B95]'
-                }`}
-              >
-                Inbox ({partitioned.inbox.length})
-              </button>
-              <button
-                type="button"
-                onClick={() => setFilter('general')}
-                className={`px-3.5 py-1.5 text-xs font-medium rounded-lg transition-colors ${
-                  filter === 'general' ? 'bg-[var(--accent)] text-[var(--accent-foreground)]' : 'text-[#858B95]'
-                }`}
-              >
-                General ({partitioned.general.length})
-              </button>
-              <button
-                type="button"
-                onClick={() => setFilter('unread')}
-                className={`px-3.5 py-1.5 text-xs font-medium rounded-lg transition-colors ${
-                  filter === 'unread' ? 'bg-[var(--accent)] text-[var(--accent-foreground)]' : 'text-[#858B95]'
-                }`}
-              >
-                Unread ({unreadCount})
-              </button>
-              <button
-                type="button"
-                onClick={() => setFilter('archived')}
-                className={`px-3.5 py-1.5 text-xs font-medium rounded-lg transition-colors ${
-                  filter === 'archived' ? 'bg-[var(--accent)] text-[var(--accent-foreground)]' : 'text-[#858B95]'
-                }`}
-              >
-                Archived ({partitioned.archived.length})
-              </button>
-            </div>
+            <LiquidSegmentedControl
+              value={filter}
+              onChange={setFilter}
+              variant="dark-thumb"
+              options={[
+                { id: 'inbox', label: `Inbox (${partitioned.inbox.length})` },
+                { id: 'general', label: `General (${partitioned.general.length})` },
+                { id: 'unread', label: `Unread (${unreadCount})` },
+                { id: 'archived', label: `Archived (${partitioned.archived.length})` },
+              ]}
+            />
             {unreadCount > 0 && (
               <button
                 type="button"
                 onClick={() => void markAllNotificationsRead()}
-                className="px-4 py-2 rounded-xl text-xs font-semibold border border-[#E9EBEF] dark:border-[#30333A] bg-white dark:bg-[#191B20] hover:border-[var(--accent)] transition-colors"
+                className="px-4 py-2 rounded-full text-xs font-semibold bg-[#F4F5F6] dark:bg-[#17191D] hover:bg-[#ECEEEF] dark:hover:bg-[#232730] text-[#0B0B0D] dark:text-white transition-colors"
               >
                 Mark all as read
               </button>
@@ -1273,7 +1247,7 @@ export function NotificationsView({
           }
         />
       ) : (
-        <div className="card-shell divide-y divide-[#E9EBEF] dark:divide-[#30333A]">
+        <div className="space-y-2.5">
           {visible.map((notif) => {
             const matchedShop =
               isSuperAdmin && notif.referenceId
@@ -1288,8 +1262,10 @@ export function NotificationsView({
             return (
               <div
                 key={notif.id}
-                className={`p-5 flex items-start justify-between gap-4 transition-colors hover:bg-[#F7F8FA]/80 dark:hover:bg-[#20232B]/70 group ${
-                  notif.read || notif.archived ? 'opacity-85' : 'bg-[var(--accent-soft)]/30'
+                className={`rounded-[22px] p-4 sm:p-5 flex items-start justify-between gap-4 transition-colors group ${
+                  notif.read || notif.archived
+                    ? 'bg-[#F4F5F6] dark:bg-[#17191D] opacity-85 hover:bg-[#ECEEEF] dark:hover:bg-[#1E2127]'
+                    : 'bg-[#F4F5F6] dark:bg-[#17191D] ring-1 ring-[#0B0B0D]/10 dark:ring-white/15 hover:bg-[#ECEEEF] dark:hover:bg-[#1E2127]'
                 }`}
               >
                 <button

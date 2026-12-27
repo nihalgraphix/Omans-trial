@@ -9,12 +9,12 @@
   --accent-border: rgba(37, 99, 235, 0.28);
   --accent-rgb: 37, 99, 235;
   --accent-foreground: #FFFFFF;
-  --surface-bg: #F7F8FA;
-  --surface-card: #FFFFFF;
+  --surface-bg: #FFFFFF;
+  --surface-card: #F4F5F6;
   --surface-elevated: #FFFFFF;
-  --border-subtle: #E9EBEF;
-  --text-primary: #17191C;
-  --text-secondary: #858B95;
+  --border-subtle: #EAECEF;
+  --text-primary: #0B0B0D;
+  --text-secondary: #6B7280;
   --font-display: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, sans-serif;
   --font-body: 'DM Sans', -apple-system, BlinkMacSystemFont, sans-serif;
   --font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, monospace;
@@ -24,17 +24,11 @@
 
 .dark {
   --surface-bg: #0B0C0E;
-  --surface-card: #15171C;
-  --surface-elevated: #1E2128;
-  --border-subtle: #2A2E37;
+  --surface-card: #17191D;
+  --surface-elevated: #21242B;
+  --border-subtle: #262A33;
   --text-primary: #F5F5F5;
   --text-secondary: #9CA3AF;
-}
-
-@media (max-width: 767px) {
-  :root:not(.dark) {
-    --surface-bg: #FFFFFF;
-  }
 }
 
 @layer base {
@@ -165,11 +159,20 @@
   padding-bottom: env(safe-area-inset-bottom, 0px);
 }
 
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
+
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+
 .card-shell {
   background-color: var(--surface-card);
-  border: 1px solid var(--border-subtle);
-  border-radius: 18px;
-  box-shadow: 0 2px 6px rgba(16, 17, 20, 0.04);
+  border: 1px solid transparent;
+  border-radius: 24px;
+  box-shadow: none;
   transition:
     transform 340ms var(--ease-liquid),
     box-shadow 360ms var(--ease-liquid),
@@ -177,13 +180,23 @@
     background-color 260ms var(--ease-liquid);
 }
 
+.bento-inner {
+  background-color: var(--surface-elevated);
+  border-radius: 18px;
+  box-shadow: 0 2px 8px rgba(15, 23, 42, 0.04);
+}
+
+.dark .bento-inner {
+  box-shadow: none;
+}
+
 .liquid-card-hover {
   will-change: transform;
 }
 
 .liquid-card-hover:hover {
-  transform: translate3d(0, -4px, 0) scale(1.006);
-  box-shadow: 0 18px 34px -14px rgba(16, 17, 20, 0.16), 0 4px 12px -4px rgba(16, 17, 20, 0.06);
+  transform: translate3d(0, -3px, 0) scale(1.005);
+  box-shadow: 0 14px 30px -14px rgba(15, 23, 42, 0.14);
 }
 
 .liquid-card-hover:active {
@@ -192,7 +205,7 @@
 }
 
 .dark .liquid-card-hover:hover {
-  box-shadow: 0 20px 38px -12px rgba(0, 0, 0, 0.56);
+  box-shadow: 0 18px 36px -14px rgba(0, 0, 0, 0.52);
 }
 
 /* Smooth frosted glass surface token matching liquid navigation */
