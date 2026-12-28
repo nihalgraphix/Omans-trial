@@ -20,9 +20,9 @@ import { buildChronologicalLedger, formatCurrency, roundMoney } from '../../util
 import { calculateDriverSettlement, groupOrdersIntoStops, optimizeStopSequence } from '../../utils/routing';
 import { generateDeliveryRoutePdf } from '../../utils/pdf';
 import { resolveEffectiveAvatarUrl } from '../../utils/profileUtils';
-import { buildNetworkMapPins, resolveOrderCoordinates, type NetworkPinFilter } from '../../utils/mapLocation';
+import { resolveOrderCoordinates } from '../../utils/mapLocation';
 import { DeliveryLocationPicker, DeliveryRouteMap } from '../../components/maps/GoogleMapsWidgets';
-import { NetworkCoverageMap, OrderDeliveryRouteMap } from '../../components/maps/DetailedMapViews';
+import { OrderDeliveryRouteMap } from '../../components/maps/DetailedMapViews';
 import { DailyDeliveryPlanPanel } from '../../components/admin/DailyDeliveryPlanPanel';
 import { EmptyState, Modal, SectionHeader, StatCard, StatusText, UserAvatar } from '../../components/ui/Primitives';
 import { ExpandableMobileCard } from '../../components/ui/ExpandableMobileCard';
@@ -43,8 +43,6 @@ export function AdminShopsView({
   const [selectedShop, setSelectedShop] = useState<UserProfile | null>(null);
   const [deletingShop, setDeletingShop] = useState<UserProfile | null>(null);
   const [mapPreviewShop, setMapPreviewShop] = useState<UserProfile | null>(null);
-  const [showTerritoryMap, setShowTerritoryMap] = useState(true);
-  const [territoryFilter, setTerritoryFilter] = useState<NetworkPinFilter>('all');
 
   // Edit form state inside modal
   const [editStatus, setEditStatus] = useState<AccountStatus>('active');
@@ -157,32 +155,11 @@ export function AdminShopsView({
     [settings.depotLat, settings.depotLng, settings.brandName]
   );
 
-  const territoryPins = useMemo(
-    () =>
-      buildNetworkMapPins({
-        users: shops,
-        orders,
-        depot: depotCoords,
-        filter: territoryFilter,
-      }).filter((p) => p.kind === 'shop'),
-    [shops, orders, depotCoords, territoryFilter]
-  );
-
   return (
     <div className="space-y-6">
       <SectionHeader
         title="Shops & Wholesale Accounts"
         description="Manage registered shops, account status, trade titles, role privileges, credit limits, and shop-specific wholesale rates."
-        actions={
-          <button
-            type="button"
-            onClick={() => setShowTerritoryMap((v) => !v)}
-            className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold rounded-xl border border-[#E9EBEF] dark:border-[#30333A] bg-white dark:bg-[#191B20] hover:border-[var(--accent)]"
-          >
-            <MapPin className="w-3.5 h-3.5 text-[var(--accent)]" />
-            <span>{showTerritoryMap ? 'Hide Territory Map' : 'Show Territory Map'}</span>
-          </button>
-        }
       />
 
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
@@ -214,40 +191,6 @@ export function AdminShopsView({
           icon={<ShieldCheck className="w-4 h-4" />}
         />
       </div>
-
-      {showTerritoryMap && (
-        <div className="card-shell p-5 space-y-3">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <div>
-              <h2 className="text-base font-semibold">Registered Shops Territory Map</h2>
-              <p className="text-xs text-[#858B95]">
-                Tap any shop pin to inspect dues, preview driving distance from Depot HQ, open Street View, or jump to Payments/Chat.
-              </p>
-            </div>
-          </div>
-          <NetworkCoverageMap
-            pins={territoryPins}
-            depot={depotCoords}
-            currencySymbol={settings.currencySymbol}
-            accentColor={settings.accentColor}
-            filter={territoryFilter}
-            onFilterChange={setTerritoryFilter}
-            availableFilters={[
-              { id: 'all', label: 'All Shops' },
-              { id: 'active', label: 'Active' },
-              { id: 'dues', label: 'With Dues' },
-              { id: 'vip', label: 'VIP & Distributors' },
-            ]}
-            heightClass="h-[360px]"
-            onOpenShop={(uid) => {
-              const target = shops.find((s) => s.uid === uid);
-              if (target) openShopModal(target);
-            }}
-            onOpenChat={onOpenChat}
-            onOpenLedger={onOpenLedger}
-          />
-        </div>
-      )}
 
       <div className="card-shell p-5 space-y-4">
         <div className="flex flex-col sm:flex-row gap-3 justify-between">
