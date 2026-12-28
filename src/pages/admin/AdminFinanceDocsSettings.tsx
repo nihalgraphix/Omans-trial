@@ -86,6 +86,16 @@ import { BrandLogo, EmptyState, Modal, SectionHeader, StatCard, StatusText, User
 import { ExpandableMobileCard } from '../../components/ui/ExpandableMobileCard';
 import { resolveEffectiveAvatarUrl } from '../../utils/profileUtils';
 import { ConfirmDeleteModal } from '../../components/ui/ConfirmDeleteModal';
+import { BulkActionBar, SelectToggleButton, SelectionCheckbox } from '../../components/ui/BulkActionBar';
+import {
+  clearSelection,
+  getSelectedVisibleIds,
+  getSelectionState,
+  pruneSelection,
+  runBulkDelete,
+  toggleSelectAllVisible,
+  toggleSelectionId,
+} from '../../utils/bulkSelection';
 import { DeliveryLocationPicker } from '../../components/maps/GoogleMapsWidgets';
 import { DangerZoneResetPanel } from '../../components/admin/DangerZoneResetPanel';
 import { ClearCacheControl } from '../../components/ui/ClearCacheControl';
@@ -1929,12 +1939,15 @@ export function AdminShopLedgersView({ initialShopId }: { initialShopId?: string
 }
 
 export function AdminExpensesView() {
-  const { expenses, settings, createExpense, updateExpense, reverseExpense, deleteExpense } = useApp();
+  const { expenses, settings, createExpense, updateExpense, reverseExpense, deleteExpense, notifyToast } = useApp();
   const [sourceFilter, setSourceFilter] = useState<'all' | 'online' | 'offline' | 'shared'>('all');
   const [calendarFilter, setCalendarFilter] = useState<FinanceCalendarValue>(DEFAULT_FINANCE_CALENDAR);
   const [modalOpen, setModalOpen] = useState(false);
   const [editingExp, setEditingExp] = useState<Expense | null>(null);
   const [deleteExpTarget, setDeleteExpTarget] = useState<Expense | null>(null);
+  const [selectExpMode, setSelectExpMode] = useState(false);
+  const [selectedExpIds, setSelectedExpIds] = useState<Set<string>>(() => clearSelection());
+  const [bulkDeleteExpenses, setBulkDeleteExpenses] = useState<Expense[] | null>(null);
   const [form, setForm] = useState({
     category: 'Fuel' as string,
     amount: '',
@@ -1963,6 +1976,15 @@ export function AdminExpensesView() {
 
   const activeExpenses = filtered.filter((e) => !e.reversed);
   const totalAmount = activeExpenses.reduce((s, e) => s + e.amount, 0);
+  const visibleExpIds = useMemo(() => filtered.map((e) => e.id), [filtered]);
+  const expSelection = useMemo(
+    () => getSelectionState(selectedExpIds, visibleExpIds),
+    [selectedExpIds, visibleExpIds]
+  );
+
+  useEffect(() => {
+    setSelectedExpIds((prev) => pruneSelection(prev, visibleExpIds));
+  }, [visibleExpIds]);
 
   const byCategory = useMemo(() => {
     const map: Record<string, number> = {};
@@ -2078,8 +2100,55 @@ export function AdminExpensesView() {
           </div>
         </div>
 
-        <div className="lg:col-span-7 card-shell p-4 sm:p-5">
-          <h3 className="text-sm font-semibold mb-3">Expense Ledger</h3>
+        <div className="lg:col-span-7 card-shell p-4 sm:p-5 space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h3 className="text-sm font-semibold">Expense Ledger</h3>
+            {filtered.length > 0 && (
+              <div className="flex items-center gap-2">
+                <SelectToggleButton
+                  active={selectExpMode || expSelection.count > 0}
+                  label="Select"
+                  onToggle={() => {
+                    if (selectExpMode || expSelection.count > 0) {
+                      setSelectExpMode(false);
+                      setSelectedExpIds(clearSelection());
+                    } else {
+                      setSelectExpMode(true);
+                    }
+                  }}
+                />
+                {(selectExpMode || expSelection.count > 0) && (
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setSelectedExpIds((prev) => toggleSelectAllVisible(prev, visibleExpIds))
+                    }
+                    className="text-xs font-semibold text-[var(--accent)] hover:underline whitespace-nowrap"
+                  >
+                    {expSelection.allVisibleSelected
+                      ? 'Deselect all'
+                      : `Select all (${visibleExpIds.length})`}
+                  </button>
+                )}
+              </div>
+            )}
+          </div>
+          <BulkActionBar
+            compact
+            selectedCount={expSelection.count}
+            totalVisibleCount={visibleExpIds.length}
+            allVisibleSelected={expSelection.allVisibleSelected}
+            itemLabel="expense"
+            onToggleSelectAll={() =>
+              setSelectedExpIds((prev) => toggleSelectAllVisible(prev, visibleExpIds))
+            }
+            onClear={() => setSelectedExpIds(clearSelection())}
+            onDeleteSelected={() => {
+              const ids = getSelectedVisibleIds(selectedExpIds, visibleExpIds);
+              const targets = filtered.filter((e) => ids.includes(e.id));
+              if (targets.length > 0) setBulkDeleteExpenses(targets);
+            }}
+          />
           <div className="md:hidden space-y-2.5">
             {filtered.length === 0 ? (
               <div className="py-8 text-center text-xs text-[#858B95]">
@@ -2103,6 +2172,16 @@ export function AdminExpensesView() {
                   ]}
                   actions={
                     <>
+                      {(selectExpMode || expSelection.count > 0) && (
+                        <SelectionCheckbox
+                          size="sm"
+                          checked={selectedExpIds.has(exp.id)}
+                          ariaLabel={`Select expense ${exp.transactionId}`}
+                          onChange={() =>
+                            setSelectedExpIds((prev) => toggleSelectionId(prev, exp.id))
+                          }
+                        />
+                      )}
                       <button
                         type="button"
                         onClick={() => {
@@ -2167,8 +2246,22 @@ export function AdminExpensesView() {
                   filtered.map((exp) => (
                   <tr key={exp.id} className={exp.reversed ? 'opacity-50 line-through' : ''}>
                     <td className="py-3 pr-3">
-                      <div className="font-mono-num text-xs font-medium">{exp.transactionId}</div>
-                      <div className="text-[11px] text-[#858B95]">{new Date(exp.createdAt).toLocaleDateString('en-IN')}</div>
+                      <div className="flex items-center gap-2">
+                        {(selectExpMode || expSelection.count > 0) && (
+                          <SelectionCheckbox
+                            size="sm"
+                            checked={selectedExpIds.has(exp.id)}
+                            ariaLabel={`Select expense ${exp.transactionId}`}
+                            onChange={() =>
+                              setSelectedExpIds((prev) => toggleSelectionId(prev, exp.id))
+                            }
+                          />
+                        )}
+                        <div>
+                          <div className="font-mono-num text-xs font-medium">{exp.transactionId}</div>
+                          <div className="text-[11px] text-[#858B95]">{new Date(exp.createdAt).toLocaleDateString('en-IN')}</div>
+                        </div>
+                      </div>
                     </td>
                     <td className="py-3 pr-3 text-xs">
                       <div className="font-medium">{exp.category}</div>
@@ -2308,12 +2401,50 @@ export function AdminExpensesView() {
       </Modal>
 
       <ConfirmDeleteModal
-        open={Boolean(deleteExpTarget)}
-        title="Delete Operating Expense"
-        itemName={deleteExpTarget ? `${deleteExpTarget.transactionId} · ${deleteExpTarget.category}` : undefined}
-        description="This permanently deletes this expense record and recalculates your net profit and operating overhead."
-        onCancel={() => setDeleteExpTarget(null)}
+        open={Boolean(deleteExpTarget || bulkDeleteExpenses)}
+        title={
+          bulkDeleteExpenses && bulkDeleteExpenses.length > 1
+            ? 'Delete Selected Expenses'
+            : 'Delete Operating Expense'
+        }
+        itemName={
+          deleteExpTarget
+            ? `${deleteExpTarget.transactionId} · ${deleteExpTarget.category}`
+            : bulkDeleteExpenses?.length === 1
+              ? `${bulkDeleteExpenses[0].transactionId} · ${bulkDeleteExpenses[0].category}`
+              : undefined
+        }
+        itemCount={bulkDeleteExpenses?.length}
+        itemPreview={bulkDeleteExpenses?.map((e) => `${e.transactionId} · ${e.category}`)}
+        description={
+          bulkDeleteExpenses && bulkDeleteExpenses.length > 1
+            ? 'All selected expense records will be permanently deleted and your net profit and operating overhead will be recalculated.'
+            : 'This permanently deletes this expense record and recalculates your net profit and operating overhead.'
+        }
+        confirmLabel={
+          bulkDeleteExpenses && bulkDeleteExpenses.length > 1
+            ? `Delete ${bulkDeleteExpenses.length} Expenses`
+            : 'Delete Permanently'
+        }
+        onCancel={() => {
+          setDeleteExpTarget(null);
+          setBulkDeleteExpenses(null);
+        }}
         onConfirm={async () => {
+          if (bulkDeleteExpenses && bulkDeleteExpenses.length > 0) {
+            const res = await runBulkDelete(
+              bulkDeleteExpenses.map((e) => e.id),
+              (id) => deleteExpense(id)
+            );
+            setSelectedExpIds(clearSelection());
+            setSelectExpMode(false);
+            if (res.failed > 0) {
+              notifyToast('error', `Deleted ${res.succeeded}, failed to delete ${res.failed}.`);
+            } else {
+              notifyToast('success', `Deleted ${res.succeeded} expense${res.succeeded === 1 ? '' : 's'}.`);
+            }
+            return;
+          }
           if (deleteExpTarget) await deleteExpense(deleteExpTarget.id);
         }}
       />

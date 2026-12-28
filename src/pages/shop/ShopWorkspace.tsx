@@ -52,6 +52,16 @@ import { OrderDeliveryRouteMap } from '../../components/maps/DetailedMapViews';
 import { generateOrderInvoicePdf } from '../../utils/pdf';
 import { CategoryIcon, EmptyState, Modal, ProductImage, SectionHeader, StatCard, StatusText } from '../../components/ui/Primitives';
 import { ConfirmDeleteModal } from '../../components/ui/ConfirmDeleteModal';
+import { BulkActionBar, SelectToggleButton, SelectionCheckbox } from '../../components/ui/BulkActionBar';
+import {
+  clearSelection,
+  getSelectedVisibleIds,
+  getSelectionState,
+  pruneSelection,
+  runBulkDelete,
+  toggleSelectAllVisible,
+  toggleSelectionId,
+} from '../../utils/bulkSelection';
 import { HeroSlider } from '../../components/shop/HeroSlider';
 import { StockWarningBadge } from '../../components/admin/LowStockAlertControls';
 import { evaluateProductStockStatus, normalizeLowStockConfig } from '../../utils/lowStockAlerts';
@@ -1055,8 +1065,20 @@ export function ShopCartView({
   const [editListItems, setEditListItems] = useState<{ productId: string; quantity: number }[]>([]);
   const [savingListEdit, setSavingListEdit] = useState(false);
   const [deletingList, setDeletingList] = useState<SavedShoppingList | null>(null);
+  const [selectListsMode, setSelectListsMode] = useState(false);
+  const [selectedListIds, setSelectedListIds] = useState<Set<string>>(() => clearSelection());
+  const [bulkDeleteLists, setBulkDeleteLists] = useState<SavedShoppingList[] | null>(null);
 
   const savedLists = currentUser?.savedLists ?? [];
+  const savedListIds = useMemo(() => savedLists.map((l) => l.id), [savedLists]);
+  const listSelection = useMemo(
+    () => getSelectionState(selectedListIds, savedListIds),
+    [selectedListIds, savedListIds]
+  );
+
+  useEffect(() => {
+    setSelectedListIds((prev) => pruneSelection(prev, savedListIds));
+  }, [savedListIds]);
 
   const productsById = useMemo(() => {
     const rec: Record<string, (typeof products)[number]> = {};
@@ -1158,17 +1180,76 @@ export function ShopCartView({
 
   const savedTemplatesSection = savedLists.length > 0 && (
     <div className="card-shell p-5 space-y-3">
-      <div className="flex items-center gap-2">
-        <ClipboardList className="w-4 h-4 text-[var(--accent)]" />
-        <h2 className="text-sm font-semibold">Saved Reorder Templates</h2>
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="flex items-center gap-2">
+          <ClipboardList className="w-4 h-4 text-[var(--accent)]" />
+          <h2 className="text-sm font-semibold">Saved Reorder Templates</h2>
+        </div>
+        <div className="flex items-center gap-2">
+          <SelectToggleButton
+            active={selectListsMode || listSelection.count > 0}
+            label="Select"
+            onToggle={() => {
+              if (selectListsMode || listSelection.count > 0) {
+                setSelectListsMode(false);
+                setSelectedListIds(clearSelection());
+              } else {
+                setSelectListsMode(true);
+              }
+            }}
+          />
+          {(selectListsMode || listSelection.count > 0) && (
+            <button
+              type="button"
+              onClick={() =>
+                setSelectedListIds((prev) => toggleSelectAllVisible(prev, savedListIds))
+              }
+              className="text-xs font-semibold text-[var(--accent)] hover:underline whitespace-nowrap"
+            >
+              {listSelection.allVisibleSelected
+                ? 'Deselect all'
+                : `Select all (${savedListIds.length})`}
+            </button>
+          )}
+        </div>
       </div>
+
+      <BulkActionBar
+        compact
+        selectedCount={listSelection.count}
+        totalVisibleCount={savedListIds.length}
+        allVisibleSelected={listSelection.allVisibleSelected}
+        itemLabel="template"
+        onToggleSelectAll={() =>
+          setSelectedListIds((prev) => toggleSelectAllVisible(prev, savedListIds))
+        }
+        onClear={() => setSelectedListIds(clearSelection())}
+        onDeleteSelected={() => {
+          const ids = getSelectedVisibleIds(selectedListIds, savedListIds);
+          const target = savedLists.filter((l) => ids.includes(l.id));
+          if (target.length > 0) setBulkDeleteLists(target);
+        }}
+      />
+
       <div className="divide-y divide-[#E9EBEF] dark:divide-[#30333A]">
         {savedLists.map((list) => (
           <div key={list.id} className="py-3 flex flex-wrap items-center justify-between gap-3">
-            <div>
-              <div className="text-sm font-semibold">{list.name}</div>
-              <div className="text-xs text-[#858B95] font-mono-num">
-                {list.items.length} SKUs · Saved {new Date(list.createdAt).toLocaleDateString('en-IN')}
+            <div className="flex items-center gap-2.5 min-w-0">
+              {(selectListsMode || listSelection.count > 0) && (
+                <SelectionCheckbox
+                  size="sm"
+                  checked={selectedListIds.has(list.id)}
+                  ariaLabel={`Select template ${list.name}`}
+                  onChange={() =>
+                    setSelectedListIds((prev) => toggleSelectionId(prev, list.id))
+                  }
+                />
+              )}
+              <div className="min-w-0">
+                <div className="text-sm font-semibold truncate">{list.name}</div>
+                <div className="text-xs text-[#858B95] font-mono-num">
+                  {list.items.length} SKUs · Saved {new Date(list.createdAt).toLocaleDateString('en-IN')}
+                </div>
               </div>
             </div>
             <div className="flex items-center gap-1.5">
@@ -1296,13 +1377,45 @@ export function ShopCartView({
       </Modal>
 
       <ConfirmDeleteModal
-        open={Boolean(deletingList)}
-        title="Delete Saved Template"
-        itemName={deletingList?.name}
-        description="This permanently removes this saved reorder template from your shop profile."
-        confirmLabel="Delete Template"
-        onCancel={() => setDeletingList(null)}
+        open={Boolean(deletingList || bulkDeleteLists)}
+        title={
+          bulkDeleteLists && bulkDeleteLists.length > 1
+            ? 'Delete Selected Templates'
+            : 'Delete Saved Template'
+        }
+        itemName={
+          deletingList?.name ||
+          (bulkDeleteLists?.length === 1 ? bulkDeleteLists[0].name : undefined)
+        }
+        itemCount={bulkDeleteLists?.length}
+        itemPreview={bulkDeleteLists?.map((l) => l.name)}
+        description={
+          bulkDeleteLists && bulkDeleteLists.length > 1
+            ? 'All selected reorder templates will be permanently removed from your shop profile.'
+            : 'This permanently removes this saved reorder template from your shop profile.'
+        }
+        confirmLabel={
+          bulkDeleteLists && bulkDeleteLists.length > 1
+            ? `Delete ${bulkDeleteLists.length} Templates`
+            : 'Delete Template'
+        }
+        onCancel={() => {
+          setDeletingList(null);
+          setBulkDeleteLists(null);
+        }}
         onConfirm={async () => {
+          if (bulkDeleteLists && bulkDeleteLists.length > 0) {
+            const res = await runBulkDelete(
+              bulkDeleteLists.map((l) => l.id),
+              (id) => deleteShoppingList(id)
+            );
+            setSelectedListIds(clearSelection());
+            setSelectListsMode(false);
+            if (res.failed > 0) {
+              notifyToast('error', `Deleted ${res.succeeded}, failed ${res.failed}.`);
+            }
+            return;
+          }
           if (deletingList) {
             await deleteShoppingList(deletingList.id);
           }

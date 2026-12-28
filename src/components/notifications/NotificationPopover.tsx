@@ -23,6 +23,7 @@ import {
 import { useApp } from '../../contexts/AppContext';
 import { AppNotification } from '../../types';
 import { UserAvatar } from '../ui/Primitives';
+import { ConfirmDeleteModal } from '../ui/ConfirmDeleteModal';
 import { NotificationGlyphBadge } from './NotificationGlyphBadge';
 import { resolveEffectiveAvatarUrl } from '../../utils/profileUtils';
 import {
@@ -74,6 +75,7 @@ export function NotificationPopover({
   const [busyId, setBusyId] = useState<string | null>(null);
   const [expandedId, setExpandedId] = useState<string | null>(null);
   const [savingPrefs, setSavingPrefs] = useState(false);
+  const [deletingNotif, setDeletingNotif] = useState<AppNotification | null>(null);
   const [osNotifPermission, setOsNotifPermission] =
     useState<BrowserNotificationPermissionState>(() => getBrowserNotificationPermission());
 
@@ -861,7 +863,7 @@ export function NotificationPopover({
                             </button>
                             <button
                               type="button"
-                              onClick={() => void deleteNotification(notif.id)}
+                              onClick={() => setDeletingNotif(notif)}
                               title="Delete"
                               aria-label={`Delete "${notif.title}"`}
                               className="p-1 rounded-md text-[#858B95] hover:text-red-600 hover:bg-white dark:hover:bg-[#2A2D36]"
@@ -912,6 +914,20 @@ export function NotificationPopover({
         </motion.div>
         )}
       </AnimatePresence>
+
+      <ConfirmDeleteModal
+        open={!!deletingNotif}
+        title="Delete Notification"
+        itemName={deletingNotif?.title}
+        description="This permanently removes this notification from your inbox."
+        confirmLabel="Delete Notification"
+        onCancel={() => setDeletingNotif(null)}
+        onConfirm={async () => {
+          if (deletingNotif) {
+            await deleteNotification(deletingNotif.id);
+          }
+        }}
+      />
     </div>
   );
 }

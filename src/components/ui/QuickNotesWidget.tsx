@@ -51,7 +51,17 @@ import {
   type ReminderPriority,
 } from '../../utils/quickNotes';
 import { LIQUID_EASE, LIQUID_GLASS_SPRING, LIQUID_SPRING } from '../../utils/liquidMotion';
+import {
+  clearSelection,
+  getSelectedVisibleIds,
+  getSelectionState,
+  pruneSelection,
+  toggleSelectAllVisible,
+  toggleSelectionId,
+} from '../../utils/bulkSelection';
 import { BentoTile, LiquidSegmentedControl } from './LiquidBento';
+import { BulkActionBar, SelectToggleButton, SelectionCheckbox } from './BulkActionBar';
+import { ConfirmDeleteModal } from './ConfirmDeleteModal';
 
 type QuickNotesTab = 'reminders' | 'notepad';
 
@@ -135,6 +145,21 @@ export function QuickNotesWidget({
   });
   const [copiedStamp, setCopiedStamp] = useState<number | null>(null);
   const [savedStamp, setSavedStamp] = useState<number | null>(null);
+
+  // Multi-select & two-step delete confirmation state
+  const [taskSelectMode, setTaskSelectMode] = useState(false);
+  const [selectedTaskIds, setSelectedTaskIds] = useState<Set<string>>(() => clearSelection());
+  const [noteSelectMode, setNoteSelectMode] = useState(false);
+  const [selectedNoteIds, setSelectedNoteIds] = useState<Set<string>>(() => clearSelection());
+  const [pendingDelete, setPendingDelete] = useState<
+    | { kind: 'single-task'; id: string; label: string }
+    | { kind: 'bulk-tasks'; ids: string[]; labels: string[] }
+    | { kind: 'completed-tasks'; count: number; labels: string[] }
+    | { kind: 'single-note'; id: string; label: string }
+    | { kind: 'bulk-notes'; ids: string[]; labels: string[] }
+    | { kind: 'all-notes'; count: number; labels: string[] }
+    | null
+  >(null);
 
   const inputRef = useRef<HTMLInputElement | null>(null);
   const noteEditorRef = useRef<HTMLDivElement | null>(null);
@@ -257,6 +282,33 @@ export function QuickNotesWidget({
     () => countNoteWordsAndChars(activeNote?.content ?? ''),
     [activeNote?.content]
   );
+
+  const visibleTaskIds = useMemo(() => visibleTasks.map((t) => t.id), [visibleTasks]);
+  const visibleNoteIds = useMemo(() => visibleNotes.map((n) => n.id), [visibleNotes]);
+  const taskSelection = useMemo(
+    () => getSelectionState(selectedTaskIds, visibleTaskIds),
+    [selectedTaskIds, visibleTaskIds]
+  );
+  const noteSelection = useMemo(
+    () => getSelectionState(selectedNoteIds, visibleNoteIds),
+    [selectedNoteIds, visibleNoteIds]
+  );
+
+  useEffect(() => {
+    setSelectedTaskIds((prev) => pruneSelection(prev, state.reminders.map((r) => r.id)));
+  }, [state.reminders]);
+
+  useEffect(() => {
+    setSelectedNoteIds((prev) => pruneSelection(prev, state.notes.map((n) => n.id)));
+  }, [state.notes]);
+
+  useEffect(() => {
+    if (visibleTasks.length === 0) setTaskSelectMode(false);
+  }, [visibleTasks.length]);
+
+  useEffect(() => {
+    if (visibleNotes.length === 0) setNoteSelectMode(false);
+  }, [visibleNotes.length]);
 
   const resetTaskFilters = () => {
     setTaskFilter('all');
@@ -409,6 +461,46 @@ export function QuickNotesWidget({
     setSavedStamp(Date.now());
   };
 
+  const handleDeleteNotesBatch = (ids: string[]) => {
+    const idSet = new Set(ids);
+    setState((prev) => {
+      let next = prev;
+      for (const id of ids) {
+        next = deleteQuickNoteDoc(next, id);
+      }
+      return next;
+    });
+    setSelectedNoteIds((prev) => {
+      const next = new Set(prev);
+      for (const id of idSet) next.delete(id);
+      return next;
+    });
+    setNoteSelectMode(false);
+    if (activeNoteId && idSet.has(activeNoteId)) {
+      const remaining = state.notes.filter((doc) => !idSet.has(doc.id));
+      setActiveNoteId(remaining[0]?.id ?? null);
+    }
+    setSavedStamp(Date.now());
+  };
+
+  const handleDeleteTasksBatch = (ids: string[]) => {
+    const idSet = new Set(ids);
+    setState((prev) => {
+      let next = prev;
+      for (const id of ids) {
+        next = deleteQuickReminder(next, id);
+      }
+      return next;
+    });
+    setSelectedTaskIds((prev) => {
+      const next = new Set(prev);
+      for (const id of idSet) next.delete(id);
+      return next;
+    });
+    setTaskSelectMode(false);
+    setSavedStamp(Date.now());
+  };
+
   const handleDeleteAllNotes = () => {
     setState((prev) => ({
       ...prev,
@@ -416,8 +508,34 @@ export function QuickNotesWidget({
       noteText: '',
       updatedAt: new Date().toISOString(),
     }));
+    setSelectedNoteIds(clearSelection());
+    setNoteSelectMode(false);
     setActiveNoteId(null);
     setSavedStamp(Date.now());
+  };
+
+  const requestBulkDeleteTasks = () => {
+    const ids = getSelectedVisibleIds(selectedTaskIds, visibleTaskIds);
+    const targetIds = ids.length > 0 ? ids : Array.from(selectedTaskIds);
+    if (targetIds.length === 0) return;
+    const labelMap = new Map(state.reminders.map((r) => [r.id, r.text]));
+    setPendingDelete({
+      kind: 'bulk-tasks',
+      ids: targetIds,
+      labels: targetIds.map((id) => labelMap.get(id) || 'Reminder'),
+    });
+  };
+
+  const requestBulkDeleteNotes = () => {
+    const ids = getSelectedVisibleIds(selectedNoteIds, visibleNoteIds);
+    const targetIds = ids.length > 0 ? ids : Array.from(selectedNoteIds);
+    if (targetIds.length === 0) return;
+    const labelMap = new Map(state.notes.map((n) => [n.id, n.title || 'Untitled note']));
+    setPendingDelete({
+      kind: 'bulk-notes',
+      ids: targetIds,
+      labels: targetIds.map((id) => labelMap.get(id) || 'Untitled note'),
+    });
   };
 
   return (
@@ -811,6 +929,55 @@ export function QuickNotesWidget({
                 </div>
               )}
 
+              {visibleTasks.length > 0 && (
+                <div className="space-y-2">
+                  <div className="flex flex-wrap items-center justify-between gap-2 px-0.5">
+                    <div className="flex items-center gap-2">
+                      <SelectToggleButton
+                        active={taskSelectMode || taskSelection.count > 0}
+                        label="Select"
+                        onToggle={() => {
+                          if (taskSelectMode || taskSelection.count > 0) {
+                            setTaskSelectMode(false);
+                            setSelectedTaskIds(clearSelection());
+                          } else {
+                            setTaskSelectMode(true);
+                          }
+                        }}
+                      />
+                      {taskSelectMode && taskSelection.count === 0 && (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setSelectedTaskIds((prev) =>
+                              toggleSelectAllVisible(prev, visibleTaskIds)
+                            )
+                          }
+                          className="text-[11px] font-semibold text-[var(--accent)] hover:underline whitespace-nowrap"
+                        >
+                          {`Select all (${visibleTaskIds.length})`}
+                        </button>
+                      )}
+                    </div>
+                  </div>
+
+                  <BulkActionBar
+                    compact
+                    selectedCount={taskSelection.count}
+                    totalVisibleCount={visibleTaskIds.length}
+                    allVisibleSelected={taskSelection.allVisibleSelected}
+                    itemLabel="task"
+                    onToggleSelectAll={() =>
+                      setSelectedTaskIds((prev) =>
+                        toggleSelectAllVisible(prev, visibleTaskIds)
+                      )
+                    }
+                    onClear={() => setSelectedTaskIds(clearSelection())}
+                    onDeleteSelected={requestBulkDeleteTasks}
+                  />
+                </div>
+              )}
+
               {/* Task Rows */}
               {visibleTasks.length === 0 ? (
                 <div className="rounded-[20px] bg-white/80 dark:bg-[#21242B]/70 px-4 py-6 text-center space-y-2.5 text-[12.5px] text-[#7A818D] dark:text-[#9CA3AF]">
@@ -874,6 +1041,16 @@ export function QuickNotesWidget({
                                 className={`absolute left-0 top-3 bottom-3 w-[3px] rounded-r-full ${
                                   item.pinned ? 'bg-[var(--accent)]' : colorMeta.barClass
                                 }`}
+                              />
+                            )}
+                            {(taskSelectMode || taskSelection.count > 0) && (
+                              <SelectionCheckbox
+                                size="sm"
+                                checked={selectedTaskIds.has(item.id)}
+                                ariaLabel={`Select reminder "${item.text}"`}
+                                onChange={() =>
+                                  setSelectedTaskIds((prev) => toggleSelectionId(prev, item.id))
+                                }
                               />
                             )}
                             <button
@@ -1112,10 +1289,13 @@ export function QuickNotesWidget({
                                 </button>
                                 <button
                                   type="button"
-                                  onClick={() => {
-                                    setState((prev) => deleteQuickReminder(prev, item.id));
-                                    setSavedStamp(Date.now());
-                                  }}
+                                  onClick={() =>
+                                    setPendingDelete({
+                                      kind: 'single-task',
+                                      id: item.id,
+                                      label: item.text,
+                                    })
+                                  }
                                   aria-label={`Delete "${item.text}"`}
                                   title="Delete task"
                                   className="w-7 h-7 rounded-full flex items-center justify-center text-[#8E96A4] hover:text-red-600 dark:hover:text-red-400 hover:bg-[#F4F5F6] dark:hover:bg-[#2B2F38] transition-colors"
@@ -1140,8 +1320,12 @@ export function QuickNotesWidget({
                   <button
                     type="button"
                     onClick={() => {
-                      setState((prev) => clearCompletedQuickReminders(prev));
-                      setSavedStamp(Date.now());
+                      const completedItems = state.reminders.filter((r) => r.done);
+                      setPendingDelete({
+                        kind: 'completed-tasks',
+                        count: completedItems.length,
+                        labels: completedItems.map((r) => r.text),
+                      });
                     }}
                     className="font-semibold text-[var(--accent)] hover:underline"
                   >
@@ -1268,6 +1452,52 @@ export function QuickNotesWidget({
                   </div>
                 )}
 
+                {visibleNotes.length > 0 && (
+                  <div className="space-y-2">
+                    <div className="flex items-center justify-between gap-2 px-0.5">
+                      <SelectToggleButton
+                        active={noteSelectMode || noteSelection.count > 0}
+                        label="Select"
+                        onToggle={() => {
+                          if (noteSelectMode || noteSelection.count > 0) {
+                            setNoteSelectMode(false);
+                            setSelectedNoteIds(clearSelection());
+                          } else {
+                            setNoteSelectMode(true);
+                          }
+                        }}
+                      />
+                      {noteSelectMode && noteSelection.count === 0 && (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setSelectedNoteIds((prev) =>
+                              toggleSelectAllVisible(prev, visibleNoteIds)
+                            )
+                          }
+                          className="text-[11px] font-semibold text-[var(--accent)] hover:underline whitespace-nowrap"
+                        >
+                          {`Select all (${visibleNoteIds.length})`}
+                        </button>
+                      )}
+                    </div>
+                    <BulkActionBar
+                      compact
+                      selectedCount={noteSelection.count}
+                      totalVisibleCount={visibleNoteIds.length}
+                      allVisibleSelected={noteSelection.allVisibleSelected}
+                      itemLabel="note"
+                      onToggleSelectAll={() =>
+                        setSelectedNoteIds((prev) =>
+                          toggleSelectAllVisible(prev, visibleNoteIds)
+                        )
+                      }
+                      onClear={() => setSelectedNoteIds(clearSelection())}
+                      onDeleteSelected={requestBulkDeleteNotes}
+                    />
+                  </div>
+                )}
+
                 {visibleNotes.length === 0 ? (
                   <div className="rounded-[18px] bg-white/80 dark:bg-[#21242B]/70 px-4 py-6 text-center space-y-2 text-xs text-[#7A818D] dark:text-[#9CA3AF]">
                     <p>{state.notes.length === 0 ? 'Create your first note.' : 'No notes match your filters.'}</p>
@@ -1329,6 +1559,16 @@ export function QuickNotesWidget({
                                   }`}
                                 />
                               )}
+                              {(noteSelectMode || noteSelection.count > 0) && (
+                                <SelectionCheckbox
+                                  size="sm"
+                                  checked={selectedNoteIds.has(doc.id)}
+                                  ariaLabel={`Select note "${noteLabel}"`}
+                                  onChange={() =>
+                                    setSelectedNoteIds((prev) => toggleSelectionId(prev, doc.id))
+                                  }
+                                />
+                              )}
                               <button
                                 type="button"
                                 onClick={() => setActiveNoteId(doc.id)}
@@ -1387,7 +1627,11 @@ export function QuickNotesWidget({
                                   type="button"
                                   onClick={(e) => {
                                     e.stopPropagation();
-                                    handleDeleteNote(doc.id);
+                                    setPendingDelete({
+                                      kind: 'single-note',
+                                      id: doc.id,
+                                      label: noteLabel,
+                                    });
                                   }}
                                   aria-label={`Delete note ${noteLabel}`}
                                   title="Delete note"
@@ -1409,7 +1653,13 @@ export function QuickNotesWidget({
                     <span className="font-mono-num">{state.notes.length} saved notes</span>
                     <button
                       type="button"
-                      onClick={handleDeleteAllNotes}
+                      onClick={() =>
+                        setPendingDelete({
+                          kind: 'all-notes',
+                          count: state.notes.length,
+                          labels: state.notes.map((n) => n.title || 'Untitled note'),
+                        })
+                      }
                       className="font-semibold text-red-600 dark:text-red-400 hover:underline"
                     >
                       Delete all
@@ -1541,7 +1791,13 @@ export function QuickNotesWidget({
                         </button>
                         <button
                           type="button"
-                          onClick={() => handleDeleteNote(activeNote.id)}
+                          onClick={() =>
+                            setPendingDelete({
+                              kind: 'single-note',
+                              id: activeNote.id,
+                              label: activeNote.title || 'Untitled note',
+                            })
+                          }
                           aria-label="Delete note"
                           title="Delete note"
                           className="h-8 px-2.5 rounded-full bg-red-50 dark:bg-red-500/15 text-red-600 dark:text-red-400 hover:bg-red-100 dark:hover:bg-red-500/25 inline-flex items-center gap-1 text-[11px] font-semibold transition-colors"
@@ -1603,6 +1859,90 @@ export function QuickNotesWidget({
           )}
         </AnimatePresence>
       </section>
+
+      <ConfirmDeleteModal
+        open={!!pendingDelete}
+        title={
+          pendingDelete?.kind === 'single-task'
+            ? 'Delete Reminder'
+            : pendingDelete?.kind === 'bulk-tasks'
+              ? pendingDelete.ids.length === 1
+                ? 'Delete Selected Reminder'
+                : 'Delete Selected Reminders'
+              : pendingDelete?.kind === 'completed-tasks'
+                ? 'Clear Completed Reminders'
+                : pendingDelete?.kind === 'single-note'
+                  ? 'Delete Note'
+                  : pendingDelete?.kind === 'bulk-notes'
+                    ? pendingDelete.ids.length === 1
+                      ? 'Delete Selected Note'
+                      : 'Delete Selected Notes'
+                    : 'Delete All Notes'
+        }
+        itemName={
+          pendingDelete?.kind === 'single-task' || pendingDelete?.kind === 'single-note'
+            ? pendingDelete.label
+            : pendingDelete?.kind === 'bulk-tasks' && pendingDelete.ids.length === 1
+              ? pendingDelete.labels[0]
+              : pendingDelete?.kind === 'bulk-notes' && pendingDelete.ids.length === 1
+                ? pendingDelete.labels[0]
+                : undefined
+        }
+        itemCount={
+          pendingDelete?.kind === 'bulk-tasks' || pendingDelete?.kind === 'bulk-notes'
+            ? pendingDelete.ids.length
+            : pendingDelete?.kind === 'completed-tasks' || pendingDelete?.kind === 'all-notes'
+              ? pendingDelete.count
+              : undefined
+        }
+        itemPreview={
+          pendingDelete &&
+          pendingDelete.kind !== 'single-task' &&
+          pendingDelete.kind !== 'single-note' &&
+          !(
+            (pendingDelete.kind === 'bulk-tasks' || pendingDelete.kind === 'bulk-notes') &&
+            pendingDelete.ids.length === 1
+          )
+            ? pendingDelete.labels
+            : undefined
+        }
+        description={
+          pendingDelete?.kind === 'single-task'
+            ? 'This reminder will be permanently removed from this device.'
+            : pendingDelete?.kind === 'bulk-tasks'
+              ? pendingDelete.ids.length === 1
+                ? 'This selected reminder will be permanently removed from this device.'
+                : 'All selected reminders will be permanently removed from this device.'
+              : pendingDelete?.kind === 'completed-tasks'
+                ? 'All completed reminders will be cleared from your task list.'
+                : pendingDelete?.kind === 'single-note'
+                  ? 'This saved note and its contents will be permanently removed from this device.'
+                  : pendingDelete?.kind === 'bulk-notes'
+                    ? pendingDelete.ids.length === 1
+                      ? 'This selected note will be permanently removed from this device.'
+                      : 'All selected notes will be permanently removed from this device.'
+                    : 'Every saved note on this device will be permanently deleted.'
+        }
+        onCancel={() => setPendingDelete(null)}
+        onConfirm={() => {
+          if (!pendingDelete) return;
+          if (pendingDelete.kind === 'single-task') {
+            setState((prev) => deleteQuickReminder(prev, pendingDelete.id));
+            setSavedStamp(Date.now());
+          } else if (pendingDelete.kind === 'bulk-tasks') {
+            handleDeleteTasksBatch(pendingDelete.ids);
+          } else if (pendingDelete.kind === 'completed-tasks') {
+            setState((prev) => clearCompletedQuickReminders(prev));
+            setSavedStamp(Date.now());
+          } else if (pendingDelete.kind === 'single-note') {
+            handleDeleteNote(pendingDelete.id);
+          } else if (pendingDelete.kind === 'bulk-notes') {
+            handleDeleteNotesBatch(pendingDelete.ids);
+          } else if (pendingDelete.kind === 'all-notes') {
+            handleDeleteAllNotes();
+          }
+        }}
+      />
     </div>
   );
 }

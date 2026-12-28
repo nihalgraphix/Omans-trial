@@ -20,6 +20,7 @@
   --font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, monospace;
   --ease-liquid: cubic-bezier(0.16, 1, 0.3, 1);
   --ease-spring: cubic-bezier(0.22, 1.2, 0.36, 1);
+  --ease-hover-soft: cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 .dark {
@@ -79,13 +80,13 @@
   select,
   textarea {
     transition-property: color, background-color, border-color, box-shadow, opacity, transform, filter;
-    transition-duration: 260ms;
-    transition-timing-function: var(--ease-liquid);
+    transition-duration: 420ms;
+    transition-timing-function: var(--ease-hover-soft);
   }
 
   button:not(:disabled):not([role="switch"]):active {
-    transform: scale(0.962);
-    transition-duration: 120ms;
+    transform: scale(0.97);
+    transition-duration: 180ms;
   }
 
   aside,
@@ -176,10 +177,10 @@
     0 2px 10px -4px rgba(15, 23, 42, 0.05),
     inset 0 1px 0 rgba(255, 255, 255, 0.62);
   transition:
-    transform 320ms var(--ease-liquid),
-    box-shadow 340ms var(--ease-liquid),
-    border-color 240ms var(--ease-liquid),
-    background-color 260ms var(--ease-liquid);
+    transform 640ms var(--ease-hover-soft),
+    box-shadow 700ms var(--ease-hover-soft),
+    border-color 560ms var(--ease-hover-soft),
+    background-color 560ms var(--ease-hover-soft);
 }
 
 .dark .card-shell {
@@ -190,22 +191,22 @@
 }
 
 .card-shell:not(form):not(.no-hover-lift):hover {
-  transform: translate3d(0, -3px, 0);
-  border-color: var(--accent-border);
+  transform: translate3d(0, -2px, 0);
+  border-color: rgba(var(--accent-rgb), 0.22);
   box-shadow:
-    0 16px 32px -14px rgba(15, 23, 42, 0.14),
-    0 0 0 1px var(--accent-soft),
-    0 0 24px -8px var(--accent-ring),
-    inset 0 1px 0 rgba(255, 255, 255, 0.78);
+    0 16px 36px -18px rgba(15, 23, 42, 0.12),
+    0 0 0 1px rgba(var(--accent-rgb), 0.08),
+    0 0 28px -10px rgba(var(--accent-rgb), 0.22),
+    inset 0 1px 0 rgba(255, 255, 255, 0.72);
 }
 
 .dark .card-shell:not(form):not(.no-hover-lift):hover {
-  border-color: var(--accent-border);
+  border-color: rgba(var(--accent-rgb), 0.24);
   box-shadow:
-    0 20px 38px -14px rgba(0, 0, 0, 0.58),
-    0 0 0 1px var(--accent-soft),
-    0 0 26px -8px var(--accent-ring),
-    inset 0 1px 0 rgba(255, 255, 255, 0.1);
+    0 20px 42px -18px rgba(0, 0, 0, 0.52),
+    0 0 0 1px rgba(var(--accent-rgb), 0.1),
+    0 0 30px -10px rgba(var(--accent-rgb), 0.24),
+    inset 0 1px 0 rgba(255, 255, 255, 0.09);
 }
 
 .bento-inner {
@@ -215,9 +216,9 @@
     0 2px 10px rgba(15, 23, 42, 0.04),
     inset 0 1px 0 rgba(255, 255, 255, 0.75);
   transition:
-    transform 280ms var(--ease-liquid),
-    box-shadow 300ms var(--ease-liquid),
-    border-color 220ms var(--ease-liquid);
+    transform 600ms var(--ease-hover-soft),
+    box-shadow 660ms var(--ease-hover-soft),
+    border-color 540ms var(--ease-hover-soft);
 }
 
 .dark .bento-inner {
@@ -233,32 +234,32 @@
 .liquid-card-hover {
   will-change: transform;
   transition:
-    transform 300ms var(--ease-liquid),
-    box-shadow 320ms var(--ease-liquid),
-    border-color 240ms var(--ease-liquid),
-    background-color 240ms var(--ease-liquid);
+    transform 620ms var(--ease-hover-soft),
+    box-shadow 680ms var(--ease-hover-soft),
+    border-color 560ms var(--ease-hover-soft),
+    background-color 560ms var(--ease-hover-soft);
 }
 
 .liquid-card-hover:hover {
-  transform: translate3d(0, -3px, 0);
-  border-color: var(--accent-border);
+  transform: translate3d(0, -2px, 0);
+  border-color: rgba(var(--accent-rgb), 0.22);
   box-shadow:
-    0 14px 28px -12px rgba(15, 23, 42, 0.14),
-    0 0 0 1px var(--accent-soft),
-    0 0 22px -8px var(--accent-ring);
+    0 16px 34px -16px rgba(15, 23, 42, 0.12),
+    0 0 0 1px rgba(var(--accent-rgb), 0.08),
+    0 0 26px -10px rgba(var(--accent-rgb), 0.22);
 }
 
 .liquid-card-hover:active {
-  transform: translate3d(0, -1px, 0) scale(0.985);
-  transition-duration: 140ms;
+  transform: translate3d(0, -1px, 0) scale(0.988);
+  transition-duration: 220ms;
 }
 
 .dark .liquid-card-hover:hover {
-  border-color: var(--accent-border);
+  border-color: rgba(var(--accent-rgb), 0.24);
   box-shadow:
-    0 18px 36px -14px rgba(0, 0, 0, 0.58),
-    0 0 0 1px var(--accent-soft),
-    0 0 24px -8px var(--accent-ring);
+    0 20px 40px -16px rgba(0, 0, 0, 0.52),
+    0 0 0 1px rgba(var(--accent-rgb), 0.1),
+    0 0 28px -10px rgba(var(--accent-rgb), 0.24);
 }
 
 /* Apple iOS-inspired Liquid Glass material system */
@@ -613,10 +614,10 @@ div#root:nth-of-type(1) > div:nth-of-type(1) > div:nth-of-type(2) > header:nth-o
   border-radius: 26px;
   border: 1px solid transparent;
   transition:
-    translate 360ms var(--ease-spring),
-    scale 360ms var(--ease-spring),
-    border-color 240ms var(--ease-liquid),
-    box-shadow 320ms var(--ease-liquid);
+    translate 720ms var(--ease-hover-soft),
+    scale 720ms var(--ease-hover-soft),
+    border-color 620ms var(--ease-hover-soft),
+    box-shadow 760ms var(--ease-hover-soft);
 }
 
 @media (min-width: 768px) {
@@ -626,21 +627,21 @@ div#root:nth-of-type(1) > div:nth-of-type(1) > div:nth-of-type(2) > header:nth-o
 }
 
 div#root:nth-of-type(1) > div:nth-of-type(1) > div:nth-of-type(2) > header:nth-of-type(1) > div:nth-of-type(3) > div:nth-of-type(2) > div:nth-of-type(1):hover {
-  translate: 0 -3px;
-  scale: 1.006;
-  border-color: var(--accent-border);
+  translate: 0 -2px;
+  scale: 1.004;
+  border-color: rgba(var(--accent-rgb), 0.22);
   box-shadow:
-    0 18px 36px -14px rgba(15, 23, 42, 0.18),
-    0 0 0 1px var(--accent-soft),
-    0 0 24px -6px var(--accent-ring);
+    0 18px 38px -18px rgba(15, 23, 42, 0.14),
+    0 0 0 1px rgba(var(--accent-rgb), 0.08),
+    0 0 28px -10px rgba(var(--accent-rgb), 0.22);
 }
 
 .dark div#root:nth-of-type(1) > div:nth-of-type(1) > div:nth-of-type(2) > header:nth-of-type(1) > div:nth-of-type(3) > div:nth-of-type(2) > div:nth-of-type(1):hover {
-  border-color: var(--accent-border);
+  border-color: rgba(var(--accent-rgb), 0.24);
   box-shadow:
-    0 22px 42px -14px rgba(0, 0, 0, 0.62),
-    0 0 0 1px var(--accent-soft),
-    0 0 26px -6px var(--accent-ring);
+    0 22px 44px -18px rgba(0, 0, 0, 0.54),
+    0 0 0 1px rgba(var(--accent-rgb), 0.1),
+    0 0 30px -10px rgba(var(--accent-rgb), 0.24);
 }
 
 @media (prefers-reduced-motion: reduce) {

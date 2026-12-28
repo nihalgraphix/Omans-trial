@@ -1,4 +1,4 @@
-import React, { useMemo, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Archive,
   ArchiveRestore,
@@ -62,6 +62,16 @@ import {
 } from '../../components/ui/Primitives';
 import { resolveEffectiveAvatarUrl } from '../../utils/profileUtils';
 import { ConfirmDeleteModal } from '../../components/ui/ConfirmDeleteModal';
+import { BulkActionBar, SelectToggleButton, SelectionCheckbox } from '../../components/ui/BulkActionBar';
+import {
+  clearSelection,
+  getSelectedVisibleIds,
+  getSelectionState,
+  pruneSelection,
+  runBulkDelete,
+  toggleSelectAllVisible,
+  toggleSelectionId,
+} from '../../utils/bulkSelection';
 import { LiquidSegmentedControl } from '../../components/ui/LiquidBento';
 import { OrderProductsPopup } from '../../components/admin/OrderProductsPopup';
 import {
@@ -128,6 +138,7 @@ export function AdminOrdersView() {
   const [editNotes, setEditNotes] = useState('');
   const [editStatus, setEditStatus] = useState<OrderStatus>('Pending');
   const [deleteOrderTarget, setDeleteOrderTarget] = useState<Order | null>(null);
+  const [bulkDeleteOrders, setBulkDeleteOrders] = useState<Order[] | null>(null);
   const [actionNote, setActionNote] = useState('');
   const [driverName, setDriverName] = useState('');
   const [recipientName, setRecipientName] = useState('');
@@ -453,6 +464,15 @@ export function AdminOrdersView() {
               className="px-3 py-1.5 rounded-lg text-xs font-semibold bg-[var(--accent)] text-[var(--accent-foreground)] disabled:opacity-50 whitespace-nowrap"
             >
               Advance Stage
+            </button>
+            <button
+              type="button"
+              disabled={bulkBusy}
+              onClick={() => setBulkDeleteOrders(selectedOrdersList)}
+              className="px-3 py-1.5 rounded-lg text-xs font-semibold bg-red-600 hover:bg-red-700 text-white disabled:opacity-50 inline-flex items-center gap-1 whitespace-nowrap"
+            >
+              <Trash2 className="w-3.5 h-3.5" />
+              <span>Delete ({selectedOrdersList.length})</span>
             </button>
             <button
               type="button"
@@ -1538,12 +1558,52 @@ export function AdminOrdersView() {
 
       {/* Delete Order Confirmation */}
       <ConfirmDeleteModal
-        open={Boolean(deleteOrderTarget)}
-        title="Delete Order Permanently"
-        itemName={deleteOrderTarget ? `${deleteOrderTarget.orderNumber} · ${deleteOrderTarget.shopName}` : undefined}
-        description="This permanently removes the order from both Executive Admin and the shop's order records. Reserved stock for pending orders will be released automatically."
-        onCancel={() => setDeleteOrderTarget(null)}
+        open={Boolean(deleteOrderTarget || bulkDeleteOrders)}
+        title={
+          bulkDeleteOrders && bulkDeleteOrders.length > 1
+            ? 'Delete Selected Orders Permanently'
+            : 'Delete Order Permanently'
+        }
+        itemName={
+          deleteOrderTarget
+            ? `${deleteOrderTarget.orderNumber} · ${deleteOrderTarget.shopName}`
+            : bulkDeleteOrders?.length === 1
+              ? `${bulkDeleteOrders[0].orderNumber} · ${bulkDeleteOrders[0].shopName}`
+              : undefined
+        }
+        itemCount={bulkDeleteOrders?.length}
+        itemPreview={bulkDeleteOrders?.map((o) => `${o.orderNumber} · ${o.shopName}`)}
+        description={
+          bulkDeleteOrders && bulkDeleteOrders.length > 1
+            ? 'This permanently removes all selected orders from both Executive Admin and the shops’ records. Reserved stock for pending orders will be released automatically.'
+            : "This permanently removes the order from both Executive Admin and the shop's order records. Reserved stock for pending orders will be released automatically."
+        }
+        confirmLabel={
+          bulkDeleteOrders && bulkDeleteOrders.length > 1
+            ? `Delete ${bulkDeleteOrders.length} Orders`
+            : 'Delete Permanently'
+        }
+        onCancel={() => {
+          setDeleteOrderTarget(null);
+          setBulkDeleteOrders(null);
+        }}
         onConfirm={async () => {
+          if (bulkDeleteOrders && bulkDeleteOrders.length > 0) {
+            const res = await runBulkDelete(
+              bulkDeleteOrders.map((o) => o.id),
+              (id) => adminDeleteOrder(id)
+            );
+            setSelectedIds(new Set());
+            if (selectedOrder && res.deletedIds.includes(selectedOrder.id)) {
+              setSelectedOrder(null);
+            }
+            if (res.failed > 0) {
+              notifyToast('error', `Deleted ${res.succeeded}, failed to delete ${res.failed}.`);
+            } else {
+              notifyToast('success', `Deleted ${res.succeeded} order${res.succeeded === 1 ? '' : 's'}.`);
+            }
+            return;
+          }
           if (deleteOrderTarget) {
             await adminDeleteOrder(deleteOrderTarget.id);
             if (selectedOrder?.id === deleteOrderTarget.id) setSelectedOrder(null);
@@ -1576,6 +1636,9 @@ export function AdminProductsView() {
   const [csvRawText, setCsvRawText] = useState('');
   const [importingCsv, setImportingCsv] = useState(false);
   const [deleteProductTarget, setDeleteProductTarget] = useState<Product | null>(null);
+  const [selectProductMode, setSelectProductMode] = useState(false);
+  const [selectedProductIds, setSelectedProductIds] = useState<Set<string>>(() => clearSelection());
+  const [bulkDeleteProducts, setBulkDeleteProducts] = useState<Product[] | null>(null);
 
   const sym = settings.currencySymbol;
   const enforceStock = isStorefrontStockEnforced(settings);
@@ -1612,6 +1675,16 @@ export function AdminProductsView() {
       return b.createdAt.localeCompare(a.createdAt);
     });
   }, [products, statusFilter, catFilter, search, sortBy]);
+
+  const visibleProductIds = useMemo(() => filtered.map((p) => p.id), [filtered]);
+  const productSelection = useMemo(
+    () => getSelectionState(selectedProductIds, visibleProductIds),
+    [selectedProductIds, visibleProductIds]
+  );
+
+  useEffect(() => {
+    setSelectedProductIds((prev) => pruneSelection(prev, visibleProductIds));
+  }, [visibleProductIds]);
 
   const parsedCsv = useMemo(
     () => (csvRawText.trim() ? parseBulkProductsCsv(csvRawText, categories) : { validRows: [], errors: [] }),
@@ -1961,6 +2034,59 @@ export function AdminProductsView() {
             </button>
           ))}
         </div>
+
+        {filtered.length > 0 && (
+          <div className="space-y-2 pt-1">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <SelectToggleButton
+                  active={selectProductMode || productSelection.count > 0}
+                  label="Select Products"
+                  onToggle={() => {
+                    if (selectProductMode || productSelection.count > 0) {
+                      setSelectProductMode(false);
+                      setSelectedProductIds(clearSelection());
+                    } else {
+                      setSelectProductMode(true);
+                    }
+                  }}
+                />
+                {(selectProductMode || productSelection.count > 0) && (
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setSelectedProductIds((prev) =>
+                        toggleSelectAllVisible(prev, visibleProductIds)
+                      )
+                    }
+                    className="text-xs font-semibold text-[var(--accent)] hover:underline whitespace-nowrap"
+                  >
+                    {productSelection.allVisibleSelected
+                      ? 'Deselect visible'
+                      : `Select all visible (${visibleProductIds.length})`}
+                  </button>
+                )}
+              </div>
+            </div>
+            <BulkActionBar
+              selectedCount={productSelection.count}
+              totalVisibleCount={visibleProductIds.length}
+              allVisibleSelected={productSelection.allVisibleSelected}
+              itemLabel="product"
+              onToggleSelectAll={() =>
+                setSelectedProductIds((prev) =>
+                  toggleSelectAllVisible(prev, visibleProductIds)
+                )
+              }
+              onClear={() => setSelectedProductIds(clearSelection())}
+              onDeleteSelected={() => {
+                const ids = getSelectedVisibleIds(selectedProductIds, visibleProductIds);
+                const targets = filtered.filter((p) => ids.includes(p.id));
+                if (targets.length > 0) setBulkDeleteProducts(targets);
+              }}
+            />
+          </div>
+        )}
       </div>
 
       {filtered.length === 0 ? (
@@ -2001,6 +2127,17 @@ export function AdminProductsView() {
               return (
                 <div key={`mob-p-${p.id}`} className={`p-4 space-y-3 ${p.archived ? 'opacity-80' : ''}`}>
                   <div className="flex items-start gap-3">
+                    {(selectProductMode || productSelection.count > 0) && (
+                      <SelectionCheckbox
+                        size="sm"
+                        className="mt-2"
+                        checked={selectedProductIds.has(p.id)}
+                        ariaLabel={`Select product ${p.name}`}
+                        onChange={() =>
+                          setSelectedProductIds((prev) => toggleSelectionId(prev, p.id))
+                        }
+                      />
+                    )}
                     <ProductImage src={p.imageUrl} alt={p.name} className="w-12 h-12 shrink-0" compact />
                     <div className="min-w-0 flex-1">
                       <div className="flex items-center justify-between gap-2">
@@ -2108,6 +2245,16 @@ export function AdminProductsView() {
                     <tr key={p.id} className={`hover:bg-[#F7F8FA]/60 dark:hover:bg-[#22252B]/30 ${p.archived ? 'opacity-80' : ''}`}>
                       <td className="py-3 px-4">
                         <div className="flex items-center gap-3 min-w-0">
+                          {(selectProductMode || productSelection.count > 0) && (
+                            <SelectionCheckbox
+                              size="sm"
+                              checked={selectedProductIds.has(p.id)}
+                              ariaLabel={`Select product ${p.name}`}
+                              onChange={() =>
+                                setSelectedProductIds((prev) => toggleSelectionId(prev, p.id))
+                              }
+                            />
+                          )}
                           <ProductImage src={p.imageUrl} alt={p.name} className="w-10 h-10 shrink-0" compact />
                           <div className="min-w-0">
                             <div className="flex items-center gap-2">
@@ -2203,7 +2350,23 @@ export function AdminProductsView() {
             const stockEval = evaluateProductStockStatus(p, settings.lowStockConfig);
             const isLow = stockEval.isAlert;
             return (
-              <div key={p.id} className={`card-shell p-4 flex flex-col gap-3.5 ${p.archived ? 'opacity-85' : ''}`}>
+              <div
+                key={p.id}
+                className={`relative card-shell p-4 flex flex-col gap-3.5 ${
+                  selectedProductIds.has(p.id) ? 'ring-2 ring-[var(--accent)]/60' : ''
+                } ${p.archived ? 'opacity-85' : ''}`}
+              >
+                {(selectProductMode || productSelection.count > 0) && (
+                  <div className="absolute top-3 left-3 z-10 rounded-xl bg-white/90 dark:bg-[#17191D]/90 backdrop-blur-sm shadow-sm">
+                    <SelectionCheckbox
+                      checked={selectedProductIds.has(p.id)}
+                      ariaLabel={`Select product ${p.name}`}
+                      onChange={() =>
+                        setSelectedProductIds((prev) => toggleSelectionId(prev, p.id))
+                      }
+                    />
+                  </div>
+                )}
                 <ProductImage src={p.imageUrl} alt={p.name} className="w-full h-40 sm:h-44" />
                 <div className="space-y-1">
                   <div className="flex items-center justify-between gap-2 text-xs text-[#858B95]">
@@ -2659,12 +2822,50 @@ export function AdminProductsView() {
         )}
       </Modal>
       <ConfirmDeleteModal
-        open={Boolean(deleteProductTarget)}
-        title="Delete Product Permanently"
-        itemName={deleteProductTarget ? `${deleteProductTarget.name} (${deleteProductTarget.sku})` : undefined}
-        description="This permanently deletes the product from the catalog and database. Past order records will still preserve their saved line item history."
-        onCancel={() => setDeleteProductTarget(null)}
+        open={Boolean(deleteProductTarget || bulkDeleteProducts)}
+        title={
+          bulkDeleteProducts && bulkDeleteProducts.length > 1
+            ? 'Delete Selected Products Permanently'
+            : 'Delete Product Permanently'
+        }
+        itemName={
+          deleteProductTarget
+            ? `${deleteProductTarget.name} (${deleteProductTarget.sku})`
+            : bulkDeleteProducts?.length === 1
+              ? `${bulkDeleteProducts[0].name} (${bulkDeleteProducts[0].sku})`
+              : undefined
+        }
+        itemCount={bulkDeleteProducts?.length}
+        itemPreview={bulkDeleteProducts?.map((p) => `${p.name} (${p.sku})`)}
+        description={
+          bulkDeleteProducts && bulkDeleteProducts.length > 1
+            ? 'All selected products will be permanently deleted from the catalog and database. Past order records will still preserve their saved line item history.'
+            : 'This permanently deletes the product from the catalog and database. Past order records will still preserve their saved line item history.'
+        }
+        confirmLabel={
+          bulkDeleteProducts && bulkDeleteProducts.length > 1
+            ? `Delete ${bulkDeleteProducts.length} Products`
+            : 'Delete Permanently'
+        }
+        onCancel={() => {
+          setDeleteProductTarget(null);
+          setBulkDeleteProducts(null);
+        }}
         onConfirm={async () => {
+          if (bulkDeleteProducts && bulkDeleteProducts.length > 0) {
+            const res = await runBulkDelete(
+              bulkDeleteProducts.map((p) => p.id),
+              (id) => deleteOrArchiveProduct(id, true)
+            );
+            setSelectedProductIds(clearSelection());
+            setSelectProductMode(false);
+            if (res.failed > 0) {
+              notifyToast('error', `Deleted ${res.succeeded}, failed to delete ${res.failed}.`);
+            } else {
+              notifyToast('success', `Deleted ${res.succeeded} product${res.succeeded === 1 ? '' : 's'}.`);
+            }
+            return;
+          }
           if (deleteProductTarget) {
             await deleteOrArchiveProduct(deleteProductTarget.id, true);
           }
@@ -2683,6 +2884,19 @@ export function AdminCategoriesView() {
   const [modalOpen, setModalOpen] = useState(false);
   const [editingCat, setEditingCat] = useState<Partial<Category> | null>(null);
   const [deleteCatTarget, setDeleteCatTarget] = useState<Category | null>(null);
+  const [selectCatMode, setSelectCatMode] = useState(false);
+  const [selectedCatIds, setSelectedCatIds] = useState<Set<string>>(() => clearSelection());
+  const [bulkDeleteCats, setBulkDeleteCats] = useState<Category[] | null>(null);
+
+  const visibleCatIds = useMemo(() => categories.map((c) => c.id), [categories]);
+  const catSelection = useMemo(
+    () => getSelectionState(selectedCatIds, visibleCatIds),
+    [selectedCatIds, visibleCatIds]
+  );
+
+  useEffect(() => {
+    setSelectedCatIds((prev) => pruneSelection(prev, visibleCatIds));
+  }, [visibleCatIds]);
   const [iconMode, setIconMode] = useState<'upload' | 'url'>('upload');
   const [iconUrlInput, setIconUrlInput] = useState('');
   const [iconError, setIconError] = useState<string | null>(null);
@@ -2865,15 +3079,75 @@ export function AdminCategoriesView() {
           }
         />
       ) : (
-        <div className="grid grid-cols-2 lg:grid-cols-3 gap-3 sm:gap-4">
+        <div className="space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2">
+              <SelectToggleButton
+                active={selectCatMode || catSelection.count > 0}
+                label="Select Categories"
+                onToggle={() => {
+                  if (selectCatMode || catSelection.count > 0) {
+                    setSelectCatMode(false);
+                    setSelectedCatIds(clearSelection());
+                  } else {
+                    setSelectCatMode(true);
+                  }
+                }}
+              />
+              {(selectCatMode || catSelection.count > 0) && (
+                <button
+                  type="button"
+                  onClick={() =>
+                    setSelectedCatIds((prev) => toggleSelectAllVisible(prev, visibleCatIds))
+                  }
+                  className="text-xs font-semibold text-[var(--accent)] hover:underline whitespace-nowrap"
+                >
+                  {catSelection.allVisibleSelected
+                    ? 'Deselect all'
+                    : `Select all (${visibleCatIds.length})`}
+                </button>
+              )}
+            </div>
+          </div>
+          <BulkActionBar
+            selectedCount={catSelection.count}
+            totalVisibleCount={visibleCatIds.length}
+            allVisibleSelected={catSelection.allVisibleSelected}
+            itemLabel="category"
+            onToggleSelectAll={() =>
+              setSelectedCatIds((prev) => toggleSelectAllVisible(prev, visibleCatIds))
+            }
+            onClear={() => setSelectedCatIds(clearSelection())}
+            onDeleteSelected={() => {
+              const ids = getSelectedVisibleIds(selectedCatIds, visibleCatIds);
+              const targets = categories.filter((c) => ids.includes(c.id));
+              if (targets.length > 0) setBulkDeleteCats(targets);
+            }}
+          />
+          <div className="grid grid-cols-2 lg:grid-cols-3 gap-3 sm:gap-4">
           {categories.map((cat) => {
             const count = products.filter((p) => !p.archived && p.categoryId === cat.id).length;
             return (
               <div
                 key={cat.id}
-                className="rounded-[22px] bg-[#EAECEF] dark:bg-[#1C1F26] border border-[#DFE3E8] dark:border-white/[0.08] shadow-[inset_0_1px_0_rgba(255,255,255,0.62)] dark:shadow-[inset_0_1px_0_rgba(255,255,255,0.06)] hover:bg-[#E2E5EA] dark:hover:bg-[#22262E] liquid-card-hover p-4 sm:p-5 flex flex-col justify-between gap-3.5 transition-colors"
+                className={`rounded-[22px] bg-[#EAECEF] dark:bg-[#1C1F26] border shadow-[inset_0_1px_0_rgba(255,255,255,0.62)] dark:shadow-[inset_0_1px_0_rgba(255,255,255,0.06)] hover:bg-[#E2E5EA] dark:hover:bg-[#22262E] liquid-card-hover p-4 sm:p-5 flex flex-col justify-between gap-3.5 transition-colors ${
+                  selectedCatIds.has(cat.id)
+                    ? 'border-[var(--accent)]/60 ring-1 ring-[var(--accent)]/40'
+                    : 'border-[#DFE3E8] dark:border-white/[0.08]'
+                }`}
               >
                 <div className="flex items-start justify-between gap-2 w-full">
+                  <div className="flex items-center gap-2">
+                    {(selectCatMode || catSelection.count > 0) && (
+                      <SelectionCheckbox
+                        size="sm"
+                        checked={selectedCatIds.has(cat.id)}
+                        ariaLabel={`Select category ${cat.name}`}
+                        onChange={() =>
+                          setSelectedCatIds((prev) => toggleSelectionId(prev, cat.id))
+                        }
+                      />
+                    )}
                   <button
                     type="button"
                     onClick={() => openCategoryModal(cat)}
@@ -2886,6 +3160,7 @@ export function AdminCategoriesView() {
                       <ImageIcon className="w-3.5 h-3.5" />
                     </span>
                   </button>
+                  </div>
                   <span
                     className={`px-2.5 py-0.5 rounded-full text-[10.5px] font-semibold font-mono-num whitespace-nowrap shrink-0 ${
                       !cat.active
@@ -2940,6 +3215,7 @@ export function AdminCategoriesView() {
               </div>
             );
           })}
+          </div>
         </div>
       )}
 
@@ -3163,12 +3439,47 @@ export function AdminCategoriesView() {
         )}
       </Modal>
       <ConfirmDeleteModal
-        open={Boolean(deleteCatTarget)}
-        title="Delete Category"
-        itemName={deleteCatTarget?.name}
-        description="This removes the category from the catalog. Products already assigned to it will remain in your catalog until reassigned."
-        onCancel={() => setDeleteCatTarget(null)}
+        open={Boolean(deleteCatTarget || bulkDeleteCats)}
+        title={
+          bulkDeleteCats && bulkDeleteCats.length > 1
+            ? 'Delete Selected Categories'
+            : 'Delete Category'
+        }
+        itemName={
+          deleteCatTarget?.name ||
+          (bulkDeleteCats?.length === 1 ? bulkDeleteCats[0].name : undefined)
+        }
+        itemCount={bulkDeleteCats?.length}
+        itemPreview={bulkDeleteCats?.map((c) => c.name)}
+        description={
+          bulkDeleteCats && bulkDeleteCats.length > 1
+            ? 'All selected categories will be removed from the catalog. Products already assigned to them will remain until reassigned.'
+            : 'This removes the category from the catalog. Products already assigned to it will remain in your catalog until reassigned.'
+        }
+        confirmLabel={
+          bulkDeleteCats && bulkDeleteCats.length > 1
+            ? `Delete ${bulkDeleteCats.length} Categories`
+            : 'Delete Permanently'
+        }
+        onCancel={() => {
+          setDeleteCatTarget(null);
+          setBulkDeleteCats(null);
+        }}
         onConfirm={async () => {
+          if (bulkDeleteCats && bulkDeleteCats.length > 0) {
+            const res = await runBulkDelete(
+              bulkDeleteCats.map((c) => c.id),
+              (id) => deleteCategory(id)
+            );
+            setSelectedCatIds(clearSelection());
+            setSelectCatMode(false);
+            if (res.failed > 0) {
+              notifyToast('error', `Deleted ${res.succeeded}, failed to delete ${res.failed}.`);
+            } else {
+              notifyToast('success', `Deleted ${res.succeeded} categor${res.succeeded === 1 ? 'y' : 'ies'}.`);
+            }
+            return;
+          }
           if (deleteCatTarget) await deleteCategory(deleteCatTarget.id);
         }}
       />

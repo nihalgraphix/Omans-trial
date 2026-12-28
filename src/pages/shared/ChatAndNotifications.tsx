@@ -47,6 +47,16 @@ import {
 } from '../../utils/notifications';
 import { EmptyState, Modal, SectionHeader, UserAvatar } from '../../components/ui/Primitives';
 import { ConfirmDeleteModal } from '../../components/ui/ConfirmDeleteModal';
+import { BulkActionBar, SelectToggleButton, SelectionCheckbox } from '../../components/ui/BulkActionBar';
+import {
+  clearSelection,
+  getSelectedVisibleIds,
+  getSelectionState,
+  pruneSelection,
+  runBulkDelete,
+  toggleSelectAllVisible,
+  toggleSelectionId,
+} from '../../utils/bulkSelection';
 import { AdminMessagesDesk } from '../../components/admin/AdminMessagesDesk';
 import {
   ChatAttachmentModalsAndPickers,
@@ -1157,9 +1167,13 @@ export function NotificationsView({
     markAllNotificationsRead,
     archiveNotification,
     deleteNotification,
+    notifyToast,
   } = useApp();
   const [filter, setFilter] = useState<'inbox' | 'general' | 'unread' | 'archived'>('inbox');
   const [deletingNotif, setDeletingNotif] = useState<AppNotification | null>(null);
+  const [selectMode, setSelectMode] = useState(false);
+  const [selectedIds, setSelectedIds] = useState<Set<string>>(() => clearSelection());
+  const [bulkDeleteNotifs, setBulkDeleteNotifs] = useState<AppNotification[] | null>(null);
   const [expandedNotifId, setExpandedNotifId] = useState<string | null>(null);
 
   const toggleExpandMobile = (notif: AppNotification) => {
@@ -1213,6 +1227,25 @@ export function NotificationsView({
   }, [filter, partitioned]);
 
   const unreadCount = partitioned.unreadCount;
+  const visibleIds = useMemo(() => visible.map((n) => n.id), [visible]);
+  const selection = useMemo(
+    () => getSelectionState(selectedIds, visibleIds),
+    [selectedIds, visibleIds]
+  );
+
+  useEffect(() => {
+    setSelectedIds((prev) => pruneSelection(prev, visibleIds));
+  }, [visibleIds]);
+
+  useEffect(() => {
+    if (visible.length === 0) setSelectMode(false);
+  }, [visible.length]);
+
+  const requestBulkDelete = () => {
+    const ids = getSelectedVisibleIds(selectedIds, visibleIds);
+    const target = visible.filter((n) => ids.includes(n.id));
+    if (target.length > 0) setBulkDeleteNotifs(target);
+  };
 
   return (
     <div>
@@ -1235,6 +1268,20 @@ export function NotificationsView({
                 ]}
               />
             </div>
+            {visible.length > 0 && (
+              <SelectToggleButton
+                active={selectMode || selection.count > 0}
+                label="Select"
+                onToggle={() => {
+                  if (selectMode || selection.count > 0) {
+                    setSelectMode(false);
+                    setSelectedIds(clearSelection());
+                  } else {
+                    setSelectMode(true);
+                  }
+                }}
+              />
+            )}
             {unreadCount > 0 && (
               <button
                 type="button"
@@ -1247,6 +1294,36 @@ export function NotificationsView({
           </div>
         }
       />
+
+      {visible.length > 0 && (selectMode || selection.count > 0) && (
+        <div className="mb-3 space-y-2">
+          {selection.count === 0 && (
+            <div className="flex items-center justify-between px-1 text-xs text-[#6B7280] dark:text-[#9CA3AF]">
+              <span>Select notifications to delete in bulk.</span>
+              <button
+                type="button"
+                onClick={() =>
+                  setSelectedIds((prev) => toggleSelectAllVisible(prev, visibleIds))
+                }
+                className="font-semibold text-[var(--accent)] hover:underline"
+              >
+                Select all ({visibleIds.length})
+              </button>
+            </div>
+          )}
+          <BulkActionBar
+            selectedCount={selection.count}
+            totalVisibleCount={visibleIds.length}
+            allVisibleSelected={selection.allVisibleSelected}
+            itemLabel="notification"
+            onToggleSelectAll={() =>
+              setSelectedIds((prev) => toggleSelectAllVisible(prev, visibleIds))
+            }
+            onClear={() => setSelectedIds(clearSelection())}
+            onDeleteSelected={requestBulkDelete}
+          />
+        </div>
+      )}
 
       {visible.length === 0 ? (
         <EmptyState
@@ -1285,13 +1362,28 @@ export function NotificationsView({
                       : 'rounded-[36px] bg-white dark:bg-[#1B1E25] border-black/[0.06] dark:border-white/[0.1] shadow-[0_10px_24px_-12px_rgba(15,23,42,0.16)]'
                   }`}
                 >
-                  <button
-                    type="button"
-                    aria-expanded={isExpanded}
-                    onClick={() => toggleExpandMobile(notif)}
-                    className="w-full px-3.5 py-3 flex items-center gap-3 text-left active:scale-[0.99] transition-transform"
-                  >
-                    <NotificationGlyphBadge category={notif.category} />
+                  <div className="w-full px-3.5 py-3 flex items-center gap-2.5 text-left">
+                    {(selectMode || selection.count > 0) && (
+                      <SelectionCheckbox
+                        size="sm"
+                        checked={selectedIds.has(notif.id)}
+                        ariaLabel={`Select notification "${notif.title}"`}
+                        onChange={() =>
+                          setSelectedIds((prev) => toggleSelectionId(prev, notif.id))
+                        }
+                      />
+                    )}
+                    <button
+                      type="button"
+                      aria-expanded={isExpanded}
+                      onClick={() =>
+                        selectMode || selection.count > 0
+                          ? setSelectedIds((prev) => toggleSelectionId(prev, notif.id))
+                          : toggleExpandMobile(notif)
+                      }
+                      className="flex-1 min-w-0 flex items-center gap-3 text-left active:scale-[0.99] transition-transform"
+                    >
+                      <NotificationGlyphBadge category={notif.category} />
                     <div className="min-w-0 flex-1">
                       <div className="flex items-center justify-between gap-2">
                         <h3 className="text-[14.5px] font-bold tracking-[-0.015em] text-[#0B0B0D] dark:text-white truncate">
@@ -1316,7 +1408,8 @@ export function NotificationsView({
                     >
                       <ChevronDown className="w-4 h-4" />
                     </motion.span>
-                  </button>
+                    </button>
+                  </div>
 
                   <AnimatePresence initial={false}>
                     {isExpanded && (
@@ -1384,14 +1477,30 @@ export function NotificationsView({
                 {/* Desktop Full-Width Notification Row */}
                 <div
                   className={`hidden md:flex rounded-[22px] p-4 sm:p-5 items-start justify-between gap-4 transition-colors group ${
-                    notif.read || notif.archived
-                      ? 'bg-[#EAECEF] dark:bg-[#1C1F26] border border-[#DFE3E8] dark:border-white/[0.08] opacity-85 hover:bg-[#E2E5EA] dark:hover:bg-[#22262E]'
-                      : 'bg-[#EAECEF] dark:bg-[#1C1F26] border border-[#DFE3E8] dark:border-white/[0.08] ring-1 ring-[var(--accent)]/20 hover:bg-[#E2E5EA] dark:hover:bg-[#22262E]'
+                    selectedIds.has(notif.id)
+                      ? 'bg-[#E2E6EC] dark:bg-[#232833] border border-[var(--accent)]/40'
+                      : notif.read || notif.archived
+                        ? 'bg-[#EAECEF] dark:bg-[#1C1F26] border border-[#DFE3E8] dark:border-white/[0.08] opacity-85 hover:bg-[#E2E5EA] dark:hover:bg-[#22262E]'
+                        : 'bg-[#EAECEF] dark:bg-[#1C1F26] border border-[#DFE3E8] dark:border-white/[0.08] ring-1 ring-[var(--accent)]/20 hover:bg-[#E2E5EA] dark:hover:bg-[#22262E]'
                   }`}
                 >
+                  {(selectMode || selection.count > 0) && (
+                    <SelectionCheckbox
+                      checked={selectedIds.has(notif.id)}
+                      ariaLabel={`Select notification "${notif.title}"`}
+                      className="mt-1.5"
+                      onChange={() =>
+                        setSelectedIds((prev) => toggleSelectionId(prev, notif.id))
+                      }
+                    />
+                  )}
                   <button
                     type="button"
-                    onClick={() => handleOpenNotification(notif)}
+                    onClick={() =>
+                      selectMode || selection.count > 0
+                        ? setSelectedIds((prev) => toggleSelectionId(prev, notif.id))
+                        : handleOpenNotification(notif)
+                    }
                     className="flex items-start gap-3.5 text-left flex-1 min-w-0 cursor-pointer"
                   >
                   {isSuperAdmin && matchedShop ? (
@@ -1498,13 +1607,47 @@ export function NotificationsView({
       )}
 
       <ConfirmDeleteModal
-        open={Boolean(deletingNotif)}
-        title="Delete Notification"
-        itemName={deletingNotif?.title}
-        description="This permanently removes this notification from your feed."
-        confirmLabel="Delete Notification"
-        onCancel={() => setDeletingNotif(null)}
+        open={Boolean(deletingNotif || bulkDeleteNotifs)}
+        title={
+          bulkDeleteNotifs && bulkDeleteNotifs.length > 1
+            ? 'Delete Selected Notifications'
+            : 'Delete Notification'
+        }
+        itemName={
+          deletingNotif?.title ||
+          (bulkDeleteNotifs?.length === 1 ? bulkDeleteNotifs[0].title : undefined)
+        }
+        itemCount={bulkDeleteNotifs?.length}
+        itemPreview={bulkDeleteNotifs?.map((n) => n.title)}
+        description={
+          bulkDeleteNotifs && bulkDeleteNotifs.length > 1
+            ? 'All selected notifications will be permanently removed from your feed.'
+            : 'This permanently removes this notification from your feed.'
+        }
+        confirmLabel={
+          bulkDeleteNotifs && bulkDeleteNotifs.length > 1
+            ? `Delete ${bulkDeleteNotifs.length} Notifications`
+            : 'Delete Notification'
+        }
+        onCancel={() => {
+          setDeletingNotif(null);
+          setBulkDeleteNotifs(null);
+        }}
         onConfirm={async () => {
+          if (bulkDeleteNotifs && bulkDeleteNotifs.length > 0) {
+            const res = await runBulkDelete(
+              bulkDeleteNotifs.map((n) => n.id),
+              (id) => deleteNotification(id)
+            );
+            setSelectedIds(clearSelection());
+            setSelectMode(false);
+            if (res.failed > 0) {
+              notifyToast('error', `Deleted ${res.succeeded}, failed to delete ${res.failed}.`);
+            } else {
+              notifyToast('success', `Deleted ${res.succeeded} notification${res.succeeded === 1 ? '' : 's'}.`);
+            }
+            return;
+          }
           if (deletingNotif) {
             await deleteNotification(deletingNotif.id);
           }

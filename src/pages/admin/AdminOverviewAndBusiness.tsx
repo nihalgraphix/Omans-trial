@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   Area,
   AreaChart,
@@ -70,6 +70,16 @@ import {
 import { ExpandableMobileCard } from '../../components/ui/ExpandableMobileCard';
 import { resolveEffectiveAvatarUrl } from '../../utils/profileUtils';
 import { ConfirmDeleteModal } from '../../components/ui/ConfirmDeleteModal';
+import { BulkActionBar, SelectToggleButton, SelectionCheckbox } from '../../components/ui/BulkActionBar';
+import {
+  clearSelection,
+  getSelectedVisibleIds,
+  getSelectionState,
+  pruneSelection,
+  runBulkDelete,
+  toggleSelectAllVisible,
+  toggleSelectionId,
+} from '../../utils/bulkSelection';
 import { OrderProductsPopup } from '../../components/admin/OrderProductsPopup';
 import { getChartPalette } from '../../utils/themeColor';
 import {
@@ -1271,14 +1281,40 @@ export function OfflineBusinessView() {
     updateExpense,
     reverseExpense,
     deleteExpense,
+    notifyToast,
   } = useApp();
 
   const [saleModalOpen, setSaleModalOpen] = useState(false);
   const [expModalOpen, setExpModalOpen] = useState(false);
   const [editingSale, setEditingSale] = useState<OfflineSale | null>(null);
   const [deleteSaleTarget, setDeleteSaleTarget] = useState<OfflineSale | null>(null);
+  const [selectSaleMode, setSelectSaleMode] = useState(false);
+  const [selectedSaleIds, setSelectedSaleIds] = useState<Set<string>>(() => clearSelection());
+  const [bulkDeleteSales, setBulkDeleteSales] = useState<OfflineSale[] | null>(null);
   const [editingExp, setEditingExp] = useState<Expense | null>(null);
   const [deleteExpTarget, setDeleteExpTarget] = useState<Expense | null>(null);
+  const [selectExpMode, setSelectExpMode] = useState(false);
+  const [selectedExpIds, setSelectedExpIds] = useState<Set<string>>(() => clearSelection());
+  const [bulkDeleteExpenses, setBulkDeleteExpenses] = useState<Expense[] | null>(null);
+
+  const visibleSaleIds = useMemo(() => offlineSales.map((s) => s.id), [offlineSales]);
+  const saleSelection = useMemo(
+    () => getSelectionState(selectedSaleIds, visibleSaleIds),
+    [selectedSaleIds, visibleSaleIds]
+  );
+  const visibleExpIds = useMemo(() => expenses.map((e) => e.id), [expenses]);
+  const expSelection = useMemo(
+    () => getSelectionState(selectedExpIds, visibleExpIds),
+    [selectedExpIds, visibleExpIds]
+  );
+
+  useEffect(() => {
+    setSelectedSaleIds((prev) => pruneSelection(prev, visibleSaleIds));
+  }, [visibleSaleIds]);
+
+  useEffect(() => {
+    setSelectedExpIds((prev) => pruneSelection(prev, visibleExpIds));
+  }, [visibleExpIds]);
   const [customerName, setCustomerName] = useState('');
   const [customerPhone, setCustomerPhone] = useState('');
   const [saleLines, setSaleLines] = useState<OfflineSaleDraftLine[]>([]);
@@ -1547,8 +1583,57 @@ export function OfflineBusinessView() {
       </div>
 
       {/* Offline Sales Table */}
-      <div className="card-shell p-6">
-        <h2 className="text-base font-semibold mb-4">Manual Offline Sales</h2>
+      <div className="card-shell p-6 space-y-3">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h2 className="text-base font-semibold">Manual Offline Sales</h2>
+          {offlineSales.length > 0 && (
+            <div className="flex items-center gap-2">
+              <SelectToggleButton
+                active={selectSaleMode || saleSelection.count > 0}
+                label="Select"
+                onToggle={() => {
+                  if (selectSaleMode || saleSelection.count > 0) {
+                    setSelectSaleMode(false);
+                    setSelectedSaleIds(clearSelection());
+                  } else {
+                    setSelectSaleMode(true);
+                  }
+                }}
+              />
+              {(selectSaleMode || saleSelection.count > 0) && (
+                <button
+                  type="button"
+                  onClick={() =>
+                    setSelectedSaleIds((prev) =>
+                      toggleSelectAllVisible(prev, visibleSaleIds)
+                    )
+                  }
+                  className="text-xs font-semibold text-[var(--accent)] hover:underline whitespace-nowrap"
+                >
+                  {saleSelection.allVisibleSelected
+                    ? 'Deselect all'
+                    : `Select all (${visibleSaleIds.length})`}
+                </button>
+              )}
+            </div>
+          )}
+        </div>
+        <BulkActionBar
+          compact
+          selectedCount={saleSelection.count}
+          totalVisibleCount={visibleSaleIds.length}
+          allVisibleSelected={saleSelection.allVisibleSelected}
+          itemLabel="sale"
+          onToggleSelectAll={() =>
+            setSelectedSaleIds((prev) => toggleSelectAllVisible(prev, visibleSaleIds))
+          }
+          onClear={() => setSelectedSaleIds(clearSelection())}
+          onDeleteSelected={() => {
+            const ids = getSelectedVisibleIds(selectedSaleIds, visibleSaleIds);
+            const targets = offlineSales.filter((s) => ids.includes(s.id));
+            if (targets.length > 0) setBulkDeleteSales(targets);
+          }}
+        />
         {offlineSales.length === 0 ? (
           <EmptyState title="No offline sales logged" description="Record counter or warehouse pickup sales here." />
         ) : (
@@ -1584,6 +1669,16 @@ export function OfflineBusinessView() {
                 ]}
                 actions={
                   <>
+                    {(selectSaleMode || saleSelection.count > 0) && (
+                      <SelectionCheckbox
+                        size="sm"
+                        checked={selectedSaleIds.has(s.id)}
+                        ariaLabel={`Select offline sale ${s.transactionId}`}
+                        onChange={() =>
+                          setSelectedSaleIds((prev) => toggleSelectionId(prev, s.id))
+                        }
+                      />
+                    )}
                     <button
                       type="button"
                       onClick={() => {
@@ -1638,7 +1733,21 @@ export function OfflineBusinessView() {
               <tbody className="divide-y divide-[#E9EBEF] dark:divide-[#30333A]">
                 {offlineSales.map((s) => (
                   <tr key={s.id} className={s.reversed ? 'opacity-50 line-through' : ''}>
-                    <td className="py-3 font-mono-num text-xs font-semibold align-top">{s.transactionId}</td>
+                    <td className="py-3 font-mono-num text-xs font-semibold align-top">
+                      <div className="flex items-center gap-2">
+                        {(selectSaleMode || saleSelection.count > 0) && (
+                          <SelectionCheckbox
+                            size="sm"
+                            checked={selectedSaleIds.has(s.id)}
+                            ariaLabel={`Select offline sale ${s.transactionId}`}
+                            onChange={() =>
+                              setSelectedSaleIds((prev) => toggleSelectionId(prev, s.id))
+                            }
+                          />
+                        )}
+                        <span>{s.transactionId}</span>
+                      </div>
+                    </td>
                     <td className="py-3 text-xs text-[#858B95] align-top whitespace-nowrap">{new Date(s.createdAt).toLocaleDateString('en-IN')}</td>
                     <td className="py-3 align-top">
                       <div className="font-medium flex items-center gap-2 flex-wrap">
@@ -1721,8 +1830,55 @@ export function OfflineBusinessView() {
       </div>
 
       {/* Expenses Table */}
-      <div className="card-shell p-6">
-        <h2 className="text-base font-semibold mb-4">Logged Business Expenses</h2>
+      <div className="card-shell p-6 space-y-3">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h2 className="text-base font-semibold">Logged Business Expenses</h2>
+          {expenses.length > 0 && (
+            <div className="flex items-center gap-2">
+              <SelectToggleButton
+                active={selectExpMode || expSelection.count > 0}
+                label="Select"
+                onToggle={() => {
+                  if (selectExpMode || expSelection.count > 0) {
+                    setSelectExpMode(false);
+                    setSelectedExpIds(clearSelection());
+                  } else {
+                    setSelectExpMode(true);
+                  }
+                }}
+              />
+              {(selectExpMode || expSelection.count > 0) && (
+                <button
+                  type="button"
+                  onClick={() =>
+                    setSelectedExpIds((prev) => toggleSelectAllVisible(prev, visibleExpIds))
+                  }
+                  className="text-xs font-semibold text-[var(--accent)] hover:underline whitespace-nowrap"
+                >
+                  {expSelection.allVisibleSelected
+                    ? 'Deselect all'
+                    : `Select all (${visibleExpIds.length})`}
+                </button>
+              )}
+            </div>
+          )}
+        </div>
+        <BulkActionBar
+          compact
+          selectedCount={expSelection.count}
+          totalVisibleCount={visibleExpIds.length}
+          allVisibleSelected={expSelection.allVisibleSelected}
+          itemLabel="expense"
+          onToggleSelectAll={() =>
+            setSelectedExpIds((prev) => toggleSelectAllVisible(prev, visibleExpIds))
+          }
+          onClear={() => setSelectedExpIds(clearSelection())}
+          onDeleteSelected={() => {
+            const ids = getSelectedVisibleIds(selectedExpIds, visibleExpIds);
+            const targets = expenses.filter((e) => ids.includes(e.id));
+            if (targets.length > 0) setBulkDeleteExpenses(targets);
+          }}
+        />
         <div className="md:hidden space-y-2.5">
           {expenses.map((e, idx) => (
             <ExpandableMobileCard
@@ -1742,6 +1898,16 @@ export function OfflineBusinessView() {
               ]}
               actions={
                 <>
+                  {(selectExpMode || expSelection.count > 0) && (
+                    <SelectionCheckbox
+                      size="sm"
+                      checked={selectedExpIds.has(e.id)}
+                      ariaLabel={`Select expense ${e.transactionId}`}
+                      onChange={() =>
+                        setSelectedExpIds((prev) => toggleSelectionId(prev, e.id))
+                      }
+                    />
+                  )}
                   <button
                     type="button"
                     onClick={() => {
@@ -1795,7 +1961,21 @@ export function OfflineBusinessView() {
             <tbody className="divide-y divide-[#E9EBEF] dark:divide-[#30333A]">
               {expenses.map((e) => (
                 <tr key={e.id} className={e.reversed ? 'opacity-50 line-through' : ''}>
-                  <td className="py-3 font-mono-num text-xs font-semibold">{e.transactionId}</td>
+                  <td className="py-3 font-mono-num text-xs font-semibold">
+                    <div className="flex items-center gap-2">
+                      {(selectExpMode || expSelection.count > 0) && (
+                        <SelectionCheckbox
+                          size="sm"
+                          checked={selectedExpIds.has(e.id)}
+                          ariaLabel={`Select expense ${e.transactionId}`}
+                          onChange={() =>
+                            setSelectedExpIds((prev) => toggleSelectionId(prev, e.id))
+                          }
+                        />
+                      )}
+                      <span>{e.transactionId}</span>
+                    </div>
+                  </td>
                   <td className="py-3 font-medium">{e.category}</td>
                   <td className="py-3 text-xs capitalize text-[#858B95]">{e.source}</td>
                   <td className="py-3 text-xs text-[#858B95]">{e.description}</td>
@@ -2238,23 +2418,99 @@ export function OfflineBusinessView() {
       </Modal>
 
       <ConfirmDeleteModal
-        open={Boolean(deleteSaleTarget)}
-        title="Delete Offline Sale"
-        itemName={deleteSaleTarget ? `${deleteSaleTarget.transactionId} · ${deleteSaleTarget.customerName}` : undefined}
-        description="This permanently removes this offline sale from your revenue and accounting records."
-        onCancel={() => setDeleteSaleTarget(null)}
+        open={Boolean(deleteSaleTarget || bulkDeleteSales)}
+        title={
+          bulkDeleteSales && bulkDeleteSales.length > 1
+            ? 'Delete Selected Offline Sales'
+            : 'Delete Offline Sale'
+        }
+        itemName={
+          deleteSaleTarget
+            ? `${deleteSaleTarget.transactionId} · ${deleteSaleTarget.customerName}`
+            : bulkDeleteSales?.length === 1
+              ? `${bulkDeleteSales[0].transactionId} · ${bulkDeleteSales[0].customerName}`
+              : undefined
+        }
+        itemCount={bulkDeleteSales?.length}
+        itemPreview={bulkDeleteSales?.map((s) => `${s.transactionId} · ${s.customerName}`)}
+        description={
+          bulkDeleteSales && bulkDeleteSales.length > 1
+            ? 'All selected offline sales will be permanently removed from your revenue and accounting records.'
+            : 'This permanently removes this offline sale from your revenue and accounting records.'
+        }
+        confirmLabel={
+          bulkDeleteSales && bulkDeleteSales.length > 1
+            ? `Delete ${bulkDeleteSales.length} Sales`
+            : 'Delete Permanently'
+        }
+        onCancel={() => {
+          setDeleteSaleTarget(null);
+          setBulkDeleteSales(null);
+        }}
         onConfirm={async () => {
+          if (bulkDeleteSales && bulkDeleteSales.length > 0) {
+            const res = await runBulkDelete(
+              bulkDeleteSales.map((s) => s.id),
+              (id) => deleteOfflineSale(id)
+            );
+            setSelectedSaleIds(clearSelection());
+            setSelectSaleMode(false);
+            if (res.failed > 0) {
+              notifyToast('error', `Deleted ${res.succeeded}, failed to delete ${res.failed}.`);
+            } else {
+              notifyToast('success', `Deleted ${res.succeeded} offline sale${res.succeeded === 1 ? '' : 's'}.`);
+            }
+            return;
+          }
           if (deleteSaleTarget) await deleteOfflineSale(deleteSaleTarget.id);
         }}
       />
 
       <ConfirmDeleteModal
-        open={Boolean(deleteExpTarget)}
-        title="Delete Business Expense"
-        itemName={deleteExpTarget ? `${deleteExpTarget.transactionId} · ${deleteExpTarget.category}` : undefined}
-        description="This permanently removes this expense record and recalculates your net profit."
-        onCancel={() => setDeleteExpTarget(null)}
+        open={Boolean(deleteExpTarget || bulkDeleteExpenses)}
+        title={
+          bulkDeleteExpenses && bulkDeleteExpenses.length > 1
+            ? 'Delete Selected Business Expenses'
+            : 'Delete Business Expense'
+        }
+        itemName={
+          deleteExpTarget
+            ? `${deleteExpTarget.transactionId} · ${deleteExpTarget.category}`
+            : bulkDeleteExpenses?.length === 1
+              ? `${bulkDeleteExpenses[0].transactionId} · ${bulkDeleteExpenses[0].category}`
+              : undefined
+        }
+        itemCount={bulkDeleteExpenses?.length}
+        itemPreview={bulkDeleteExpenses?.map((e) => `${e.transactionId} · ${e.category}`)}
+        description={
+          bulkDeleteExpenses && bulkDeleteExpenses.length > 1
+            ? 'All selected expense records will be permanently removed and your net profit will be recalculated.'
+            : 'This permanently removes this expense record and recalculates your net profit.'
+        }
+        confirmLabel={
+          bulkDeleteExpenses && bulkDeleteExpenses.length > 1
+            ? `Delete ${bulkDeleteExpenses.length} Expenses`
+            : 'Delete Permanently'
+        }
+        onCancel={() => {
+          setDeleteExpTarget(null);
+          setBulkDeleteExpenses(null);
+        }}
         onConfirm={async () => {
+          if (bulkDeleteExpenses && bulkDeleteExpenses.length > 0) {
+            const res = await runBulkDelete(
+              bulkDeleteExpenses.map((e) => e.id),
+              (id) => deleteExpense(id)
+            );
+            setSelectedExpIds(clearSelection());
+            setSelectExpMode(false);
+            if (res.failed > 0) {
+              notifyToast('error', `Deleted ${res.succeeded}, failed to delete ${res.failed}.`);
+            } else {
+              notifyToast('success', `Deleted ${res.succeeded} expense${res.succeeded === 1 ? '' : 's'}.`);
+            }
+            return;
+          }
           if (deleteExpTarget) await deleteExpense(deleteExpTarget.id);
         }}
       />

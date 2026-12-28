@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   ArrowDown,
   ArrowUp,
@@ -27,6 +27,16 @@ import { DailyDeliveryPlanPanel } from '../../components/admin/DailyDeliveryPlan
 import { EmptyState, Modal, SectionHeader, StatCard, StatusText, UserAvatar } from '../../components/ui/Primitives';
 import { ExpandableMobileCard } from '../../components/ui/ExpandableMobileCard';
 import { ConfirmDeleteModal } from '../../components/ui/ConfirmDeleteModal';
+import { BulkActionBar, SelectToggleButton, SelectionCheckbox } from '../../components/ui/BulkActionBar';
+import {
+  clearSelection,
+  getSelectedVisibleIds,
+  getSelectionState,
+  pruneSelection,
+  runBulkDelete,
+  toggleSelectAllVisible,
+  toggleSelectionId,
+} from '../../utils/bulkSelection';
 
 const ASSIGNABLE_ROLES: UserRole[] = ['shop', 'retail_partner', 'vip_shop', 'distributor'];
 
@@ -37,11 +47,14 @@ export function AdminShopsView({
   onOpenChat: (shopId: string) => void;
   onOpenLedger: (shopId: string) => void;
 }) {
-  const { users, orders, shopLedgers, products, settings, adminUpdateShop, adminDeleteShop } = useApp();
+  const { users, orders, shopLedgers, products, settings, adminUpdateShop, adminDeleteShop, notifyToast } = useApp();
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState<'all' | AccountStatus>('all');
   const [selectedShop, setSelectedShop] = useState<UserProfile | null>(null);
   const [deletingShop, setDeletingShop] = useState<UserProfile | null>(null);
+  const [selectShopMode, setSelectShopMode] = useState(false);
+  const [selectedShopIds, setSelectedShopIds] = useState<Set<string>>(() => clearSelection());
+  const [bulkDeleteShops, setBulkDeleteShops] = useState<UserProfile[] | null>(null);
   const [mapPreviewShop, setMapPreviewShop] = useState<UserProfile | null>(null);
 
   // Edit form state inside modal
@@ -97,6 +110,16 @@ export function AdminShopsView({
       );
     });
   }, [shops, search, statusFilter]);
+
+  const visibleShopIds = useMemo(() => filteredShops.map((s) => s.uid), [filteredShops]);
+  const shopSelection = useMemo(
+    () => getSelectionState(selectedShopIds, visibleShopIds),
+    [selectedShopIds, visibleShopIds]
+  );
+
+  useEffect(() => {
+    setSelectedShopIds((prev) => pruneSelection(prev, visibleShopIds));
+  }, [visibleShopIds]);
 
   const openShopModal = (shop: UserProfile) => {
     setSelectedShop(shop);
@@ -222,6 +245,60 @@ export function AdminShopsView({
           </div>
         </div>
 
+        {filteredShops.length > 0 && (
+          <div className="space-y-2">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <SelectToggleButton
+                  active={selectShopMode || shopSelection.count > 0}
+                  label="Select Shops"
+                  onToggle={() => {
+                    if (selectShopMode || shopSelection.count > 0) {
+                      setSelectShopMode(false);
+                      setSelectedShopIds(clearSelection());
+                    } else {
+                      setSelectShopMode(true);
+                    }
+                  }}
+                />
+                {(selectShopMode || shopSelection.count > 0) && (
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setSelectedShopIds((prev) =>
+                        toggleSelectAllVisible(prev, visibleShopIds)
+                      )
+                    }
+                    className="text-xs font-semibold text-[var(--accent)] hover:underline whitespace-nowrap"
+                  >
+                    {shopSelection.allVisibleSelected
+                      ? 'Deselect all'
+                      : `Select all (${visibleShopIds.length})`}
+                  </button>
+                )}
+              </div>
+            </div>
+            <BulkActionBar
+              compact
+              selectedCount={shopSelection.count}
+              totalVisibleCount={visibleShopIds.length}
+              allVisibleSelected={shopSelection.allVisibleSelected}
+              itemLabel="shop"
+              onToggleSelectAll={() =>
+                setSelectedShopIds((prev) =>
+                  toggleSelectAllVisible(prev, visibleShopIds)
+                )
+              }
+              onClear={() => setSelectedShopIds(clearSelection())}
+              onDeleteSelected={() => {
+                const ids = getSelectedVisibleIds(selectedShopIds, visibleShopIds);
+                const targets = filteredShops.filter((s) => ids.includes(s.uid));
+                if (targets.length > 0) setBulkDeleteShops(targets);
+              }}
+            />
+          </div>
+        )}
+
         {filteredShops.length === 0 ? (
           <EmptyState
             title="No shops match this filter"
@@ -236,6 +313,16 @@ export function AdminShopsView({
                   <div key={shop.uid} className="py-3.5 first:pt-0 last:pb-0 space-y-2.5">
                     <div className="flex items-start justify-between gap-2">
                       <div className="flex items-center gap-2.5 min-w-0">
+                        {(selectShopMode || shopSelection.count > 0) && (
+                          <SelectionCheckbox
+                            size="sm"
+                            checked={selectedShopIds.has(shop.uid)}
+                            ariaLabel={`Select shop ${shop.shopName || shop.fullName}`}
+                            onChange={() =>
+                              setSelectedShopIds((prev) => toggleSelectionId(prev, shop.uid))
+                            }
+                          />
+                        )}
                         <UserAvatar
                           src={resolveEffectiveAvatarUrl(shop)}
                           name={shop.shopName || shop.fullName}
@@ -338,6 +425,16 @@ export function AdminShopsView({
                     <tr key={shop.uid} className="hover:bg-[#F7F8FA]/70 dark:hover:bg-[#22252B]/40">
                       <td className="py-3.5 pr-4">
                         <div className="flex items-center gap-3">
+                          {(selectShopMode || shopSelection.count > 0) && (
+                            <SelectionCheckbox
+                              size="sm"
+                              checked={selectedShopIds.has(shop.uid)}
+                              ariaLabel={`Select shop ${shop.shopName || shop.fullName}`}
+                              onChange={() =>
+                                setSelectedShopIds((prev) => toggleSelectionId(prev, shop.uid))
+                              }
+                            />
+                          )}
                           <UserAvatar
                             src={resolveEffectiveAvatarUrl(shop)}
                             name={shop.shopName || shop.fullName}
@@ -707,13 +804,50 @@ export function AdminShopsView({
       </Modal>
 
       <ConfirmDeleteModal
-        open={Boolean(deletingShop)}
-        title="Delete Shop Account"
-        itemName={deletingShop ? `${deletingShop.shopName || deletingShop.fullName} (${deletingShop.email})` : undefined}
-        description="This permanently removes the shop profile document from Firestore. Historical orders remain in the archive unless deleted separately."
-        confirmLabel="Delete Shop"
-        onCancel={() => setDeletingShop(null)}
+        open={Boolean(deletingShop || bulkDeleteShops)}
+        title={
+          bulkDeleteShops && bulkDeleteShops.length > 1
+            ? 'Delete Selected Shop Accounts'
+            : 'Delete Shop Account'
+        }
+        itemName={
+          deletingShop
+            ? `${deletingShop.shopName || deletingShop.fullName} (${deletingShop.email})`
+            : bulkDeleteShops?.length === 1
+              ? `${bulkDeleteShops[0].shopName || bulkDeleteShops[0].fullName} (${bulkDeleteShops[0].email})`
+              : undefined
+        }
+        itemCount={bulkDeleteShops?.length}
+        itemPreview={bulkDeleteShops?.map((s) => `${s.shopName || s.fullName} (${s.email})`)}
+        description={
+          bulkDeleteShops && bulkDeleteShops.length > 1
+            ? 'All selected shop profile documents will be permanently removed from Firestore. Historical orders remain in the archive unless deleted separately.'
+            : 'This permanently removes the shop profile document from Firestore. Historical orders remain in the archive unless deleted separately.'
+        }
+        confirmLabel={
+          bulkDeleteShops && bulkDeleteShops.length > 1
+            ? `Delete ${bulkDeleteShops.length} Shops`
+            : 'Delete Shop'
+        }
+        onCancel={() => {
+          setDeletingShop(null);
+          setBulkDeleteShops(null);
+        }}
         onConfirm={async () => {
+          if (bulkDeleteShops && bulkDeleteShops.length > 0) {
+            const res = await runBulkDelete(
+              bulkDeleteShops.map((s) => s.uid),
+              (uid) => adminDeleteShop(uid)
+            );
+            setSelectedShopIds(clearSelection());
+            setSelectShopMode(false);
+            if (res.failed > 0) {
+              notifyToast('error', `Deleted ${res.succeeded}, failed to delete ${res.failed}.`);
+            } else {
+              notifyToast('success', `Deleted ${res.succeeded} shop${res.succeeded === 1 ? '' : 's'}.`);
+            }
+            return;
+          }
           if (deletingShop) {
             await adminDeleteShop(deletingShop.uid);
           }
@@ -782,8 +916,21 @@ export function AdminDeliveryRoutesView() {
   const [editRouteNotes, setEditRouteNotes] = useState('');
   const [savingEditRoute, setSavingEditRoute] = useState(false);
   const [deletingRoute, setDeletingRoute] = useState<DeliveryRoute | null>(null);
+  const [selectRouteMode, setSelectRouteMode] = useState(false);
+  const [selectedRouteIds, setSelectedRouteIds] = useState<Set<string>>(() => clearSelection());
+  const [bulkDeleteRoutes, setBulkDeleteRoutes] = useState<DeliveryRoute[] | null>(null);
   const [activeStopKey, setActiveStopKey] = useState<string | null>(null);
   const [inspectingRoute, setInspectingRoute] = useState<DeliveryRoute | null>(null);
+
+  const visibleRouteIds = useMemo(() => deliveryRoutes.map((r) => r.id), [deliveryRoutes]);
+  const routeSelection = useMemo(
+    () => getSelectionState(selectedRouteIds, visibleRouteIds),
+    [selectedRouteIds, visibleRouteIds]
+  );
+
+  useEffect(() => {
+    setSelectedRouteIds((prev) => pruneSelection(prev, visibleRouteIds));
+  }, [visibleRouteIds]);
 
   const rebuildStopsFromSelection = (ids: string[], optimize = true) => {
     const chosen = dispatchableOrders.filter((o) => ids.includes(o.id));
@@ -1108,7 +1255,56 @@ export function AdminDeliveryRoutesView() {
 
       {/* Saved Routes & Settlements */}
       <div className="card-shell p-5 space-y-4">
-        <h3 className="text-base font-semibold">Active & Completed Delivery Routes</h3>
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h3 className="text-base font-semibold">Active & Completed Delivery Routes</h3>
+          {deliveryRoutes.length > 0 && (
+            <div className="flex items-center gap-2">
+              <SelectToggleButton
+                active={selectRouteMode || routeSelection.count > 0}
+                label="Select Routes"
+                onToggle={() => {
+                  if (selectRouteMode || routeSelection.count > 0) {
+                    setSelectRouteMode(false);
+                    setSelectedRouteIds(clearSelection());
+                  } else {
+                    setSelectRouteMode(true);
+                  }
+                }}
+              />
+              {(selectRouteMode || routeSelection.count > 0) && (
+                <button
+                  type="button"
+                  onClick={() =>
+                    setSelectedRouteIds((prev) =>
+                      toggleSelectAllVisible(prev, visibleRouteIds)
+                    )
+                  }
+                  className="text-xs font-semibold text-[var(--accent)] hover:underline whitespace-nowrap"
+                >
+                  {routeSelection.allVisibleSelected
+                    ? 'Deselect all'
+                    : `Select all (${visibleRouteIds.length})`}
+                </button>
+              )}
+            </div>
+          )}
+        </div>
+        <BulkActionBar
+          compact
+          selectedCount={routeSelection.count}
+          totalVisibleCount={visibleRouteIds.length}
+          allVisibleSelected={routeSelection.allVisibleSelected}
+          itemLabel="route"
+          onToggleSelectAll={() =>
+            setSelectedRouteIds((prev) => toggleSelectAllVisible(prev, visibleRouteIds))
+          }
+          onClear={() => setSelectedRouteIds(clearSelection())}
+          onDeleteSelected={() => {
+            const ids = getSelectedVisibleIds(selectedRouteIds, visibleRouteIds);
+            const targets = deliveryRoutes.filter((r) => ids.includes(r.id));
+            if (targets.length > 0) setBulkDeleteRoutes(targets);
+          }}
+        />
         {deliveryRoutes.length === 0 ? (
           <EmptyState
             title="No routes created yet"
@@ -1155,6 +1351,16 @@ export function AdminDeliveryRoutesView() {
                   ]}
                   actions={
                     <>
+                      {(selectRouteMode || routeSelection.count > 0) && (
+                        <SelectionCheckbox
+                          size="sm"
+                          checked={selectedRouteIds.has(rt.id)}
+                          ariaLabel={`Select route ${rt.routeName}`}
+                          onChange={() =>
+                            setSelectedRouteIds((prev) => toggleSelectionId(prev, rt.id))
+                          }
+                        />
+                      )}
                       <button
                         type="button"
                         onClick={() => setInspectingRoute(rt)}
@@ -1220,9 +1426,23 @@ export function AdminDeliveryRoutesView() {
                   return (
                     <tr key={rt.id}>
                       <td className="py-3.5 pr-4">
-                        <div className="font-medium">{rt.routeName}</div>
-                        <div className="text-xs text-[#858B95]">
-                          Driver: {rt.driverName}
+                        <div className="flex items-center gap-2.5">
+                          {(selectRouteMode || routeSelection.count > 0) && (
+                            <SelectionCheckbox
+                              size="sm"
+                              checked={selectedRouteIds.has(rt.id)}
+                              ariaLabel={`Select route ${rt.routeName}`}
+                              onChange={() =>
+                                setSelectedRouteIds((prev) => toggleSelectionId(prev, rt.id))
+                              }
+                            />
+                          )}
+                          <div>
+                            <div className="font-medium">{rt.routeName}</div>
+                            <div className="text-xs text-[#858B95]">
+                              Driver: {rt.driverName}
+                            </div>
+                          </div>
                         </div>
                       </td>
                       <td className="py-3.5 pr-4 text-xs font-mono-num">
@@ -1514,13 +1734,50 @@ export function AdminDeliveryRoutesView() {
       </Modal>
 
       <ConfirmDeleteModal
-        open={Boolean(deletingRoute)}
-        title="Delete Delivery Route"
-        itemName={deletingRoute ? `${deletingRoute.routeName} · Driver: ${deletingRoute.driverName}` : undefined}
-        description="This permanently deletes the saved delivery route manifest from Firestore."
-        confirmLabel="Delete Route"
-        onCancel={() => setDeletingRoute(null)}
+        open={Boolean(deletingRoute || bulkDeleteRoutes)}
+        title={
+          bulkDeleteRoutes && bulkDeleteRoutes.length > 1
+            ? 'Delete Selected Delivery Routes'
+            : 'Delete Delivery Route'
+        }
+        itemName={
+          deletingRoute
+            ? `${deletingRoute.routeName} · Driver: ${deletingRoute.driverName}`
+            : bulkDeleteRoutes?.length === 1
+              ? `${bulkDeleteRoutes[0].routeName} · Driver: ${bulkDeleteRoutes[0].driverName}`
+              : undefined
+        }
+        itemCount={bulkDeleteRoutes?.length}
+        itemPreview={bulkDeleteRoutes?.map((r) => `${r.routeName} · Driver: ${r.driverName}`)}
+        description={
+          bulkDeleteRoutes && bulkDeleteRoutes.length > 1
+            ? 'All selected delivery route manifests will be permanently deleted from Firestore.'
+            : 'This permanently deletes the saved delivery route manifest from Firestore.'
+        }
+        confirmLabel={
+          bulkDeleteRoutes && bulkDeleteRoutes.length > 1
+            ? `Delete ${bulkDeleteRoutes.length} Routes`
+            : 'Delete Route'
+        }
+        onCancel={() => {
+          setDeletingRoute(null);
+          setBulkDeleteRoutes(null);
+        }}
         onConfirm={async () => {
+          if (bulkDeleteRoutes && bulkDeleteRoutes.length > 0) {
+            const res = await runBulkDelete(
+              bulkDeleteRoutes.map((r) => r.id),
+              (id) => deleteDeliveryRoute(id)
+            );
+            setSelectedRouteIds(clearSelection());
+            setSelectRouteMode(false);
+            if (res.failed > 0) {
+              notifyToast('error', `Deleted ${res.succeeded}, failed to delete ${res.failed}.`);
+            } else {
+              notifyToast('success', `Deleted ${res.succeeded} route${res.succeeded === 1 ? '' : 's'}.`);
+            }
+            return;
+          }
           if (deletingRoute) {
             await deleteDeliveryRoute(deletingRoute.id);
           }
