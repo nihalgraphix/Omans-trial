@@ -26,6 +26,7 @@ import {
   deleteQuickReminder,
   filterAndSortNoteDocs,
   filterAndSortReminders,
+  getNoteColorOption,
   getQuickNotesStorageKey,
   getTodayDateKey,
   isReminderDueToday,
@@ -33,6 +34,7 @@ import {
   MAX_NOTE_TITLE_LENGTH,
   MAX_NOTEPAD_LENGTH,
   MAX_REMINDER_LENGTH,
+  mergeQuickNotesStates,
   NOTE_COLOR_OPTIONS,
   parseQuickNotesState,
   REMINDER_CATEGORY_OPTIONS,
@@ -76,7 +78,7 @@ function getPriorityBadgeClass(priority: ReminderPriority): string {
 }
 
 function getColorDotClass(color: NoteColorTag): string {
-  return NOTE_COLOR_OPTIONS.find((opt) => opt.id === color)?.dotClass ?? 'bg-[#64748B]';
+  return getNoteColorOption(color).dotClass;
 }
 
 function formatDueLabel(dueDate: string, todayKey: string): string {
@@ -105,17 +107,20 @@ export function QuickNotesWidget({
   const [draftPriority, setDraftPriority] = useState<ReminderPriority>('medium');
   const [draftCategory, setDraftCategory] = useState<ReminderCategory>('general');
   const [draftDueDate, setDraftDueDate] = useState('');
+  const [draftColor, setDraftColor] = useState<NoteColorTag>('slate');
   const [draftPinned, setDraftPinned] = useState(false);
   const [showComposerMeta, setShowComposerMeta] = useState(false);
 
   // Task filters & inline editing
   const [taskFilter, setTaskFilter] = useState<ReminderFilter>('all');
   const [taskCategoryFilter, setTaskCategoryFilter] = useState<ReminderCategory | 'all'>('all');
+  const [taskColorFilter, setTaskColorFilter] = useState<NoteColorTag | 'all'>('all');
   const [taskSearch, setTaskSearch] = useState('');
   const [editingTaskId, setEditingTaskId] = useState<string | null>(null);
   const [editingTaskText, setEditingTaskText] = useState('');
   const [editingTaskPriority, setEditingTaskPriority] = useState<ReminderPriority>('medium');
   const [editingTaskCategory, setEditingTaskCategory] = useState<ReminderCategory>('general');
+  const [editingTaskColor, setEditingTaskColor] = useState<NoteColorTag>('slate');
   const [editingTaskDueDate, setEditingTaskDueDate] = useState('');
   const [editingTaskPinned, setEditingTaskPinned] = useState(false);
 
@@ -140,8 +145,21 @@ export function QuickNotesWidget({
 
   useEffect(() => {
     if (loadedKeyRef.current !== storageKey) {
+      const prevKey = loadedKeyRef.current;
       loadedKeyRef.current = storageKey;
-      const loaded = readStoredNotes(storageKey);
+      const guestKey = getQuickNotesStorageKey(null);
+      let loaded = readStoredNotes(storageKey);
+      if (prevKey === guestKey && storageKey !== guestKey) {
+        const guestState = readStoredNotes(guestKey);
+        if (
+          guestState.reminders.length > 0 ||
+          guestState.notes.some(
+            (n) => n.title.trim() !== 'Daily Scratchpad' || n.content.trim().length > 0
+          )
+        ) {
+          loaded = mergeQuickNotesStates(loaded, guestState);
+        }
+      }
       setState(loaded);
       setActiveNoteId(loaded.notes[0]?.id ?? null);
       setDraft('');
@@ -178,9 +196,10 @@ export function QuickNotesWidget({
       filterAndSortReminders(state.reminders, {
         filter: taskFilter,
         category: taskCategoryFilter,
+        color: taskColorFilter,
         search: taskSearch,
       }),
-    [state.reminders, taskFilter, taskCategoryFilter, taskSearch]
+    [state.reminders, taskFilter, taskCategoryFilter, taskColorFilter, taskSearch]
   );
 
   const pinnedVisibleTasks = useMemo(
@@ -192,7 +211,10 @@ export function QuickNotesWidget({
     [visibleTasks]
   );
   const hasActiveTaskFilters =
-    taskFilter !== 'all' || taskCategoryFilter !== 'all' || taskSearch.trim().length > 0;
+    taskFilter !== 'all' ||
+    taskCategoryFilter !== 'all' ||
+    taskColorFilter !== 'all' ||
+    taskSearch.trim().length > 0;
 
   const visibleNotes = useMemo(
     () =>
@@ -239,6 +261,7 @@ export function QuickNotesWidget({
   const resetTaskFilters = () => {
     setTaskFilter('all');
     setTaskCategoryFilter('all');
+    setTaskColorFilter('all');
     setTaskSearch('');
   };
 
@@ -260,11 +283,13 @@ export function QuickNotesWidget({
       addQuickReminder(prev, trimmed, {
         priority: draftPriority,
         category: draftCategory,
+        color: draftColor,
         dueDate: draftDueDate || undefined,
         pinned: draftPinned,
       })
     );
     setDraft('');
+    setDraftColor('slate');
     setDraftPinned(false);
     setSavedStamp(Date.now());
   };
@@ -274,6 +299,7 @@ export function QuickNotesWidget({
     text: string;
     priority: ReminderPriority;
     category: ReminderCategory;
+    color: NoteColorTag;
     dueDate?: string;
     pinned: boolean;
   }) => {
@@ -281,6 +307,7 @@ export function QuickNotesWidget({
     setEditingTaskText(item.text);
     setEditingTaskPriority(item.priority);
     setEditingTaskCategory(item.category);
+    setEditingTaskColor(item.color);
     setEditingTaskDueDate(item.dueDate ?? '');
     setEditingTaskPinned(item.pinned);
   };
@@ -299,6 +326,7 @@ export function QuickNotesWidget({
           text: trimmed,
           priority: editingTaskPriority,
           category: editingTaskCategory,
+          color: editingTaskColor,
           dueDate: editingTaskDueDate || undefined,
           pinned: editingTaskPinned,
         })
@@ -446,7 +474,7 @@ export function QuickNotesWidget({
 
       <section
         aria-label="Quick Notes and Daily Reminders"
-        className="rounded-[26px] bg-[#F4F5F6] dark:bg-[#17191D] p-4 sm:p-6 space-y-4"
+        className="rounded-[26px] bg-[#EAECEF] dark:bg-[#1C1F26] border border-[#DFE3E8] dark:border-white/[0.08] shadow-[0_6px_24px_-14px_rgba(15,23,42,0.08),inset_0_1px_0_rgba(255,255,255,0.62)] dark:shadow-[0_12px_28px_-14px_rgba(0,0,0,0.45),inset_0_1px_0_rgba(255,255,255,0.06)] p-4 sm:p-6 space-y-4"
       >
         {/* Header Bar */}
         <div className="flex flex-wrap items-center justify-between gap-3">
@@ -598,6 +626,30 @@ export function QuickNotesWidget({
                           onChange={(e) => setDraftDueDate(e.target.value)}
                           className="h-7 px-2.5 rounded-full bg-white dark:bg-[#21242B] text-[11px] font-mono-num text-[#374151] dark:text-[#E5E7EB] shadow-[0_1px_4px_rgba(15,23,42,0.04)] focus:outline-none"
                         />
+                        <div
+                          className="h-7 px-2 rounded-full bg-white dark:bg-[#21242B] shadow-[0_1px_4px_rgba(15,23,42,0.04)] inline-flex items-center gap-1.5"
+                          role="group"
+                          aria-label="Reminder color tag"
+                        >
+                          {NOTE_COLOR_OPTIONS.map((opt) => {
+                            const active = draftColor === opt.id;
+                            return (
+                              <button
+                                key={opt.id}
+                                type="button"
+                                aria-label={`Tag reminder color ${opt.label}`}
+                                aria-pressed={active}
+                                title={opt.label}
+                                onClick={() => setDraftColor(opt.id)}
+                                className={`w-3.5 h-3.5 rounded-full transition-transform ${opt.dotClass} ${
+                                  active
+                                    ? 'scale-125 ring-2 ring-offset-1 ring-[#0B0B0D]/40 dark:ring-white/60'
+                                    : 'opacity-55 hover:opacity-100'
+                                }`}
+                              />
+                            );
+                          })}
+                        </div>
                         <button
                           type="button"
                           onClick={() => setDraftPinned((prev) => !prev)}
@@ -673,7 +725,7 @@ export function QuickNotesWidget({
                     </div>
                   </div>
 
-                  {/* Category filter pills + clear action */}
+                  {/* Category + color tag filter pills + clear action */}
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <div
                       role="group"
@@ -709,15 +761,52 @@ export function QuickNotesWidget({
                         );
                       })}
                     </div>
-                    {hasActiveTaskFilters && (
-                      <button
-                        type="button"
-                        onClick={resetTaskFilters}
-                        className="text-[11px] font-semibold text-[var(--accent)] hover:underline whitespace-nowrap"
+                    <div className="flex items-center gap-2.5">
+                      <div
+                        className="flex items-center gap-1.5 px-2 py-1 rounded-full bg-white dark:bg-[#21242B] shadow-[0_1px_4px_rgba(15,23,42,0.04)]"
+                        role="group"
+                        aria-label="Filter reminders by color"
                       >
-                        Reset filters
-                      </button>
-                    )}
+                        <button
+                          type="button"
+                          onClick={() => setTaskColorFilter('all')}
+                          className={`px-2 py-0.5 rounded-full text-[10px] font-semibold transition-colors ${
+                            taskColorFilter === 'all'
+                              ? 'bg-[#0B0B0D] text-white dark:bg-white dark:text-[#0B0B0D]'
+                              : 'text-[#6B7280] dark:text-[#9CA3AF]'
+                          }`}
+                        >
+                          All
+                        </button>
+                        {NOTE_COLOR_OPTIONS.map((opt) => {
+                          const active = taskColorFilter === opt.id;
+                          return (
+                            <button
+                              key={opt.id}
+                              type="button"
+                              aria-label={`Filter reminders by ${opt.label} tag`}
+                              aria-pressed={active}
+                              title={opt.label}
+                              onClick={() => setTaskColorFilter(active ? 'all' : opt.id)}
+                              className={`w-3.5 h-3.5 rounded-full transition-transform ${opt.dotClass} ${
+                                active
+                                  ? 'scale-125 ring-2 ring-offset-1 ring-[#0B0B0D]/40 dark:ring-white/60'
+                                  : 'opacity-55 hover:opacity-100'
+                              }`}
+                            />
+                          );
+                        })}
+                      </div>
+                      {hasActiveTaskFilters && (
+                        <button
+                          type="button"
+                          onClick={resetTaskFilters}
+                          className="text-[11px] font-semibold text-[var(--accent)] hover:underline whitespace-nowrap"
+                        >
+                          Reset filters
+                        </button>
+                      )}
+                    </div>
                   </div>
                 </div>
               )}
@@ -764,21 +853,27 @@ export function QuickNotesWidget({
                         const overdue = isReminderOverdue(item, todayKey);
                         const dueToday = isReminderDueToday(item, todayKey);
                         const isEditing = editingTaskId === item.id;
+                        const colorMeta = getNoteColorOption(item.color);
+                        const showColorBar = item.color !== 'slate';
                         return (
                           <motion.div
                             layout
                             key={item.id}
                             transition={LIQUID_SPRING}
-                            className={`relative rounded-[18px] bg-white dark:bg-[#21242B] py-3 pr-3.5 flex items-start gap-2.5 shadow-[0_2px_8px_rgba(15,23,42,0.04)] transition-all ${
-                              item.pinned
-                                ? 'pl-4 ring-1 ring-[var(--accent)]/25'
-                                : 'pl-3.5'
+                            className={`relative rounded-[18px] py-3 pr-3.5 flex items-start gap-2.5 shadow-[0_2px_8px_rgba(15,23,42,0.04)] transition-all ${
+                              colorMeta.tintClass
+                            } ${
+                              item.pinned || showColorBar ? 'pl-4' : 'pl-3.5'
+                            } ${
+                              item.pinned ? 'ring-1 ring-[var(--accent)]/25' : ''
                             }`}
                           >
-                            {item.pinned && (
+                            {(item.pinned || showColorBar) && (
                               <span
                                 aria-hidden="true"
-                                className="absolute left-0 top-3 bottom-3 w-[3px] rounded-r-full bg-[var(--accent)]"
+                                className={`absolute left-0 top-3 bottom-3 w-[3px] rounded-r-full ${
+                                  item.pinned ? 'bg-[var(--accent)]' : colorMeta.barClass
+                                }`}
                               />
                             )}
                             <button
@@ -861,6 +956,30 @@ export function QuickNotesWidget({
                                       onChange={(e) => setEditingTaskDueDate(e.target.value)}
                                       className="h-6 px-2 rounded-full bg-[#F4F5F6] dark:bg-[#17191D] text-[10.5px] font-mono-num text-[#374151] dark:text-[#E5E7EB] focus:outline-none"
                                     />
+                                    <div
+                                      className="h-6 px-2 rounded-full bg-[#F4F5F6] dark:bg-[#17191D] inline-flex items-center gap-1"
+                                      role="group"
+                                      aria-label="Edit reminder color tag"
+                                    >
+                                      {NOTE_COLOR_OPTIONS.map((opt) => {
+                                        const active = editingTaskColor === opt.id;
+                                        return (
+                                          <button
+                                            key={opt.id}
+                                            type="button"
+                                            aria-label={`Set reminder color to ${opt.label}`}
+                                            aria-pressed={active}
+                                            title={opt.label}
+                                            onClick={() => setEditingTaskColor(opt.id)}
+                                            className={`w-3 h-3 rounded-full transition-transform ${opt.dotClass} ${
+                                              active
+                                                ? 'scale-125 ring-2 ring-offset-1 ring-[#0B0B0D]/40 dark:ring-white/60'
+                                                : 'opacity-55 hover:opacity-100'
+                                            }`}
+                                          />
+                                        );
+                                      })}
+                                    </div>
                                     <button
                                       type="button"
                                       onClick={() => setEditingTaskPinned((prev) => !prev)}
@@ -936,8 +1055,13 @@ export function QuickNotesWidget({
                                     >
                                       {item.priority === 'medium' ? 'Med' : item.priority}
                                     </span>
-                                    <span className="px-2 py-0.5 rounded-full bg-[#F4F5F6] dark:bg-[#2B2F38] text-[10px] font-semibold text-[#525866] dark:text-[#D1D5DB]">
-                                      {REMINDER_CATEGORY_OPTIONS.find((opt) => opt.id === item.category)?.label ?? item.category}
+                                    <span
+                                      className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-semibold ${colorMeta.chipClass}`}
+                                    >
+                                      <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${colorMeta.dotClass}`} />
+                                      <span>
+                                        {REMINDER_CATEGORY_OPTIONS.find((opt) => opt.id === item.category)?.label ?? item.category}
+                                      </span>
                                     </span>
                                     {item.dueDate && (
                                       <span
@@ -1182,23 +1306,27 @@ export function QuickNotesWidget({
                           const noteLabel = doc.title || 'Untitled note';
                           const categoryLabel =
                             REMINDER_CATEGORY_OPTIONS.find((opt) => opt.id === doc.category)?.label ?? 'General';
+                          const colorMeta = getNoteColorOption(doc.color);
+                          const showColorBar = doc.color !== 'slate';
                           return (
                             <motion.div
                               layout
                               key={doc.id}
                               transition={LIQUID_SPRING}
                               className={`relative w-full rounded-[18px] p-2.5 flex items-center gap-1 transition-all ${
-                                doc.pinned ? 'pl-3.5' : 'pl-3'
+                                doc.pinned || showColorBar ? 'pl-3.5' : 'pl-3'
                               } ${
                                 isActive
-                                  ? 'bg-white dark:bg-[#242832] ring-1 ring-[var(--accent)]/40 shadow-[0_4px_12px_rgba(15,23,42,0.06)]'
-                                  : 'bg-white/70 dark:bg-[#21242B]/70 hover:bg-white dark:hover:bg-[#242832]'
+                                  ? `${colorMeta.tintClass} ring-1 ring-[var(--accent)]/40 shadow-[0_4px_12px_rgba(15,23,42,0.06)]`
+                                  : `${colorMeta.tintClass} opacity-95 hover:opacity-100 hover:shadow-[0_2px_8px_rgba(15,23,42,0.05)]`
                               }`}
                             >
-                              {doc.pinned && (
+                              {(doc.pinned || showColorBar) && (
                                 <span
                                   aria-hidden="true"
-                                  className="absolute left-0 top-2.5 bottom-2.5 w-[3px] rounded-r-full bg-[var(--accent)]"
+                                  className={`absolute left-0 top-2.5 bottom-2.5 w-[3px] rounded-r-full ${
+                                    doc.pinned ? 'bg-[var(--accent)]' : colorMeta.barClass
+                                  }`}
                                 />
                               )}
                               <button
@@ -1218,8 +1346,9 @@ export function QuickNotesWidget({
                                   {doc.content.trim() || 'Empty note'}
                                 </p>
                                 <div className="flex items-center gap-1.5 mt-1">
-                                  <span className="px-1.5 py-0.5 rounded-full bg-[#F4F5F6] dark:bg-[#17191D] text-[9.5px] font-semibold text-[#525866] dark:text-[#D1D5DB]">
-                                    {categoryLabel}
+                                  <span className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full text-[9.5px] font-semibold ${colorMeta.chipClass}`}>
+                                    <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${colorMeta.dotClass}`} />
+                                    <span>{categoryLabel}</span>
                                   </span>
                                 </div>
                               </button>

@@ -206,17 +206,84 @@ export function readUserDataSnapshot(uid?: string | null): UserWorkspaceSnapshot
   }
 }
 
+export function preserveSnapshotArraysIfUnconfirmed(
+  existing: UserWorkspaceSnapshot | null,
+  incoming: Omit<UserWorkspaceSnapshot, 'version' | 'updatedAt'> & { updatedAt?: number },
+  serverConfirmed?: Record<string, boolean>
+): Omit<UserWorkspaceSnapshot, 'version' | 'updatedAt'> & { updatedAt?: number } {
+  if (!existing || !serverConfirmed) return incoming;
+  const pickArray = <T>(key: string, nextVal: T[] | undefined, prevVal: T[] | undefined): T[] => {
+    if (nextVal && nextVal.length > 0) return nextVal;
+    if (!serverConfirmed[key] && prevVal && prevVal.length > 0) return prevVal;
+    return nextVal ?? [];
+  };
+  const pickOptionalArray = <T>(
+    key: string,
+    nextVal: T[] | undefined,
+    prevVal: T[] | undefined
+  ): T[] | undefined => {
+    if (nextVal === undefined) return prevVal;
+    if (nextVal.length > 0) return nextVal;
+    if (!serverConfirmed[key] && prevVal && prevVal.length > 0) return prevVal;
+    return nextVal;
+  };
+  const hasIncomingMessages = Object.values(incoming.messagesByConversation).some(
+    (list) => Array.isArray(list) && list.length > 0
+  );
+  const mergedMessages: Record<string, ChatMessage[]> = hasIncomingMessages
+    ? { ...existing.messagesByConversation, ...incoming.messagesByConversation }
+    : Object.keys(existing.messagesByConversation).length > 0
+    ? (() => {
+        const nextMap: Record<string, ChatMessage[]> = { ...existing.messagesByConversation };
+        for (const [convId, list] of Object.entries(incoming.messagesByConversation)) {
+          if (list.length > 0 || serverConfirmed[`messages_${convId}`]) {
+            nextMap[convId] = list;
+          }
+        }
+        return nextMap;
+      })()
+    : incoming.messagesByConversation;
+
+  return {
+    ...incoming,
+    cart: pickArray('cart', incoming.cart, existing.cart),
+    orders:
+      incoming.orders.length > 0
+        ? incoming.orders
+        : !serverConfirmed.orders && !serverConfirmed.adminOrders && !serverConfirmed.groupOrders && existing.orders.length > 0
+        ? existing.orders
+        : incoming.orders,
+    payments: pickArray('payments', incoming.payments, existing.payments),
+    shopLedgers: pickArray('ledgers', incoming.shopLedgers, existing.shopLedgers),
+    conversations: pickArray('conversations', incoming.conversations, existing.conversations),
+    messagesByConversation: mergedMessages,
+    notifications: pickArray('notifications', incoming.notifications, existing.notifications),
+    users: pickOptionalArray('users', incoming.users, existing.users),
+    stockMovements: pickOptionalArray('stockMovements', incoming.stockMovements, existing.stockMovements),
+    offlineSales: pickOptionalArray('offlineSales', incoming.offlineSales, existing.offlineSales),
+    expenses: pickOptionalArray('expenses', incoming.expenses, existing.expenses),
+    deliveryRoutes: pickOptionalArray('deliveryRoutes', incoming.deliveryRoutes, existing.deliveryRoutes),
+    auditLogs: pickOptionalArray('auditLogs', incoming.auditLogs, existing.auditLogs),
+  };
+}
+
 export function writeUserDataSnapshot(
-  input: Omit<UserWorkspaceSnapshot, 'version' | 'updatedAt'> & { updatedAt?: number }
+  input: Omit<UserWorkspaceSnapshot, 'version' | 'updatedAt'> & { updatedAt?: number },
+  options?: { serverConfirmed?: Record<string, boolean> }
 ): void {
   if (!input.uid || typeof window === 'undefined') return;
   try {
     const existing = readUserDataSnapshot(input.uid);
-    const mergedTab = input.lastActiveTab ?? existing?.lastActiveTab;
+    const mergedInput = preserveSnapshotArraysIfUnconfirmed(
+      existing,
+      input,
+      options?.serverConfirmed
+    );
+    const mergedTab = mergedInput.lastActiveTab ?? existing?.lastActiveTab;
     window.localStorage.setItem(
       getUserSnapshotStorageKey(input.uid),
       serializeUserDataSnapshot({
-        ...input,
+        ...mergedInput,
         lastActiveTab: mergedTab,
       })
     );
@@ -281,4 +348,19 @@ export function shouldPreserveHydratedRecordsOnCacheEmpty(params: {
     !params.hasServerConfirmed &&
     params.currentCount > 0
   );
+}
+
+/**
+ * Prevents one empty admin order listener from wiping hydrated orders before
+ * BOTH `/adminOrders` and collectionGroup `orders` have returned server data.
+ */
+export function shouldFlushAdminOrdersMerge(params: {
+  mergedCount: number;
+  currentCount: number;
+  adminOrdersConfirmed: boolean;
+  groupOrdersConfirmed: boolean;
+}): boolean {
+  if (params.mergedCount > 0) return true;
+  if (params.currentCount === 0) return true;
+  return params.adminOrdersConfirmed && params.groupOrdersConfirmed;
 }

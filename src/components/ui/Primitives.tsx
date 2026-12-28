@@ -104,7 +104,7 @@ export function Modal({
                 }
               : undefined
           }
-          className={`fixed left-0 right-0 z-[60] flex justify-center bg-black/45 dark:bg-black/65 backdrop-blur-xs ${
+          className={`fixed left-0 right-0 z-[60] flex justify-center bg-black/38 dark:bg-black/60 backdrop-blur-md ${
             isTop
               ? 'top-0 items-start pt-3 px-2.5 pb-3 sm:pt-12 sm:px-4'
               : 'inset-0 items-end sm:items-center p-2.5 sm:p-4 pb-[max(0.75rem,env(safe-area-inset-bottom,0px))] sm:pb-4'
@@ -121,9 +121,9 @@ export function Modal({
             style={topModalMaxHeight ? { maxHeight: `${topModalMaxHeight}px` } : undefined}
             className={`w-full ${maxWidth} ${
               isTop ? 'max-h-[calc(100dvh-24px)]' : 'max-h-[92dvh]'
-            } flex flex-col bg-white dark:bg-[#15171C] border border-black/[0.04] dark:border-white/[0.08] shadow-2xl rounded-[28px] overflow-hidden`}
+            } flex flex-col liquid-glass-panel rounded-[28px] overflow-hidden`}
           >
-            <div className="flex items-start justify-between gap-3 px-5 sm:px-6 py-4 sm:py-5 border-b border-[#EFEFF2] dark:border-[#23262E] shrink-0">
+            <div className="flex items-start justify-between gap-3 px-5 sm:px-6 py-4 sm:py-5 border-b border-black/[0.06] dark:border-white/[0.08] shrink-0">
               <div className="min-w-0">
                 <h2 className="text-base sm:text-lg font-bold tracking-tight text-[#0B0B0D] dark:text-white truncate">{title}</h2>
                 {subtitle && (
@@ -200,7 +200,7 @@ export function StatCard({
       animate={{ opacity: 1, y: 0, scale: 1, filter: 'blur(0px)' }}
       whileTap={{ scale: 0.985 }}
       transition={{ ...LIQUID_SPRING, filter: { duration: 0.22, ease: LIQUID_EASE } }}
-      className="group rounded-[22px] bg-[#F4F5F6] dark:bg-[#17191D] liquid-card-hover p-4 sm:p-5 flex flex-col justify-between gap-3.5 min-w-0 hover:bg-[#F9FAFB] dark:hover:bg-[#1B1E24]"
+      className="group rounded-[22px] bg-[#EAECEF] dark:bg-[#1C1F26] border border-[#DFE3E8] dark:border-white/[0.08] shadow-[inset_0_1px_0_rgba(255,255,255,0.6)] dark:shadow-[inset_0_1px_0_rgba(255,255,255,0.06)] liquid-card-hover p-4 sm:p-5 flex flex-col justify-between gap-3.5 min-w-0 hover:bg-[#E2E5EA] dark:hover:bg-[#22262E]"
     >
       <div className="flex items-center justify-between gap-2 w-full">
         <div
@@ -300,7 +300,7 @@ export function DateFilterBar({
   return (
     <div className="flex flex-col sm:flex-row sm:flex-wrap sm:items-center gap-2 max-w-full">
       <div className="max-w-full overflow-x-auto pb-0.5 sm:pb-0 no-scrollbar -mx-1 px-1">
-        <div className="inline-flex flex-nowrap items-center gap-1 p-1 rounded-full bg-[#EFEFF2] dark:bg-[#1E2128] w-max">
+        <div className="inline-flex flex-nowrap items-center gap-1 p-1 rounded-full bg-[#E8EAEE]/85 dark:bg-[#1B1E25]/85 backdrop-blur-md border border-black/[0.04] dark:border-white/[0.06] shadow-[inset_0_1px_2px_rgba(15,23,42,0.06)] w-max">
           {DATE_PRESETS.map((item) => {
             const active = preset === item.key;
             return (
@@ -391,9 +391,9 @@ export function EmptyState({
       initial={{ opacity: 0, y: 12, scale: 0.985, filter: 'blur(4px)' }}
       animate={{ opacity: 1, y: 0, scale: 1, filter: 'blur(0px)' }}
       transition={{ duration: 0.3, ease: LIQUID_EASE }}
-      className="rounded-[26px] bg-[#F4F5F6] dark:bg-[#17191D] p-8 sm:p-12 text-center flex flex-col items-center justify-center gap-3"
+      className="rounded-[26px] bg-[#EAECEF] dark:bg-[#1C1F26] border border-[#DFE3E8] dark:border-white/[0.08] shadow-[0_8px_28px_-16px_rgba(15,23,42,0.1),inset_0_1px_0_rgba(255,255,255,0.65)] dark:shadow-[0_14px_32px_-16px_rgba(0,0,0,0.45),inset_0_1px_0_rgba(255,255,255,0.06)] p-8 sm:p-12 text-center flex flex-col items-center justify-center gap-3"
     >
-      <div className="w-12 h-12 rounded-full bg-white dark:bg-[#232730] shadow-[0_4px_14px_rgba(15,23,42,0.08)] dark:shadow-none text-[#0B0B0D] dark:text-white flex items-center justify-center">
+      <div className="w-12 h-12 rounded-full bg-white dark:bg-[#232730] border border-black/[0.04] dark:border-white/[0.08] shadow-[0_6px_18px_-4px_rgba(15,23,42,0.12),inset_0_1px_0_rgba(255,255,255,0.95)] dark:shadow-[0_6px_18px_-4px_rgba(0,0,0,0.4)] text-[#0B0B0D] dark:text-white flex items-center justify-center">
         <Package className="w-5 h-5" />
       </div>
       <h3 className="text-[16px] sm:text-[17px] font-bold tracking-tight text-[#0B0B0D] dark:text-white">{title}</h3>

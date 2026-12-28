@@ -24,6 +24,10 @@ describe('Safe App Cache Manager', () => {
     assert.equal(isProtectedStorageKey(AUTO_BACKUP_STORAGE_KEY), true);
     assert.equal(isProtectedStorageKey(AUTO_JUNK_CLEANUP_STORAGE_KEY), true);
     assert.equal(isProtectedStorageKey('omans_user_data_v1_shop123'), true);
+    assert.equal(isProtectedStorageKey('omans_quick_notes_v1_shop123'), true);
+    assert.equal(isProtectedStorageKey('omans_quick_notes_v1_guest'), true);
+    assert.equal(isProtectedStorageKey('omans_public_catalog_cache_v1'), true);
+    assert.equal(isProtectedStorageKey('omans_last_role_v1'), true);
     assert.equal(isProtectedStorageKey('omans_chat_custom_stickers_v1_shop123'), true);
     assert.equal(isProtectedStorageKey('omans_google_photo_v1_shop123'), true);
 
@@ -32,6 +36,9 @@ describe('Safe App Cache Manager', () => {
     assert.equal(isDisposableCacheKey(AUTO_BACKUP_STORAGE_KEY), false);
     assert.equal(isDisposableCacheKey(AUTO_JUNK_CLEANUP_STORAGE_KEY), false);
     assert.equal(isDisposableCacheKey('omans_user_data_v1_shop123'), false);
+    assert.equal(isDisposableCacheKey('omans_quick_notes_v1_shop123'), false);
+    assert.equal(isDisposableCacheKey('omans_public_catalog_cache_v1'), false);
+    assert.equal(isDisposableCacheKey('omans_last_role_v1'), false);
     assert.equal(isDisposableCacheKey('omans_chat_custom_stickers_v1_shop123'), false);
   });
 

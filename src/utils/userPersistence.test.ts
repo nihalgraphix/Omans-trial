@@ -6,7 +6,9 @@ import {
   getUserSnapshotStorageKey,
   mergeCartItems,
   parseUserDataSnapshot,
+  preserveSnapshotArraysIfUnconfirmed,
   serializeUserDataSnapshot,
+  shouldFlushAdminOrdersMerge,
   shouldPreserveHydratedRecordsOnCacheEmpty,
 } from './userPersistence';
 import type { Order, UserProfile } from '../types';
@@ -215,6 +217,108 @@ test('userPersistence utilities', async (t) => {
         currentCount: 2,
       }),
       false
+    );
+  });
+
+  await t.test('preserves saved snapshot arrays until server confirms each collection is empty', () => {
+    const existing = parseUserDataSnapshot(
+      serializeUserDataSnapshot({
+        uid: 'admin-1',
+        profile: makeProfile({ uid: 'admin-1', role: 'super_admin' }),
+        cart: [{ productId: 'prod-1', quantity: 2 }],
+        orders: [makeOrder({ id: 'ord-a' })],
+        payments: [],
+        shopLedgers: [],
+        conversations: [],
+        messagesByConversation: {
+          'shop-1': [
+            {
+              id: 'm1',
+              senderUid: 'shop-1',
+              senderRole: 'shop',
+              senderName: 'Shop',
+              text: 'Hello',
+              read: false,
+              createdAt: '2026-12-01T00:00:00.000Z',
+            },
+          ],
+        },
+        notifications: [],
+        users: [makeProfile()],
+      }),
+      'admin-1'
+    );
+    assert.ok(existing);
+
+    const preserved = preserveSnapshotArraysIfUnconfirmed(
+      existing,
+      {
+        uid: 'admin-1',
+        profile: existing.profile,
+        cart: [],
+        orders: [],
+        payments: [],
+        shopLedgers: [],
+        conversations: [],
+        messagesByConversation: {},
+        notifications: [],
+        users: [],
+      },
+      {}
+    );
+    assert.equal(preserved.orders.length, 1);
+    assert.equal(preserved.cart.length, 1);
+    assert.equal(preserved.users?.length, 1);
+    assert.equal(preserved.messagesByConversation['shop-1']?.length, 1);
+
+    const clearedAfterConfirm = preserveSnapshotArraysIfUnconfirmed(
+      existing,
+      {
+        uid: 'admin-1',
+        profile: existing.profile,
+        cart: [],
+        orders: [],
+        payments: [],
+        shopLedgers: [],
+        conversations: [],
+        messagesByConversation: {},
+        notifications: [],
+        users: [],
+      },
+      { orders: true, adminOrders: true, groupOrders: true, cart: true, users: true }
+    );
+    assert.equal(clearedAfterConfirm.orders.length, 0);
+    assert.equal(clearedAfterConfirm.cart.length, 0);
+    assert.equal(clearedAfterConfirm.users?.length, 0);
+  });
+
+  await t.test('blocks flushing empty admin orders until both adminOrders and groupOrders confirm', () => {
+    assert.equal(
+      shouldFlushAdminOrdersMerge({
+        mergedCount: 0,
+        currentCount: 3,
+        adminOrdersConfirmed: true,
+        groupOrdersConfirmed: false,
+      }),
+      false
+    );
+    assert.equal(
+      shouldFlushAdminOrdersMerge({
+        mergedCount: 0,
+        currentCount: 3,
+        adminOrdersConfirmed: true,
+        groupOrdersConfirmed: true,
+      }),
+      true
+    );
+    assert.equal(
+      shouldFlushAdminOrdersMerge({
+        mergedCount: 2,
+        currentCount: 3,
+        adminOrdersConfirmed: false,
+        groupOrdersConfirmed: false,
+      }),
+      true
     );
   });
 });

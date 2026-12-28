@@ -114,9 +114,14 @@ export function BentoHeroCard({
       initial={{ opacity: 0, y: 14, scale: 0.975, filter: 'blur(6px)' }}
       animate={{ opacity: 1, y: 0, scale: 1, filter: 'blur(0px)' }}
       transition={{ ...LIQUID_GLASS_SPRING, filter: { duration: 0.28, ease: LIQUID_EASE } }}
-      className={`rounded-[26px] bg-[#0B0B0D] dark:bg-[#191C22] text-white p-5 sm:p-6 border border-black/10 dark:border-white/[0.08] shadow-[0_18px_40px_-18px_rgba(10,10,12,0.45)] liquid-card-hover space-y-4 ${className}`}
+      className={`relative overflow-hidden rounded-[26px] bg-[#0B0B0D] dark:bg-[#161920] text-white p-5 sm:p-6 border border-white/[0.1] shadow-[0_22px_48px_-18px_rgba(10,10,12,0.52),inset_0_1px_0_rgba(255,255,255,0.18)] liquid-card-hover space-y-4 ${className}`}
     >
-      <div className="flex items-start justify-between gap-3">
+      <span
+        aria-hidden="true"
+        className="pointer-events-none absolute -top-20 -right-16 w-56 h-56 rounded-full opacity-35 blur-3xl"
+        style={{ background: 'radial-gradient(circle, var(--accent) 0%, transparent 70%)' }}
+      />
+      <div className="relative z-10 flex items-start justify-between gap-3">
         <div className="space-y-1.5 min-w-0">
           <p className="text-[12px] font-medium text-white/65 tracking-wide">{eyebrow}</p>
           <SplitAmount amount={amount} currencySymbol={currencySymbol} hidden={hidden} size="xl" />
@@ -138,7 +143,7 @@ export function BentoHeroCard({
       </div>
 
       {(secondaryAction || primaryAction) && (
-        <div className="grid grid-cols-2 gap-2.5 pt-1">
+        <div className="relative z-10 grid grid-cols-2 gap-2.5 pt-1">
           {secondaryAction && (
             <motion.button
               type="button"
@@ -207,7 +212,7 @@ export function LiquidSegmentedControl<T extends string>({
       aria-label={ariaLabel}
       className={`${
         fullWidth ? 'grid' : 'inline-flex'
-      } items-center p-1 rounded-full bg-[#EFEFF2] dark:bg-[#1E2128] gap-0.5 ${className}`}
+      } items-center p-1 rounded-full bg-[#E8EAEE]/85 dark:bg-[#1B1E25]/85 backdrop-blur-md border border-black/[0.04] dark:border-white/[0.06] shadow-[inset_0_1px_2px_rgba(15,23,42,0.06)] gap-0.5 ${className}`}
       style={fullWidth ? { gridTemplateColumns: `repeat(${options.length}, minmax(0, 1fr))` } : undefined}
     >
       {options.map((opt) => {
@@ -373,12 +378,12 @@ export function BentoTile({
       onClick={onClick}
       whileTap={onClick ? { scale: 0.97 } : undefined}
       transition={LIQUID_GLASS_SPRING}
-      className={`text-left w-full rounded-[22px] bg-[#F4F5F6] dark:bg-[#17191D] liquid-card-hover p-4 flex flex-col justify-between gap-3.5 ${
-        onClick ? 'hover:bg-[#F9FAFB] dark:hover:bg-[#1B1E24] cursor-pointer' : 'hover:bg-[#F9FAFB] dark:hover:bg-[#1B1E24]'
+      className={`text-left w-full rounded-[22px] bg-[#EAECEF] dark:bg-[#1C1F26] border border-[#DFE3E8] dark:border-white/[0.08] shadow-[inset_0_1px_0_rgba(255,255,255,0.6)] dark:shadow-[inset_0_1px_0_rgba(255,255,255,0.06)] liquid-card-hover p-4 flex flex-col justify-between gap-3.5 ${
+        onClick ? 'hover:bg-[#E2E5EA] dark:hover:bg-[#22262E] cursor-pointer' : 'hover:bg-[#E2E5EA] dark:hover:bg-[#22262E]'
       }`}
     >
       <div className="flex items-center justify-between gap-2 w-full">
-        <span className="w-8 h-8 rounded-full bg-white dark:bg-[#232730] text-[#0B0B0D] dark:text-white flex items-center justify-center shrink-0 shadow-[0_2px_6px_rgba(15,23,42,0.06)]">
+        <span className="w-8 h-8 rounded-full bg-white dark:bg-[#232730] text-[#0B0B0D] dark:text-white flex items-center justify-center shrink-0 shadow-[0_2px_8px_rgba(15,23,42,0.07),inset_0_1px_0_rgba(255,255,255,0.95)] dark:shadow-[inset_0_1px_0_rgba(255,255,255,0.08)]">
           {icon}
         </span>
         {tag && (
@@ -425,9 +430,9 @@ export function BentoReminderRow({
       onClick={onClick}
       whileTap={{ scale: 0.97 }}
       transition={LIQUID_GLASS_SPRING}
-      className="w-full rounded-[20px] bg-[#F4F5F6] dark:bg-[#17191D] liquid-card-hover hover:bg-[#F9FAFB] dark:hover:bg-[#1B1E24] px-4 py-3.5 flex items-center gap-3 text-left"
+      className="w-full rounded-[20px] bg-[#EAECEF] dark:bg-[#1C1F26] border border-[#DFE3E8] dark:border-white/[0.08] shadow-[inset_0_1px_0_rgba(255,255,255,0.6)] dark:shadow-[inset_0_1px_0_rgba(255,255,255,0.06)] liquid-card-hover hover:bg-[#E2E5EA] dark:hover:bg-[#22262E] px-4 py-3.5 flex items-center gap-3 text-left"
     >
-      <span className="w-9 h-9 rounded-full bg-white dark:bg-[#232730] text-[#0B0B0D] dark:text-white flex items-center justify-center shrink-0 shadow-[0_2px_6px_rgba(15,23,42,0.06)]">
+      <span className="w-9 h-9 rounded-full bg-white dark:bg-[#232730] text-[#0B0B0D] dark:text-white flex items-center justify-center shrink-0 shadow-[0_2px_8px_rgba(15,23,42,0.07),inset_0_1px_0_rgba(255,255,255,0.95)] dark:shadow-[inset_0_1px_0_rgba(255,255,255,0.08)]">
         {icon}
       </span>
       <div className="flex-1 min-w-0">

@@ -173,7 +173,7 @@ export function ProfilePopover({
             style={{ transformOrigin: 'top right' }}
             className="fixed right-3 top-[64px] sm:absolute sm:left-auto sm:right-0 sm:top-full sm:mt-3 w-[min(262px,calc(100vw-1.5rem))] sm:w-[258px] z-50"
           >
-            <div className="rounded-2xl bg-white dark:bg-[#191B20] border border-[#E9EBEF] dark:border-[#30333A] shadow-xl overflow-hidden">
+            <div className="rounded-2xl liquid-glass-panel overflow-hidden">
               <div className="p-2 space-y-0.5">
                 {menuItems.map((item) => {
                   const Icon = item.icon;
@@ -211,7 +211,7 @@ export function ProfilePopover({
                 </div>
               </div>
 
-              <div className="border-t border-[#E9EBEF] dark:border-[#30333A] p-2">
+              <div className="border-t border-black/[0.06] dark:border-white/[0.08] p-2">
                 <button
                   type="button"
                   role="menuitem"

@@ -2871,7 +2871,7 @@ export function AdminCategoriesView() {
             return (
               <div
                 key={cat.id}
-                className="rounded-[22px] bg-[#F4F5F6] dark:bg-[#17191D] hover:bg-[#ECEEEF] dark:hover:bg-[#1E2127] liquid-card-hover p-4 sm:p-5 flex flex-col justify-between gap-3.5 transition-colors"
+                className="rounded-[22px] bg-[#EAECEF] dark:bg-[#1C1F26] border border-[#DFE3E8] dark:border-white/[0.08] shadow-[inset_0_1px_0_rgba(255,255,255,0.62)] dark:shadow-[inset_0_1px_0_rgba(255,255,255,0.06)] hover:bg-[#E2E5EA] dark:hover:bg-[#22262E] liquid-card-hover p-4 sm:p-5 flex flex-col justify-between gap-3.5 transition-colors"
               >
                 <div className="flex items-start justify-between gap-2 w-full">
                   <button

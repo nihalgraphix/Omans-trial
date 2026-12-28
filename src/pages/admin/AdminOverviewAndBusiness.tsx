@@ -326,7 +326,7 @@ export function AdminOverview({ onNavigate }: { onNavigate: (tab: string) => voi
         />
 
         <LiquidReveal delay={0.06}>
-          <div className="rounded-[26px] bg-[#F4F5F6] dark:bg-[#17191D] p-4 space-y-3">
+          <div className="rounded-[26px] bg-[#EAECEF] dark:bg-[#1C1F26] border border-[#DFE3E8] dark:border-white/[0.08] p-4 space-y-3">
             <div className="flex items-start justify-between gap-2">
               <div>
                 <h2 className="text-[15px] font-bold tracking-tight text-[#0B0B0D] dark:text-white">
@@ -662,16 +662,11 @@ export function AdminOverview({ onNavigate }: { onNavigate: (tab: string) => voi
                   <YAxis tick={{ fontSize: 11, fill: '#858B95' }} />
                   <Tooltip
                     formatter={(value) => formatCurrency(Number(value ?? 0), sym)}
-                    contentStyle={{
-                      borderRadius: 14,
-                      border: '1px solid rgba(133,139,149,0.2)',
-                      fontSize: 12,
-                    }}
                   />
                   <Legend wrapperStyle={{ fontSize: 12 }} />
-                  <Area type="monotone" dataKey="online" name="Online Sales" stroke={settings.accentColor || '#2563EB'} fill={settings.accentColor || '#2563EB'} fillOpacity={0.14} strokeWidth={2} />
-                  <Area type="monotone" dataKey="offline" name="Offline Sales" stroke="#16A34A" fill="#16A34A" fillOpacity={0.12} strokeWidth={2} />
-                  <Area type="monotone" dataKey="expenses" name="Expenses" stroke="#DC2626" fill="#DC2626" fillOpacity={0.08} strokeWidth={2} />
+                  <Area type="monotone" dataKey="online" name="Online Sales" stroke={settings.accentColor || '#2563EB'} fill={settings.accentColor || '#2563EB'} fillOpacity={0.14} strokeWidth={2.2} isAnimationActive animationDuration={700} />
+                  <Area type="monotone" dataKey="offline" name="Offline Sales" stroke="#16A34A" fill="#16A34A" fillOpacity={0.12} strokeWidth={2.2} isAnimationActive animationDuration={750} />
+                  <Area type="monotone" dataKey="expenses" name="Expenses" stroke="#DC2626" fill="#DC2626" fillOpacity={0.08} strokeWidth={2.2} isAnimationActive animationDuration={800} />
                 </AreaChart>
               </ResponsiveContainer>
             )}

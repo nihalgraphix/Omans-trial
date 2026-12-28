@@ -129,6 +129,7 @@ import {
 import {
   mergeCartItems,
   readUserDataSnapshot,
+  shouldFlushAdminOrdersMerge,
   shouldPreserveHydratedRecordsOnCacheEmpty,
   writeUserDataSnapshot,
 } from '../utils/userPersistence';
@@ -1137,8 +1138,10 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
           }
           const nextCategories = snap.docs.map((d) => d.data() as Category);
           setCategories(nextCategories);
-          publicCatalogRef.current.categories = nextCategories;
-          writePublicCatalogCache(publicCatalogRef.current);
+          if (nextCategories.length > 0 || !snap.metadata.fromCache) {
+            publicCatalogRef.current.categories = nextCategories;
+            writePublicCatalogCache(publicCatalogRef.current);
+          }
         },
         (err) => console.warn('Public categories listener warning:', err)
       )
@@ -1163,8 +1166,10 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
           const nextProducts = snap.docs.map((d) => d.data() as Product);
           setProducts(nextProducts);
           setCatalogReady(true);
-          publicCatalogRef.current.products = nextProducts;
-          writePublicCatalogCache(publicCatalogRef.current);
+          if (nextProducts.length > 0 || !snap.metadata.fromCache) {
+            publicCatalogRef.current.products = nextProducts;
+            writePublicCatalogCache(publicCatalogRef.current);
+          }
         },
         (err) => {
           console.warn('Public products listener warning:', err);
@@ -1270,6 +1275,16 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
             merged.set(id, ord);
           }
         });
+        if (
+          !shouldFlushAdminOrdersMerge({
+            mergedCount: merged.size,
+            currentCount: ordersRef.current.length,
+            adminOrdersConfirmed: Boolean(serverConfirmedRef.current.adminOrders),
+            groupOrdersConfirmed: Boolean(serverConfirmedRef.current.groupOrders),
+          })
+        ) {
+          return;
+        }
         setOrders(
           Array.from(merged.values())
             .map((ord) => {
@@ -1719,27 +1734,30 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   useEffect(() => {
     if (!authReady || !firebaseUid || !currentUser || pendingVerificationEmail) return;
     if (currentUser.uid !== firebaseUid) return;
-    writeUserDataSnapshot({
-      uid: firebaseUid,
-      profile: currentUser,
-      cart,
-      orders,
-      payments,
-      shopLedgers,
-      conversations,
-      messagesByConversation,
-      notifications,
-      ...(isSuperAdmin
-        ? {
-            users,
-            stockMovements,
-            offlineSales,
-            expenses,
-            deliveryRoutes,
-            auditLogs,
-          }
-        : {}),
-    });
+    writeUserDataSnapshot(
+      {
+        uid: firebaseUid,
+        profile: currentUser,
+        cart,
+        orders,
+        payments,
+        shopLedgers,
+        conversations,
+        messagesByConversation,
+        notifications,
+        ...(isSuperAdmin
+          ? {
+              users,
+              stockMovements,
+              offlineSales,
+              expenses,
+              deliveryRoutes,
+              auditLogs,
+            }
+          : {}),
+      },
+      { serverConfirmed: serverConfirmedRef.current }
+    );
   }, [
     authReady,
     firebaseUid,
@@ -4777,6 +4795,10 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
 
         // 6. Clean up local client state and cached browser storage
         serverConfirmedRef.current = {};
+        publicCatalogRef.current = { categories: [], products: [] };
+        setCategories([]);
+        setProducts([]);
+        setCatalogReady(true);
         setOrders([]);
         setPayments([]);
         setShopLedgers([]);

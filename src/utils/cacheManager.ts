@@ -63,9 +63,12 @@ export function isProtectedStorageKey(key: string): boolean {
   if (!trimmed) return true;
   if (PROTECTED_LOCAL_STORAGE_KEYS.has(trimmed)) return true;
   const lower = trimmed.toLowerCase();
-  // Never disturb persistent signed-in user workspace data, custom stickers, or cached Google profile photos
+  // Never disturb persistent signed-in user workspace data, quick notes, public catalog snapshot, custom stickers, or cached Google profile photos
   if (
     lower.startsWith('omans_user_data_v1_') ||
+    lower.startsWith('omans_quick_notes_v1_') ||
+    lower === 'omans_public_catalog_cache_v1' ||
+    lower === 'omans_last_role_v1' ||
     lower.startsWith('omans_chat_custom_stickers_v1') ||
     lower.startsWith('omans_google_photo_v1_') ||
     lower.startsWith('omans_google_photo_data_v1_')

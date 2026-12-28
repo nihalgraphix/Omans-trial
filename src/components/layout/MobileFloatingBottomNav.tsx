@@ -27,6 +27,7 @@ const SHORT_LABEL_MAP: Record<string, string> = {
   'shop-dues': 'Due',
   'shop-invoices': 'Invoices',
   'shop-profile': 'Profile',
+  'quick-notes': 'Notes',
   notifications: 'Notification',
   messages: 'Messages',
   overview: 'Overview',
@@ -166,7 +167,7 @@ export function MobileFloatingBottomNav({
                         layoutId="mobile-floating-active-thumb"
                         transition={LIQUID_THUMB_SPRING}
                         aria-hidden="true"
-                        className="pointer-events-none absolute inset-0 rounded-full bg-white dark:bg-[#2A2F3A] shadow-[0_6px_16px_-4px_rgba(15,23,42,0.16),0_1px_3px_rgba(15,23,42,0.08)] dark:shadow-[0_6px_18px_-4px_rgba(0,0,0,0.5)] border border-black/[0.03] dark:border-white/[0.08]"
+                        className="pointer-events-none absolute inset-0 rounded-full bg-white/95 dark:bg-[#2A2F3A]/95 shadow-[0_6px_16px_-4px_rgba(15,23,42,0.18),0_1px_3px_rgba(15,23,42,0.08),inset_0_1px_0_rgba(255,255,255,1)] dark:shadow-[0_6px_18px_-4px_rgba(0,0,0,0.52),inset_0_1px_0_rgba(255,255,255,0.12)] border border-black/[0.03] dark:border-white/[0.09]"
                       />
                     )}
                     <motion.span

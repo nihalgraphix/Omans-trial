@@ -15,6 +15,7 @@ import {
   getQuickNotesStorageKey,
   isReminderDueToday,
   isReminderOverdue,
+  mergeQuickNotesStates,
   parseQuickNotesState,
   togglePinQuickNoteDoc,
   togglePinQuickReminder,
@@ -42,6 +43,7 @@ test('parseQuickNotesState safely migrates v1 single notepad into v2 multi-note 
   assert.equal(migrated.reminders.length, 1);
   assert.equal(migrated.reminders[0].priority, 'medium');
   assert.equal(migrated.reminders[0].category, 'general');
+  assert.equal(migrated.reminders[0].color, 'slate');
   assert.equal(migrated.reminders[0].pinned, false);
   assert.equal(migrated.notes.length, 1);
   assert.equal(migrated.notes[0].content, 'Supplier call at 11am');
@@ -53,7 +55,7 @@ test('parseQuickNotesState safely handles invalid JSON and blank strings', () =>
   assert.deepEqual(parseQuickNotesState('{bad json').notes, []);
 });
 
-test('reminders support priority, category, dueDate, pin, inline edit, and smart sorting', () => {
+test('reminders support priority, category, color tag, dueDate, pin, inline edit, and smart sorting', () => {
   const today = '2026-12-27';
   const yesterday = addDaysToDateKey(today, -1);
   const tomorrow = addDaysToDateKey(today, 1);
@@ -63,12 +65,14 @@ test('reminders support priority, category, dueDate, pin, inline edit, and smart
     id: 'r1',
     priority: 'high',
     category: 'stock',
+    color: 'rose',
     dueDate: yesterday,
   });
   state = addQuickReminder(state, 'Call route driver', {
     id: 'r2',
     priority: 'low',
     category: 'delivery',
+    color: 'blue',
     dueDate: tomorrow,
     pinned: true,
   });
@@ -76,6 +80,7 @@ test('reminders support priority, category, dueDate, pin, inline edit, and smart
     id: 'r3',
     priority: 'medium',
     category: 'followup',
+    color: 'emerald',
     dueDate: today,
   });
 
@@ -89,13 +94,20 @@ test('reminders support priority, category, dueDate, pin, inline edit, and smart
 
   assert.equal(filterAndSortReminders(state.reminders, { filter: 'high' }).length, 1);
   assert.equal(filterAndSortReminders(state.reminders, { category: 'stock' }).length, 1);
+  assert.equal(filterAndSortReminders(state.reminders, { color: 'rose' }).length, 1);
+  assert.equal(filterAndSortReminders(state.reminders, { search: 'green' }).length, 1);
   assert.equal(filterAndSortReminders(state.reminders, { search: 'driver' }).length, 1);
   assert.equal(filterAndSortReminders(state.reminders, { search: 'follow-up' }).length, 1);
   assert.equal(filterAndSortReminders(state.reminders, { search: 'high' }).length, 1);
 
-  state = updateQuickReminder(state, 'r3', { text: 'Confirm bank transfer', priority: 'high' });
+  state = updateQuickReminder(state, 'r3', {
+    text: 'Confirm bank transfer',
+    priority: 'high',
+    color: 'amber',
+  });
   assert.equal(state.reminders.find((r) => r.id === 'r3')?.text, 'Confirm bank transfer');
   assert.equal(state.reminders.find((r) => r.id === 'r3')?.priority, 'high');
+  assert.equal(state.reminders.find((r) => r.id === 'r3')?.color, 'amber');
 
   state = togglePinQuickReminder(state, 'r2');
   assert.equal(state.reminders.find((r) => r.id === 'r2')?.pinned, false);
@@ -169,4 +181,34 @@ test('multi-note scratchpad supports create, update, category, pin, structured f
 
   state = updateQuickNoteText(state, 'Updated note body');
   assert.equal(state.notes[0].content, 'Updated note body');
+});
+
+test('mergeQuickNotesStates merges guest notes into signed-in notes without duplicates', () => {
+  let account = createEmptyQuickNotesState('2026-12-27T08:00:00Z');
+  account = addQuickReminder(account, 'Account task', { id: 'r-shared', priority: 'high' });
+  account = createQuickNoteDoc(account, {
+    id: 'n-blank',
+    title: 'Daily Scratchpad',
+    content: '',
+    nowIso: '2026-12-27T08:00:00Z',
+  }).state;
+
+  let guest = createEmptyQuickNotesState('2026-12-27T08:05:00Z');
+  guest = addQuickReminder(guest, 'Account task duplicate', { id: 'r-shared', priority: 'low' });
+  guest = addQuickReminder(guest, 'Guest task', { id: 'r-guest', priority: 'medium', pinned: true });
+  guest = createQuickNoteDoc(guest, {
+    id: 'n-guest',
+    title: 'Counter Memo',
+    content: 'Check rice stock tomorrow',
+    category: 'stock',
+    color: 'blue',
+    nowIso: '2026-12-27T08:05:00Z',
+  }).state;
+
+  const merged = mergeQuickNotesStates(account, guest, '2026-12-27T08:10:00Z');
+  assert.equal(merged.reminders.length, 2);
+  assert.equal(merged.reminders.find((r) => r.id === 'r-shared')?.priority, 'high');
+  assert.equal(merged.reminders.find((r) => r.id === 'r-guest')?.text, 'Guest task');
+  assert.equal(merged.notes.length, 1);
+  assert.equal(merged.notes[0].id, 'n-guest');
 });

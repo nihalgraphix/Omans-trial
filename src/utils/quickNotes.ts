@@ -16,6 +16,7 @@ export interface QuickReminderItem {
   done: boolean;
   priority: ReminderPriority;
   category: ReminderCategory;
+  color: NoteColorTag;
   dueDate?: string;
   pinned: boolean;
   createdAt: string;
@@ -54,13 +55,61 @@ export const REMINDER_PRIORITY_OPTIONS: { id: ReminderPriority; label: string }[
   { id: 'high', label: 'High' },
 ];
 
-export const NOTE_COLOR_OPTIONS: { id: NoteColorTag; label: string; dotClass: string }[] = [
-  { id: 'slate', label: 'Neutral', dotClass: 'bg-[#64748B]' },
-  { id: 'blue', label: 'Blue', dotClass: 'bg-[#2563EB]' },
-  { id: 'emerald', label: 'Green', dotClass: 'bg-[#10B981]' },
-  { id: 'amber', label: 'Amber', dotClass: 'bg-[#F59E0B]' },
-  { id: 'rose', label: 'Rose', dotClass: 'bg-[#F43F5E]' },
+export interface NoteColorOption {
+  id: NoteColorTag;
+  label: string;
+  dotClass: string;
+  barClass: string;
+  chipClass: string;
+  tintClass: string;
+}
+
+export const NOTE_COLOR_OPTIONS: NoteColorOption[] = [
+  {
+    id: 'slate',
+    label: 'Neutral',
+    dotClass: 'bg-[#64748B]',
+    barClass: 'bg-[#94A3B8]',
+    chipClass: 'bg-[#F4F5F6] dark:bg-[#2B2F38] text-[#525866] dark:text-[#D1D5DB]',
+    tintClass: 'bg-white dark:bg-[#21242B]',
+  },
+  {
+    id: 'blue',
+    label: 'Blue',
+    dotClass: 'bg-[#2563EB]',
+    barClass: 'bg-[#2563EB]',
+    chipClass: 'bg-[#EFF6FF] dark:bg-blue-500/15 text-[#1D4ED8] dark:text-blue-300',
+    tintClass: 'bg-[#F8FBFF] dark:bg-[#1E2430]',
+  },
+  {
+    id: 'emerald',
+    label: 'Green',
+    dotClass: 'bg-[#10B981]',
+    barClass: 'bg-[#10B981]',
+    chipClass: 'bg-[#ECFDF5] dark:bg-emerald-500/15 text-[#047857] dark:text-emerald-300',
+    tintClass: 'bg-[#F6FDF9] dark:bg-[#1D2824]',
+  },
+  {
+    id: 'amber',
+    label: 'Amber',
+    dotClass: 'bg-[#F59E0B]',
+    barClass: 'bg-[#F59E0B]',
+    chipClass: 'bg-[#FFFBEB] dark:bg-amber-500/15 text-[#B45309] dark:text-amber-300',
+    tintClass: 'bg-[#FFFCF4] dark:bg-[#2A251D]',
+  },
+  {
+    id: 'rose',
+    label: 'Rose',
+    dotClass: 'bg-[#F43F5E]',
+    barClass: 'bg-[#F43F5E]',
+    chipClass: 'bg-[#FFF1F2] dark:bg-rose-500/15 text-[#BE123C] dark:text-rose-300',
+    tintClass: 'bg-[#FFF8F9] dark:bg-[#2A1F24]',
+  },
 ];
+
+export function getNoteColorOption(color: NoteColorTag): NoteColorOption {
+  return NOTE_COLOR_OPTIONS.find((opt) => opt.id === color) ?? NOTE_COLOR_OPTIONS[0];
+}
 
 const VALID_PRIORITIES = new Set<ReminderPriority>(['high', 'medium', 'low']);
 const VALID_CATEGORIES = new Set<ReminderCategory>(['general', 'stock', 'delivery', 'supplier', 'followup']);
@@ -158,12 +207,15 @@ export function parseQuickNotesState(raw: string | null | undefined): QuickNotes
           item.priority && VALID_PRIORITIES.has(item.priority) ? item.priority : 'medium';
         const category: ReminderCategory =
           item.category && VALID_CATEGORIES.has(item.category) ? item.category : 'general';
+        const color: NoteColorTag =
+          item.color && VALID_COLORS.has(item.color) ? item.color : 'slate';
         return {
           id: item.id,
           text: item.text.trim().slice(0, MAX_REMINDER_LENGTH),
           done: Boolean(item.done),
           priority,
           category,
+          color,
           dueDate: sanitizeDueDate(item.dueDate),
           pinned: Boolean(item.pinned),
           createdAt:
@@ -232,6 +284,7 @@ export function addQuickReminder(
     nowIso?: string;
     priority?: ReminderPriority;
     category?: ReminderCategory;
+    color?: NoteColorTag;
     dueDate?: string;
     pinned?: boolean;
   }
@@ -246,6 +299,7 @@ export function addQuickReminder(
     done: false,
     priority: options?.priority ?? 'medium',
     category: options?.category ?? 'general',
+    color: options?.color && VALID_COLORS.has(options.color) ? options.color : 'slate',
     dueDate: sanitizeDueDate(options?.dueDate),
     pinned: Boolean(options?.pinned),
     createdAt: nowIso,
@@ -260,7 +314,7 @@ export function addQuickReminder(
 export function updateQuickReminder(
   state: QuickNotesState,
   id: string,
-  patch: Partial<Pick<QuickReminderItem, 'text' | 'priority' | 'category' | 'dueDate' | 'pinned'>>,
+  patch: Partial<Pick<QuickReminderItem, 'text' | 'priority' | 'category' | 'color' | 'dueDate' | 'pinned'>>,
   nowIso = new Date().toISOString()
 ): QuickNotesState {
   let changed = false;
@@ -274,6 +328,8 @@ export function updateQuickReminder(
       patch.priority && VALID_PRIORITIES.has(patch.priority) ? patch.priority : item.priority;
     const nextCategory =
       patch.category && VALID_CATEGORIES.has(patch.category) ? patch.category : item.category;
+    const nextColor =
+      patch.color && VALID_COLORS.has(patch.color) ? patch.color : item.color;
     const nextDueDate =
       'dueDate' in patch ? sanitizeDueDate(patch.dueDate) : item.dueDate;
     const nextPinned =
@@ -284,6 +340,7 @@ export function updateQuickReminder(
       text: nextText,
       priority: nextPriority,
       category: nextCategory,
+      color: nextColor,
       dueDate: nextDueDate,
       pinned: nextPinned,
     };
@@ -338,11 +395,17 @@ export function clearCompletedQuickReminders(
 
 export function filterAndSortReminders(
   reminders: QuickReminderItem[],
-  options: { filter?: ReminderFilter; search?: string; category?: ReminderCategory | 'all' } = {}
+  options: {
+    filter?: ReminderFilter;
+    search?: string;
+    category?: ReminderCategory | 'all';
+    color?: NoteColorTag | 'all';
+  } = {}
 ): QuickReminderItem[] {
   const filter = options.filter ?? 'all';
   const query = (options.search ?? '').trim().toLowerCase();
   const category = options.category ?? 'all';
+  const color = options.color ?? 'all';
 
   return reminders
     .filter((item) => {
@@ -351,13 +414,17 @@ export function filterAndSortReminders(
       if (filter === 'pinned' && !item.pinned) return false;
       if (filter === 'high' && item.priority !== 'high') return false;
       if (category !== 'all' && item.category !== category) return false;
+      if (color !== 'all' && item.color !== color) return false;
       if (query) {
         const categoryLabel =
           REMINDER_CATEGORY_OPTIONS.find((opt) => opt.id === item.category)?.label.toLowerCase() ?? '';
+        const colorLabel = getNoteColorOption(item.color).label.toLowerCase();
         const matches =
           item.text.toLowerCase().includes(query) ||
           item.category.toLowerCase().includes(query) ||
           categoryLabel.includes(query) ||
+          item.color.toLowerCase().includes(query) ||
+          colorLabel.includes(query) ||
           item.priority.toLowerCase().includes(query);
         if (!matches) return false;
       }
@@ -568,5 +635,56 @@ export function countQuickReminders(
     dueToday,
     overdue,
     pinned,
+  };
+}
+
+/**
+ * Merges two QuickNotesState snapshots (e.g., guest notes created before sign-in
+ * merged into the signed-in user's persisted notes) without duplicates or losing data.
+ */
+export function mergeQuickNotesStates(
+  primary: QuickNotesState,
+  secondary: QuickNotesState,
+  nowIso = new Date().toISOString()
+): QuickNotesState {
+  const reminderMap = new Map<string, QuickReminderItem>();
+  for (const r of primary.reminders) {
+    reminderMap.set(r.id, r);
+  }
+  for (const r of secondary.reminders) {
+    if (!reminderMap.has(r.id)) {
+      reminderMap.set(r.id, r);
+    }
+  }
+  const mergedReminders = Array.from(reminderMap.values()).slice(0, MAX_QUICK_REMINDERS);
+
+  const isBlankStarterNote = (doc: QuickNoteDoc) =>
+    doc.title.trim() === 'Daily Scratchpad' && !doc.content.trim();
+
+  const noteMap = new Map<string, QuickNoteDoc>();
+  for (const doc of primary.notes) {
+    noteMap.set(doc.id, doc);
+  }
+  for (const doc of secondary.notes) {
+    if (noteMap.has(doc.id)) continue;
+    if (isBlankStarterNote(doc) && primary.notes.length > 0) continue;
+    noteMap.set(doc.id, doc);
+  }
+  let mergedNotes = Array.from(noteMap.values());
+  if (mergedNotes.some((n) => !isBlankStarterNote(n))) {
+    mergedNotes = mergedNotes.filter((n) => !isBlankStarterNote(n));
+  }
+  mergedNotes = mergedNotes.slice(0, MAX_QUICK_NOTES_DOCS);
+
+  return {
+    version: 2,
+    reminders: mergedReminders,
+    notes: mergedNotes,
+    noteText: mergedNotes[0]?.content ?? '',
+    updatedAt:
+      mergedReminders.length === primary.reminders.length &&
+      mergedNotes.length === primary.notes.length
+        ? primary.updatedAt
+        : nowIso,
   };
 }

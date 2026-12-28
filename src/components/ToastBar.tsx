@@ -33,28 +33,28 @@ const VARIANT_STYLES: Record<
 > = {
   info: {
     surface:
-      'bg-[linear-gradient(90deg,#E5F6FF_0%,#F3FBFF_30%,#FFFFFF_62%)] dark:bg-[linear-gradient(90deg,#0E293B_0%,#15212C_34%,#191B20_68%)]',
+      'bg-[linear-gradient(100deg,rgba(224,244,255,0.88)_0%,rgba(243,251,255,0.82)_34%,rgba(255,255,255,0.8)_100%)] dark:bg-[linear-gradient(100deg,rgba(14,41,59,0.86)_0%,rgba(21,33,44,0.82)_38%,rgba(24,27,34,0.82)_100%)]',
     iconColor: 'text-[#0EA5E9] dark:text-[#38BDF8]',
     ringHover: 'hover:border-[#BAE6FD] dark:hover:border-[#1D4E6F]',
     Icon: Info,
   },
   success: {
     surface:
-      'bg-[linear-gradient(90deg,#E3FAEE_0%,#F2FCF7_30%,#FFFFFF_62%)] dark:bg-[linear-gradient(90deg,#0D2A1C_0%,#14221C_34%,#191B20_68%)]',
+      'bg-[linear-gradient(100deg,rgba(220,250,235,0.88)_0%,rgba(242,252,247,0.82)_34%,rgba(255,255,255,0.8)_100%)] dark:bg-[linear-gradient(100deg,rgba(13,42,28,0.86)_0%,rgba(20,34,28,0.82)_38%,rgba(24,27,34,0.82)_100%)]',
     iconColor: 'text-[#16A34A] dark:text-[#4ADE80]',
     ringHover: 'hover:border-[#BBF7D0] dark:hover:border-[#1F5137]',
     Icon: CheckCircle2,
   },
   warning: {
     surface:
-      'bg-[linear-gradient(90deg,#FFF5D9_0%,#FFFCF2_30%,#FFFFFF_62%)] dark:bg-[linear-gradient(90deg,#2F2308_0%,#221D13_34%,#191B20_68%)]',
+      'bg-[linear-gradient(100deg,rgba(255,244,212,0.9)_0%,rgba(255,251,240,0.84)_34%,rgba(255,255,255,0.8)_100%)] dark:bg-[linear-gradient(100deg,rgba(47,35,8,0.86)_0%,rgba(34,29,19,0.82)_38%,rgba(24,27,34,0.82)_100%)]',
     iconColor: 'text-[#D97706] dark:text-[#FBBF24]',
     ringHover: 'hover:border-[#FDE68A] dark:hover:border-[#5B4514]',
     Icon: AlertTriangle,
   },
   error: {
     surface:
-      'bg-[linear-gradient(90deg,#FEEBE9_0%,#FFF6F5_30%,#FFFFFF_62%)] dark:bg-[linear-gradient(90deg,#301314_0%,#221819_34%,#191B20_68%)]',
+      'bg-[linear-gradient(100deg,rgba(254,232,230,0.9)_0%,rgba(255,245,244,0.84)_34%,rgba(255,255,255,0.8)_100%)] dark:bg-[linear-gradient(100deg,rgba(48,19,20,0.86)_0%,rgba(34,24,25,0.82)_38%,rgba(24,27,34,0.82)_100%)]',
     iconColor: 'text-[#EF4444] dark:text-[#F87171]',
     ringHover: 'hover:border-[#FECACA] dark:hover:border-[#5C2324]',
     Icon: AlertCircle,
@@ -110,12 +110,12 @@ function ToastCard({
       onMouseEnter={() => setHovered(true)}
       onMouseLeave={() => setHovered(false)}
       onClick={clickable ? handleCardClick : undefined}
-      className={`pointer-events-auto relative w-full rounded-[26px] border border-black/[0.05] dark:border-white/[0.08] px-3.5 py-3 shadow-[0_14px_34px_-12px_rgba(15,23,42,0.16),0_4px_12px_-4px_rgba(15,23,42,0.06)] dark:shadow-[0_16px_38px_-10px_rgba(0,0,0,0.55)] flex items-center gap-3.5 transition-colors ${style.surface} ${
+      className={`pointer-events-auto relative w-full rounded-[26px] backdrop-blur-2xl saturate-[175%] border border-white/80 dark:border-white/[0.12] px-3.5 py-3 shadow-[0_18px_42px_-12px_rgba(15,23,42,0.2),0_4px_14px_-4px_rgba(15,23,42,0.06),inset_0_1px_0_rgba(255,255,255,0.94)] dark:shadow-[0_20px_46px_-10px_rgba(0,0,0,0.62),inset_0_1px_0_rgba(255,255,255,0.1)] flex items-center gap-3.5 transition-colors ${style.surface} ${
         clickable ? `cursor-pointer ${style.ringHover}` : ''
       }`}
     >
       {/* Rounded Icon Tile */}
-      <div className="w-11 h-11 rounded-[16px] bg-white dark:bg-[#22262F] shadow-[0_3px_12px_rgba(15,23,42,0.07)] dark:shadow-[0_3px_12px_rgba(0,0,0,0.32)] border border-black/[0.04] dark:border-white/[0.06] flex items-center justify-center shrink-0">
+      <div className="w-11 h-11 rounded-[16px] bg-white/90 dark:bg-[#22262F]/90 shadow-[0_4px_14px_rgba(15,23,42,0.08),inset_0_1px_0_rgba(255,255,255,0.95)] dark:shadow-[0_4px_14px_rgba(0,0,0,0.34),inset_0_1px_0_rgba(255,255,255,0.08)] border border-black/[0.04] dark:border-white/[0.07] flex items-center justify-center shrink-0">
         <Icon className={`w-[22px] h-[22px] ${style.iconColor}`} strokeWidth={1.85} />
       </div>
 

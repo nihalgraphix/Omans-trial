@@ -280,7 +280,7 @@ export function NotificationPopover({
             className="fixed left-3 right-3 top-[64px] sm:absolute sm:left-auto sm:right-0 sm:top-full sm:mt-3 sm:w-[416px] sm:max-w-[416px] z-50"
           >
           {/* Notification popover container */}
-          <div className="relative max-h-[calc(100dvh-8.25rem)] sm:max-h-[82vh] flex flex-col rounded-[26px] md:rounded-2xl bg-white dark:bg-[#15171C] border border-[#E9EBEF] dark:border-[#2A2E37] shadow-2xl overflow-hidden">
+          <div className="relative max-h-[calc(100dvh-8.25rem)] sm:max-h-[82vh] flex flex-col rounded-[26px] md:rounded-2xl liquid-glass-panel overflow-hidden">
             {/* Header */}
             <div className="px-5 pt-4 pb-3 flex items-center justify-between gap-3">
               <h2 className="text-[15px] font-semibold tracking-[-0.01em] text-[#17191C] dark:text-[#F5F5F5]">
@@ -311,7 +311,7 @@ export function NotificationPopover({
             {!settingsMode && (
               <div className="px-5 pb-3 flex items-center justify-between gap-2">
                 <div
-                  className="inline-flex items-center p-1 rounded-full bg-[#EFEFF2] dark:bg-[#1E2128] gap-0.5 overflow-x-auto no-scrollbar"
+                  className="inline-flex items-center p-1 rounded-full bg-[#E8EAEE]/85 dark:bg-[#1B1E25]/85 backdrop-blur-md border border-black/[0.04] dark:border-white/[0.06] shadow-[inset_0_1px_2px_rgba(15,23,42,0.06)] gap-0.5 overflow-x-auto no-scrollbar"
                   role="tablist"
                   aria-label="Notification categories"
                 >
@@ -879,7 +879,7 @@ export function NotificationPopover({
 
             {/* Footer */}
             {!settingsMode && isSignedIn && (
-              <div className="px-5 py-2.5 border-t border-[#ECEDF1] dark:border-[#2C2F37] bg-[#FAFBFD] dark:bg-[#15171C] flex items-center justify-between gap-2">
+              <div className="px-5 py-2.5 border-t border-black/[0.06] dark:border-white/[0.08] bg-white/50 dark:bg-white/[0.02] flex items-center justify-between gap-2">
                 {osNotifPermission === 'default' ? (
                   <button
                     type="button"

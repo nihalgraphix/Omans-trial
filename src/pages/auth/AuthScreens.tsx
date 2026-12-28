@@ -132,8 +132,9 @@ export function SignInScreen({ onBackToShop }: { onBackToShop?: () => void }) {
   };
 
   return (
-    <div className="min-h-screen flex flex-col bg-[#F7F8FA] dark:bg-[#101114]">
-      <header className="w-full bg-white dark:bg-[#191B20] border-b border-[#E9EBEF] dark:border-[#30333A] px-4 sm:px-6 h-16 flex items-center justify-between gap-3 sm:gap-8">
+    <div className="relative min-h-screen flex flex-col bg-[#F7F8FA] dark:bg-[#0D0E11]">
+      <div aria-hidden="true" className="liquid-ambient-bg" />
+      <header className="relative z-20 sticky top-0 w-full liquid-glass-subtle border-b border-black/[0.05] dark:border-white/[0.08] px-4 sm:px-6 h-16 flex items-center justify-between gap-3 sm:gap-8">
         <div className="flex items-center gap-2.5 whitespace-nowrap shrink-0">
           <BrandLogo src={settings.logoUrl} brandName={settings.brandName} size="sm" />
           <span className="text-base sm:text-lg font-display font-bold tracking-tight">
@@ -152,7 +153,7 @@ export function SignInScreen({ onBackToShop }: { onBackToShop?: () => void }) {
             <button
               type="button"
               onClick={onBackToShop}
-              className="px-3.5 sm:px-4 py-2 min-h-[40px] rounded-xl text-xs font-semibold border border-[#E9EBEF] dark:border-[#30333A] bg-white dark:bg-[#191B20] hover:border-[var(--accent)] inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-colors"
+              className="px-3.5 sm:px-4 py-2 min-h-[40px] rounded-full text-xs font-semibold border border-black/[0.08] dark:border-white/[0.12] bg-white/75 dark:bg-white/[0.06] backdrop-blur-md hover:border-[var(--accent)] inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-colors"
             >
               <ArrowLeft className="w-3.5 h-3.5" />
               <span className="hidden sm:inline">Back to Shopping</span>
@@ -162,19 +163,19 @@ export function SignInScreen({ onBackToShop }: { onBackToShop?: () => void }) {
           <button
             type="button"
             onClick={() => switchTab(tab === 'signup' ? 'signin' : 'signup')}
-            className="px-4 py-2 min-h-[40px] rounded-xl text-xs font-semibold text-[var(--accent-foreground)] bg-[var(--accent)] hover:opacity-95 transition-opacity whitespace-nowrap shrink-0"
+            className="px-4 py-2 min-h-[40px] rounded-full text-xs font-semibold text-[var(--accent-foreground)] bg-[var(--accent)] shadow-[0_8px_20px_-8px_var(--accent-ring)] hover:opacity-95 transition-opacity whitespace-nowrap shrink-0"
           >
             {tab === 'signup' ? 'Sign In' : 'Register Shop'}
           </button>
         </div>
       </header>
 
-      <main className="flex-1 w-full max-w-7xl mx-auto px-4 sm:px-6 py-4 sm:py-6 lg:py-10 grid grid-cols-1 lg:grid-cols-12 gap-6 lg:gap-8 items-stretch">
+      <main className="relative z-10 flex-1 w-full max-w-7xl mx-auto px-4 sm:px-6 py-4 sm:py-6 lg:py-10 grid grid-cols-1 lg:grid-cols-12 gap-6 lg:gap-8 items-stretch">
         <motion.div
-          initial={{ opacity: 0, y: 12 }}
-          animate={{ opacity: 1, y: 0 }}
-          transition={{ duration: 0.26 }}
-          className="lg:col-span-5 card-shell p-5 sm:p-8 flex flex-col justify-between gap-6"
+          initial={{ opacity: 0, y: 14, scale: 0.985, filter: 'blur(4px)' }}
+          animate={{ opacity: 1, y: 0, scale: 1, filter: 'blur(0px)' }}
+          transition={{ duration: 0.34, ease: [0.16, 1, 0.3, 1] }}
+          className="lg:col-span-5 liquid-glass-panel rounded-[28px] p-5 sm:p-8 flex flex-col justify-between gap-6"
         >
           <div className="space-y-5">
             <div className="space-y-2">
@@ -396,10 +397,10 @@ export function SignInScreen({ onBackToShop }: { onBackToShop?: () => void }) {
         </motion.div>
 
         <motion.div
-          initial={{ opacity: 0, y: 12 }}
-          animate={{ opacity: 1, y: 0 }}
-          transition={{ duration: 0.32, delay: 0.05 }}
-          className="lg:col-span-7 relative rounded-2xl overflow-hidden border border-[#E9EBEF] dark:border-[#30333A] shadow-sm min-h-[380px] flex flex-col justify-end"
+          initial={{ opacity: 0, y: 14, scale: 0.99 }}
+          animate={{ opacity: 1, y: 0, scale: 1 }}
+          transition={{ duration: 0.38, delay: 0.06, ease: [0.16, 1, 0.3, 1] }}
+          className="lg:col-span-7 relative rounded-[28px] overflow-hidden border border-black/[0.08] dark:border-white/[0.12] shadow-[0_24px_56px_-22px_rgba(15,23,42,0.34),inset_0_1px_0_rgba(255,255,255,0.2)] min-h-[380px] flex flex-col justify-end"
         >
           <img
             src={BRAND_HERO_IMAGE}
@@ -407,13 +408,13 @@ export function SignInScreen({ onBackToShop }: { onBackToShop?: () => void }) {
             referrerPolicy="no-referrer"
             className="absolute inset-0 w-full h-full object-cover"
           />
-          <div className="absolute inset-0 bg-gradient-to-t from-black/82 via-black/32 to-transparent" />
-          <div className="relative z-10 p-8 sm:p-10 text-white space-y-4">
-            <p className="text-xs font-medium text-white/75">{settings.businessAddress}</p>
-            <h2 className="text-2xl sm:text-3xl font-semibold tracking-tight max-w-xl">
+          <div className="absolute inset-0 bg-gradient-to-t from-black/84 via-black/32 to-black/10" />
+          <div className="relative z-10 p-6 sm:p-10 text-white space-y-4">
+            <p className="text-xs font-medium text-white/80">{settings.businessAddress}</p>
+            <h2 className="text-2xl sm:text-3xl font-semibold tracking-tight max-w-xl text-balance">
               One central hub for inventory, shop ledgers, offline cash sales, and optimized delivery routes.
             </h2>
-            <div className="grid grid-cols-3 gap-4 pt-3 border-t border-white/15 max-w-lg text-xs">
+            <div className="grid grid-cols-3 gap-4 p-4 rounded-2xl bg-white/[0.09] backdrop-blur-xl border border-white/[0.16] shadow-[inset_0_1px_0_rgba(255,255,255,0.2)] max-w-lg text-xs">
               <div>
                 <div className="font-mono-num text-lg font-semibold">100%</div>
                 <div className="text-white/75">Cash & COD Ledger</div>
@@ -458,8 +459,9 @@ export function EmailVerificationScreen() {
   };
 
   return (
-    <div className="min-h-screen flex items-center justify-center p-4">
-      <div className="max-w-md w-full card-shell p-8 space-y-6 text-center">
+    <div className="relative min-h-screen flex items-center justify-center p-4 bg-[#F7F8FA] dark:bg-[#0D0E11]">
+      <div aria-hidden="true" className="liquid-ambient-bg" />
+      <div className="relative z-10 max-w-md w-full liquid-glass-panel rounded-[28px] p-8 space-y-6 text-center">
         <div className="w-12 h-12 rounded-2xl bg-[var(--accent-soft)] text-[var(--accent)] flex items-center justify-center mx-auto">
           <Mail className="w-6 h-6" />
         </div>
@@ -546,8 +548,9 @@ export function ShopProfileSetupScreen() {
   };
 
   return (
-    <div className="min-h-screen bg-[#F7F8FA] dark:bg-[#101114] py-10 px-4">
-      <div className="max-w-3xl mx-auto card-shell p-6 sm:p-10 space-y-6">
+    <div className="relative min-h-screen bg-[#F7F8FA] dark:bg-[#0D0E11] py-10 px-4">
+      <div aria-hidden="true" className="liquid-ambient-bg" />
+      <div className="relative z-10 max-w-3xl mx-auto liquid-glass-panel rounded-[28px] p-6 sm:p-10 space-y-6">
         <div className="flex items-start justify-between gap-4 border-b border-[#E9EBEF] dark:border-[#30333A] pb-5">
           <div>
             <div className="flex items-center gap-2 text-xs text-[var(--accent)] font-semibold mb-1">

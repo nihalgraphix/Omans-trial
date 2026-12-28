@@ -1014,20 +1014,20 @@ function AppShell() {
           compact ? 'px-2 justify-center' : 'px-4 justify-between'
         }`}
       >
-        <div className="flex items-center gap-2.5 min-w-0">
+        <div className="flex items-center gap-3 min-w-0">
           {compact ? (
             <button
               type="button"
               onClick={() => setSidebarCollapsed(false)}
               aria-label="Expand sidebar"
               title="Expand sidebar"
-              className="flex items-center justify-center rounded-xl p-1 hover:bg-[#F7F8FA] dark:hover:bg-[#22252B] transition-colors cursor-pointer"
+              className="flex items-center justify-center rounded-xl p-1 hover:bg-[#F4F5F6] dark:hover:bg-[#1E2128] transition-colors cursor-pointer"
             >
               <BrandLogo
                 src={settings.logoUrl}
                 brandName={settings.brandName}
                 size="sm"
-                className="max-w-[40px]"
+                className="max-w-[38px]"
               />
             </button>
           ) : (
@@ -1038,7 +1038,9 @@ function AppShell() {
                 size="md"
               />
               <div className="min-w-0">
-                <div className="font-semibold text-sm truncate">{settings.brandName}</div>
+                <div className="font-semibold text-sm truncate leading-tight">
+                  {settings.brandName}
+                </div>
                 <div className="text-[11px] text-[#858B95] truncate">
                   {isSuperAdmin
                     ? 'Admin Control Center'
@@ -1051,7 +1053,7 @@ function AppShell() {
           )}
         </div>
         {(layoutScope === 'mobile' || !compact) && (
-          <div className="flex items-center gap-1.5">
+          <div className="flex items-center gap-1.5 shrink-0">
             {layoutScope === 'mobile' && (
               <button
                 type="button"
@@ -1067,6 +1069,7 @@ function AppShell() {
                 type="button"
                 onClick={() => setSidebarCollapsed(true)}
                 aria-label="Collapse sidebar"
+                title="Collapse sidebar"
                 className="hidden lg:flex w-8 h-8 items-center justify-center rounded-lg border border-[#E9EBEF] dark:border-[#30333A] bg-white dark:bg-[#191B20] text-[#858B95] hover:text-[#17191C] dark:hover:text-white hover:border-[var(--accent)] transition-colors"
               >
                 <ChevronLeft className="w-4 h-4" />
@@ -1079,14 +1082,14 @@ function AppShell() {
       {!compact && (
         <div className="px-3.5 pt-3">
           <div className="relative">
-            <Search className="w-3.5 h-3.5 text-[#858B95] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+            <Search className="w-3.5 h-3.5 text-[#858B95] absolute left-3 top-1/2 -translate-y-1/2" />
             <input
               type="text"
               value={sidebarFilter}
               onChange={(e) => setSidebarFilter(e.target.value)}
               placeholder="Filter menu..."
               aria-label="Filter navigation menu"
-              className="w-full pl-8 pr-3 py-2 text-xs rounded-xl border border-[#E9EBEF] dark:border-[#30333A] bg-[#F7F8FA] dark:bg-[#101114]"
+              className="w-full pl-8 pr-3 py-2 text-xs rounded-xl border border-[#E9EBEF] dark:border-[#30333A] bg-[#F7F8FA] dark:bg-[#101114] text-[#17191C] dark:text-[#F5F5F5] placeholder:text-[#858B95] focus:outline-none focus:ring-2 focus:ring-[var(--accent)]/20"
             />
           </div>
         </div>
@@ -1100,64 +1103,66 @@ function AppShell() {
                 {group.group}
               </div>
             )}
-            {group.items.map((item) => {
-              const Icon = item.icon;
-              const active =
-                activeTab === item.id ||
-                (activeTab === 'shop-product-detail' && item.id === 'shop-products');
-              return (
-                <button
-                  key={item.id}
-                  type="button"
-                  onClick={() => handleNavigate(item.id)}
-                  title={compact ? item.label : undefined}
-                  className={`relative w-full flex items-center justify-between gap-2.5 px-3.5 py-2.5 rounded-full text-xs font-semibold transition-colors duration-200 ${
-                    active
-                      ? 'text-[var(--accent-foreground)]'
-                      : 'text-[#525866] dark:text-[#9CA3AF] hover:bg-[#F4F5F6] dark:hover:bg-[#1E2128] hover:text-[#0B0B0D] dark:hover:text-white'
-                  }`}
-                >
-                  {active && (
-                    <motion.span
-                      layoutId={`sidebar-active-pill-${layoutScope}`}
-                      transition={LIQUID_SPRING}
-                      aria-hidden="true"
-                      className="pointer-events-none absolute inset-0 rounded-full bg-[var(--accent)] shadow-xs"
-                    />
-                  )}
-                  <div className="relative z-10 flex items-center gap-2.5 min-w-0">
-                    <Icon className="w-4 h-4 shrink-0" />
-                    {!compact && <span className="truncate">{item.label}</span>}
-                  </div>
-                  {!compact && item.id === 'shop-cart' ? (
-                    <AnimatedCartBadge
-                      count={item.badge || 0}
-                      signature={cartSignature}
-                      wrapperClassName="relative z-10 inline-flex shrink-0"
-                      badgeClassName={`text-[10px] font-mono-num font-semibold px-2 py-0.5 rounded-full inline-flex items-center justify-center ${
-                        active
-                          ? 'bg-white/20 text-[var(--accent-foreground)]'
-                          : 'bg-[#ECEEEF] dark:bg-white/10 text-[#0B0B0D] dark:text-white'
-                      }`}
-                    />
-                  ) : (
-                    !compact &&
-                    typeof item.badge === 'number' &&
-                    item.badge > 0 && (
-                      <span
-                        className={`relative z-10 text-[10px] font-mono-num font-semibold px-2 py-0.5 rounded-full ${
+            <div className="space-y-0.5">
+              {group.items.map((item) => {
+                const Icon = item.icon;
+                const active =
+                  activeTab === item.id ||
+                  (activeTab === 'shop-product-detail' && item.id === 'shop-products');
+                return (
+                  <button
+                    key={item.id}
+                    type="button"
+                    onClick={() => handleNavigate(item.id)}
+                    title={compact ? item.label : undefined}
+                    className={`relative w-full flex items-center justify-between gap-2.5 px-3.5 py-2.5 rounded-full text-xs font-semibold transition-colors duration-200 ${
+                      active
+                        ? 'text-[var(--accent-foreground)]'
+                        : 'text-[#525866] dark:text-[#9CA3AF] hover:bg-[#F4F5F6] dark:hover:bg-[#1E2128] hover:text-[#0B0B0D] dark:hover:text-white'
+                    }`}
+                  >
+                    {active && (
+                      <motion.span
+                        layoutId={`sidebar-active-pill-${layoutScope}`}
+                        transition={LIQUID_SPRING}
+                        aria-hidden="true"
+                        className="pointer-events-none absolute inset-0 rounded-full bg-[var(--accent)] shadow-xs"
+                      />
+                    )}
+                    <div className="relative z-10 flex items-center gap-2.5 min-w-0">
+                      <Icon className="w-4 h-4 shrink-0" />
+                      {!compact && <span className="truncate">{item.label}</span>}
+                    </div>
+                    {!compact && item.id === 'shop-cart' ? (
+                      <AnimatedCartBadge
+                        count={item.badge || 0}
+                        signature={cartSignature}
+                        wrapperClassName="relative z-10 inline-flex shrink-0"
+                        badgeClassName={`rounded-full px-2 py-0.5 text-[10px] font-mono-num font-semibold ${
                           active
                             ? 'bg-white/20 text-[var(--accent-foreground)]'
                             : 'bg-[#ECEEEF] dark:bg-white/10 text-[#0B0B0D] dark:text-white'
                         }`}
-                      >
-                        {item.badge}
-                      </span>
-                    )
-                  )}
-                </button>
-              );
-            })}
+                      />
+                    ) : (
+                      !compact &&
+                      typeof item.badge === 'number' &&
+                      item.badge > 0 && (
+                        <span
+                          className={`relative z-10 rounded-full px-2 py-0.5 text-[10px] font-mono-num font-semibold ${
+                            active
+                              ? 'bg-white/20 text-[var(--accent-foreground)]'
+                              : 'bg-[#ECEEEF] dark:bg-white/10 text-[#0B0B0D] dark:text-white'
+                          }`}
+                        >
+                          {item.badge}
+                        </span>
+                      )
+                    )}
+                  </button>
+                );
+              })}
+            </div>
           </div>
         ))}
       </nav>
@@ -1169,11 +1174,12 @@ function AppShell() {
               type="button"
               onClick={() => handleNavigate(isSuperAdmin ? 'admin-profile' : 'shop-profile')}
               title={compact ? currentUser?.fullName || 'My Profile' : undefined}
-              aria-label="Open my profile"
-              className={`w-full flex items-center gap-2.5 p-2 rounded-xl transition-colors text-left ${
-                activeTab === 'shop-profile' || activeTab === 'admin-profile'
-                  ? 'bg-[var(--accent-soft)] text-[#17191C] dark:text-white'
-                  : 'hover:bg-[#F7F8FA] dark:hover:bg-[#22252B]'
+              className={`w-full flex items-center ${
+                compact ? 'justify-center p-1.5' : 'gap-2.5 p-2'
+              } rounded-xl transition-colors text-left ${
+                activeTab === 'admin-profile' || activeTab === 'shop-profile'
+                  ? 'bg-[var(--accent-soft)]'
+                  : 'hover:bg-[#F7F8FA] dark:hover:bg-[#23262E]'
               }`}
             >
               <UserAvatar
@@ -1182,55 +1188,58 @@ function AppShell() {
                 name={currentUser?.fullName}
                 fallbackName={currentUser?.shopName || currentUser?.email}
                 size="sm"
-                shape="circle"
+                shape="squircle"
                 tone="accent"
               />
               {!compact && (
-                <span className="min-w-0 flex-1">
-                  <span className="block text-xs font-semibold truncate">
-                    {currentUser?.fullName || 'Account'}
-                  </span>
-                  <span className="block text-[11px] text-[#858B95] truncate">
-                    {isSuperAdmin
-                      ? currentUser?.businessTitle || 'Super Admin'
-                      : currentUser?.shopName || currentUser?.email}
-                  </span>
-                </span>
+                <div className="min-w-0 flex-1">
+                  <div className="text-xs font-semibold truncate text-[#17191C] dark:text-[#F5F5F5]">
+                    {currentUser?.fullName}
+                  </div>
+                  <div className="text-[10px] text-[#858B95] truncate">
+                    {currentUser?.businessTitle || currentUser?.shopName || currentUser?.email}
+                  </div>
+                </div>
               )}
             </button>
             {layoutScope === 'mobile' && (
               <button
                 type="button"
                 onClick={toggleTheme}
-                className="w-full flex items-center justify-between gap-2.5 px-3 py-2 min-h-[42px] rounded-xl text-xs font-medium text-[#525866] dark:text-[#A1A5AE] hover:bg-[#F7F8FA] dark:hover:bg-[#22252B]"
+                className="w-full flex items-center justify-between gap-2 px-3 py-2 min-h-[40px] rounded-xl text-xs font-medium border border-[#E9EBEF] dark:border-[#30333A] text-[#525866] dark:text-[#D1D5DB] hover:bg-[#F4F5F6] dark:hover:bg-[#1E2128] transition-colors"
               >
-                <span className="inline-flex items-center gap-2.5">
+                <span className="inline-flex items-center gap-2">
                   {theme === 'light' ? <Moon className="w-4 h-4" /> : <Sun className="w-4 h-4" />}
                   <span>{theme === 'light' ? 'Dark Mode' : 'Light Mode'}</span>
                 </span>
-                <span className="text-[11px] text-[#858B95]">{theme === 'light' ? 'Off' : 'On'}</span>
+                <span className="text-[10px] font-semibold text-[#858B95]">
+                  {theme === 'light' ? 'Off' : 'On'}
+                </span>
               </button>
             )}
             <button
               type="button"
               onClick={() => void logout()}
-              className="w-full flex items-center gap-2.5 px-3 py-2 min-h-[42px] rounded-xl text-xs font-medium text-[#858B95] hover:text-red-600 hover:bg-red-50 dark:hover:bg-red-950/30 transition-colors"
+              className="w-full flex items-center justify-center gap-2 px-3 py-2 rounded-xl text-xs font-medium border border-[#E9EBEF] dark:border-[#30333A] text-[#858B95] hover:text-red-600 hover:bg-red-50 dark:hover:bg-red-950/30 transition-colors"
             >
-              <LogOut className="w-4 h-4 shrink-0" />
+              <LogOut className="w-3.5 h-3.5" />
               {!compact && <span>Sign Out</span>}
             </button>
           </>
         ) : (
-          <div className="space-y-2">
+          <>
             {layoutScope === 'mobile' && (
               <button
                 type="button"
                 onClick={toggleTheme}
-                className="w-full flex items-center justify-between gap-2.5 px-3 py-2 min-h-[42px] rounded-xl text-xs font-medium text-[#525866] dark:text-[#A1A5AE] hover:bg-[#F7F8FA] dark:hover:bg-[#22252B]"
+                className="w-full flex items-center justify-between gap-2 px-3 py-2 min-h-[40px] rounded-xl text-xs font-medium border border-[#E9EBEF] dark:border-[#30333A] text-[#525866] dark:text-[#D1D5DB] hover:bg-[#F4F5F6] dark:hover:bg-[#1E2128] transition-colors"
               >
-                <span className="inline-flex items-center gap-2.5">
+                <span className="inline-flex items-center gap-2">
                   {theme === 'light' ? <Moon className="w-4 h-4" /> : <Sun className="w-4 h-4" />}
                   <span>{theme === 'light' ? 'Dark Mode' : 'Light Mode'}</span>
+                </span>
+                <span className="text-[10px] font-semibold text-[#858B95]">
+                  {theme === 'light' ? 'Off' : 'On'}
                 </span>
               </button>
             )}
@@ -1242,10 +1251,10 @@ function AppShell() {
               }}
               className="w-full flex items-center justify-center gap-2 px-4 py-2.5 min-h-[42px] rounded-full text-xs font-semibold text-[var(--accent-foreground)] bg-[var(--accent)] hover:opacity-90 transition-opacity"
             >
-              <LogIn className="w-4 h-4 shrink-0" />
+              <LogIn className="w-3.5 h-3.5 shrink-0" />
               {!compact && <span>Sign In / Register</span>}
             </button>
-          </div>
+          </>
         )}
       </div>
     </div>
@@ -1266,16 +1275,17 @@ function AppShell() {
     <div
       className={
         isMessagesView
-          ? 'h-[100dvh] overflow-hidden flex bg-[#F7F8FA] dark:bg-[#101114] text-[#17191C] dark:text-[#F5F5F5]'
-          : 'min-h-screen flex bg-[#F7F8FA] dark:bg-[#101114] text-[#17191C] dark:text-[#F5F5F5]'
+          ? 'relative h-[100dvh] overflow-hidden flex bg-[#F7F8FA] dark:bg-[#0D0E11] text-[#17191C] dark:text-[#F5F5F5]'
+          : 'relative min-h-screen flex bg-[#F7F8FA] dark:bg-[#0D0E11] text-[#17191C] dark:text-[#F5F5F5]'
       }
     >
+      <div aria-hidden="true" className="liquid-ambient-bg" />
       <LiquidSmoothScroll scrollKey={`${isSuperAdmin ? 'admin' : 'shop'}-${activeTab}`} />
-      {/* Docked Desktop Sidebar */}
+      {/* Desktop Sidebar */}
       <aside
-        className={`hidden lg:flex flex-col shrink-0 sticky top-0 ${
+        className={`relative z-20 hidden lg:flex flex-col shrink-0 sticky top-0 ${
           isMessagesView ? 'h-[100dvh]' : 'h-screen'
-        } bg-white dark:bg-[#191B20] border-r border-[#E9EBEF] dark:border-[#30333A] transition-[width] duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] ${
+        } bg-white/88 dark:bg-[#15171C]/88 backdrop-blur-xl border-r border-[#E6E9EE] dark:border-white/[0.08] transition-[width] duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] ${
           sidebarCollapsed ? 'w-[72px]' : 'w-[264px]'
         }`}
       >
@@ -1300,7 +1310,7 @@ function AppShell() {
               animate={{ x: 0, opacity: 1 }}
               exit={{ x: -300, opacity: 0.8 }}
               transition={LIQUID_SPRING}
-              className="relative z-10 w-[282px] max-w-[85vw] h-full bg-white dark:bg-[#121418] border-r border-[#E9EBEF] dark:border-[#262A33] shadow-[0_24px_60px_-12px_rgba(0,0,0,0.3)] rounded-r-[28px] overflow-hidden"
+              className="relative z-10 w-[282px] max-w-[85vw] h-full liquid-glass-panel rounded-r-[28px] overflow-hidden"
             >
               <SidebarContent compact={false} layoutScope="mobile" />
             </motion.aside>
@@ -1309,9 +1319,9 @@ function AppShell() {
       </AnimatePresence>
 
       {/* Main Column */}
-      <div className="flex-1 min-w-0 min-h-0 flex flex-col">
+      <div className="relative z-10 flex-1 min-w-0 min-h-0 flex flex-col">
         <header
-          className={`flex sticky top-0 z-30 bg-white/92 dark:bg-[#0B0C0E]/92 backdrop-blur-xl border-b border-transparent md:border-[#EFEFF2] md:dark:border-[#1E2128] px-3 sm:px-6 ${
+          className={`flex sticky top-0 z-30 liquid-glass-subtle border-b border-transparent md:border-black/[0.05] md:dark:border-white/[0.07] px-3 sm:px-6 ${
             isMessagesView && isSuperAdmin ? 'h-[54px] md:h-16' : 'h-14 sm:h-16'
           } items-center justify-between gap-2 sm:gap-3 shrink-0`}
         >
@@ -1347,7 +1357,7 @@ function AppShell() {
             </div>
           </div>
 
-          <div className="flex items-center gap-1.5 sm:gap-2.5 shrink-0 rounded-full bg-[#F4F5F6] dark:bg-[#17191D] px-2 py-1.5 md:p-0 md:bg-transparent md:dark:bg-transparent md:rounded-none">
+          <div className="flex items-center gap-1.5 sm:gap-2.5 shrink-0 rounded-full bg-black/[0.04] dark:bg-white/[0.07] border border-black/[0.04] dark:border-white/[0.08] px-2 py-1.5 md:p-0 md:bg-transparent md:dark:bg-transparent md:border-transparent md:dark:border-transparent md:rounded-none">
             <PWAInstallButton compact />
             <button
               type="button"
@@ -1390,7 +1400,7 @@ function AppShell() {
                         exit={{ opacity: 0, scale: 0.96, y: -4 }}
                         transition={LIQUID_SPRING}
                         style={{ transformOrigin: 'top right' }}
-                        className="absolute right-0 mt-2.5 w-64 z-50 bg-white dark:bg-[#191B20] border border-[#E9EBEF] dark:border-[#30333A] shadow-xl rounded-2xl p-4 space-y-3"
+                        className="absolute right-0 mt-2.5 w-64 z-50 liquid-glass-panel rounded-2xl p-4 space-y-3"
                       >
                         <div className="flex items-center justify-between">
                           <span className="text-xs font-semibold">Platform Accent Color</span>

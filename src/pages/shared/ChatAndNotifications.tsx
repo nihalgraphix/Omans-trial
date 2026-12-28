@@ -1385,8 +1385,8 @@ export function NotificationsView({
                 <div
                   className={`hidden md:flex rounded-[22px] p-4 sm:p-5 items-start justify-between gap-4 transition-colors group ${
                     notif.read || notif.archived
-                      ? 'bg-[#F4F5F6] dark:bg-[#17191D] opacity-85 hover:bg-[#ECEEEF] dark:hover:bg-[#1E2127]'
-                      : 'bg-[#F4F5F6] dark:bg-[#17191D] ring-1 ring-[var(--accent)]/20 hover:bg-[#ECEEEF] dark:hover:bg-[#1E2127]'
+                      ? 'bg-[#EAECEF] dark:bg-[#1C1F26] border border-[#DFE3E8] dark:border-white/[0.08] opacity-85 hover:bg-[#E2E5EA] dark:hover:bg-[#22262E]'
+                      : 'bg-[#EAECEF] dark:bg-[#1C1F26] border border-[#DFE3E8] dark:border-white/[0.08] ring-1 ring-[var(--accent)]/20 hover:bg-[#E2E5EA] dark:hover:bg-[#22262E]'
                   }`}
                 >
                   <button

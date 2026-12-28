@@ -212,7 +212,7 @@ export function ShopDashboardView({
         />
 
         <LiquidReveal delay={0.06}>
-          <div className="rounded-[26px] bg-[#F4F5F6] dark:bg-[#17191D] p-4 space-y-3">
+          <div className="rounded-[26px] bg-[#EAECEF] dark:bg-[#1C1F26] border border-[#DFE3E8] dark:border-white/[0.08] p-4 space-y-3">
             <div className="flex items-start justify-between gap-2">
               <div>
                 <h2 className="text-[15px] font-bold tracking-tight text-[#0B0B0D] dark:text-white">
@@ -677,7 +677,7 @@ export function ShopCatalogView({
             aria-label="Sort products"
             value={!enforceStock && sortBy === 'inStock' ? 'default' : sortBy}
             onChange={(e) => setSortBy(e.target.value as typeof sortBy)}
-            className="w-full sm:w-auto appearance-none pl-4 pr-10 py-2.5 min-h-[42px] text-xs font-semibold rounded-full border-0 bg-[#F4F5F6] dark:bg-[#17191D] text-[#0B0B0D] dark:text-white focus:outline-none focus:ring-2 focus:ring-[#0B0B0D]/15 dark:focus:ring-white/20"
+            className="w-full sm:w-auto appearance-none pl-4 pr-10 py-2.5 min-h-[42px] text-xs font-semibold rounded-full border border-black/[0.06] dark:border-white/[0.08] bg-white/80 dark:bg-[#191C23]/80 backdrop-blur-md text-[#0B0B0D] dark:text-white shadow-[0_2px_10px_-4px_rgba(15,23,42,0.06),inset_0_1px_0_rgba(255,255,255,0.8)] dark:shadow-[inset_0_1px_0_rgba(255,255,255,0.06)] focus:outline-none focus:ring-2 focus:ring-[#0B0B0D]/15 dark:focus:ring-white/20"
           >
             <option value="default">Default Order</option>
             <option value="priceAsc">Price: Low to High</option>
@@ -694,7 +694,7 @@ export function ShopCatalogView({
             className={`relative px-4 py-2 text-xs font-semibold rounded-full whitespace-nowrap shrink-0 transition-colors ${
               categoryId === 'all'
                 ? 'text-[var(--accent-foreground)]'
-                : 'bg-[#F4F5F6] dark:bg-[#17191D] text-[#525866] dark:text-[#9CA3AF] hover:text-[#0B0B0D] dark:hover:text-white'
+                : 'bg-white/75 dark:bg-[#191C23]/75 backdrop-blur-md border border-black/[0.05] dark:border-white/[0.08] text-[#525866] dark:text-[#9CA3AF] hover:text-[#0B0B0D] dark:hover:text-white'
             }`}
           >
             {categoryId === 'all' && (
@@ -719,7 +719,7 @@ export function ShopCatalogView({
                   className={`relative px-4 py-2 text-xs font-semibold rounded-full inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-colors ${
                     isActive
                       ? 'text-[var(--accent-foreground)]'
-                      : 'bg-[#F4F5F6] dark:bg-[#17191D] text-[#525866] dark:text-[#9CA3AF] hover:text-[#0B0B0D] dark:hover:text-white'
+                      : 'bg-white/75 dark:bg-[#191C23]/75 backdrop-blur-md border border-black/[0.05] dark:border-white/[0.08] text-[#525866] dark:text-[#9CA3AF] hover:text-[#0B0B0D] dark:hover:text-white'
                   }`}
                 >
                   {isActive && (
@@ -749,14 +749,14 @@ export function ShopCatalogView({
           {Array.from({ length: 8 }).map((_, idx) => (
             <div
               key={idx}
-              className="rounded-[24px] bg-[#F4F5F6] dark:bg-[#17191D] p-2.5 sm:p-4 space-y-2.5 sm:space-y-3 animate-pulse"
+              className="rounded-[24px] bg-[#EAECEF] dark:bg-[#1C1F26] border border-[#DFE3E8] dark:border-white/[0.08] shadow-[inset_0_1px_0_rgba(255,255,255,0.6)] dark:shadow-[inset_0_1px_0_rgba(255,255,255,0.06)] p-2.5 sm:p-4 space-y-2.5 sm:space-y-3"
             >
-              <div className="aspect-[4/3] w-full rounded-[18px] bg-[#E5E7EB] dark:bg-[#23262E]" />
+              <div className="aspect-[4/3] w-full rounded-[18px] bg-[#DDE1E7] dark:bg-[#252933] liquid-shimmer" />
               <div className="space-y-1.5">
-                <div className="h-3.5 w-3/4 rounded-full bg-[#E5E7EB] dark:bg-[#23262E]" />
-                <div className="h-3 w-1/2 rounded-full bg-[#ECEEF2] dark:bg-[#1E2128]" />
+                <div className="h-3.5 w-3/4 rounded-full bg-[#DDE1E7] dark:bg-[#252933] liquid-shimmer" />
+                <div className="h-3 w-1/2 rounded-full bg-[#E3E6EC] dark:bg-[#20242D] liquid-shimmer" />
               </div>
-              <div className="h-9 w-full rounded-full bg-[#E5E7EB] dark:bg-[#23262E]" />
+              <div className="h-9 w-full rounded-full bg-[#DDE1E7] dark:bg-[#252933] liquid-shimmer" />
             </div>
           ))}
         </div>
@@ -803,7 +803,7 @@ export function ShopCatalogView({
                   delay: computeStaggerDelay(idx),
                   filter: { duration: 0.28, ease: LIQUID_EASE, delay: computeStaggerDelay(idx) },
                 }}
-                className="rounded-[24px] bg-[#F4F5F6] dark:bg-[#17191D] liquid-card-hover p-2.5 sm:p-4 flex flex-col justify-between gap-2.5 sm:gap-4 hover:bg-[#ECEEEF] dark:hover:bg-[#1E2127] group"
+                className="rounded-[24px] bg-[#EAECEF] dark:bg-[#1C1F26] border border-[#DFE3E8] dark:border-white/[0.08] shadow-[inset_0_1px_0_rgba(255,255,255,0.62)] dark:shadow-[inset_0_1px_0_rgba(255,255,255,0.06)] liquid-card-hover p-2.5 sm:p-4 flex flex-col justify-between gap-2.5 sm:gap-4 hover:bg-[#E2E5EA] dark:hover:bg-[#22262E] group"
               >
                 <div className="relative">
                   <ProductShareButtons
@@ -821,7 +821,7 @@ export function ShopCatalogView({
                     <ProductImage
                       src={prod.imageUrl}
                       alt={prod.name}
-                      className="w-full aspect-square sm:aspect-auto sm:h-44 rounded-lg sm:rounded-2xl [&_img]:transition-transform [&_img]:duration-500 [&_img]:ease-[cubic-bezier(0.22,1,0.36,1)] group-hover:[&_img]:scale-[1.045]"
+                      className="w-full aspect-[4/3] rounded-xl sm:rounded-2xl [&_img]:transition-transform [&_img]:duration-500 [&_img]:ease-[cubic-bezier(0.22,1,0.36,1)] group-hover:[&_img]:scale-[1.045]"
                     />
                     <div className="space-y-0.5 sm:space-y-1 px-0.5 sm:px-0">
                       <div className="hidden sm:flex items-center justify-between text-[11px] text-[#858B95]">
@@ -980,7 +980,7 @@ export function ShopCategoriesView({
                   ease: LIQUID_EASE,
                 }}
                 onClick={() => onSelectCategory(cat.id)}
-                className="rounded-[22px] bg-[#F4F5F6] dark:bg-[#17191D] hover:bg-[#ECEEEF] dark:hover:bg-[#1E2127] liquid-card-hover p-4 sm:p-5 text-left transition-colors flex flex-col justify-between gap-3.5 group"
+                className="rounded-[22px] bg-[#EAECEF] dark:bg-[#1C1F26] border border-[#DFE3E8] dark:border-white/[0.08] shadow-[inset_0_1px_0_rgba(255,255,255,0.62)] dark:shadow-[inset_0_1px_0_rgba(255,255,255,0.06)] hover:bg-[#E2E5EA] dark:hover:bg-[#22262E] liquid-card-hover p-4 sm:p-5 text-left transition-colors flex flex-col justify-between gap-3.5 group"
               >
                 <div className="flex items-center justify-between gap-2 w-full">
                   <div className="w-10 h-10 rounded-full bg-white dark:bg-[#232730] shadow-[0_2px_6px_rgba(15,23,42,0.06)] dark:shadow-none flex items-center justify-center overflow-hidden shrink-0">
