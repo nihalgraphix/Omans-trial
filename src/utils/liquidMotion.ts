@@ -199,14 +199,15 @@ export function shouldPreventSmoothScrollNode(node: ScrollPreventNodeLike | null
 }
 
 export const CART_BADGE_BOUNCE_KEYFRAMES = {
-  scale: [1, 1.34, 0.9, 1.1, 1],
-  y: [0, -4, 1, -1.5, 0],
+  scale: [1, 1.52, 0.84, 1.24, 0.94, 1.07, 1],
+  y: [0, -7, 1.5, -3.5, 0.5, -1, 0],
+  rotate: [0, -10, 8, -5, 2.5, 0, 0],
 };
 
 export const CART_BADGE_BOUNCE_TRANSITION = {
-  duration: 0.46,
-  times: [0, 0.28, 0.56, 0.78, 1],
-  ease: LIQUID_EASE,
+  duration: 0.58,
+  times: [0, 0.2, 0.4, 0.58, 0.74, 0.88, 1],
+  ease: [0.22, 1, 0.36, 1] as const,
 };
 
 /**

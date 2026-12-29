@@ -122,6 +122,12 @@ test('Liquid Motion & Smooth Scroll utilities', async (t) => {
 
     assert.equal(CART_BADGE_BOUNCE_KEYFRAMES.scale[0], 1);
     assert.equal(CART_BADGE_BOUNCE_KEYFRAMES.scale[CART_BADGE_BOUNCE_KEYFRAMES.scale.length - 1], 1);
+    assert.equal(CART_BADGE_BOUNCE_KEYFRAMES.y[0], 0);
+    assert.equal(CART_BADGE_BOUNCE_KEYFRAMES.y[CART_BADGE_BOUNCE_KEYFRAMES.y.length - 1], 0);
+    assert.equal(CART_BADGE_BOUNCE_KEYFRAMES.rotate[0], 0);
+    assert.equal(CART_BADGE_BOUNCE_KEYFRAMES.rotate[CART_BADGE_BOUNCE_KEYFRAMES.rotate.length - 1], 0);
+    assert.ok(Math.max(...CART_BADGE_BOUNCE_KEYFRAMES.scale) >= 1.4);
+    assert.equal(CART_BADGE_BOUNCE_TRANSITION.times.length, CART_BADGE_BOUNCE_KEYFRAMES.scale.length);
     assert.ok(CART_BADGE_BOUNCE_TRANSITION.duration > 0 && CART_BADGE_BOUNCE_TRANSITION.duration <= 0.6);
   });
 });

@@ -28,45 +28,81 @@ export function AnimatedCartBadge({
   const prefersReducedMotion = useReducedMotion();
   const hasMountedRef = useRef(false);
   const prevSigRef = useRef<string>(signature);
+  const prevCountRef = useRef<number>(count);
   const [bounceTick, setBounceTick] = useState(0);
+  const [pulseTick, setPulseTick] = useState(0);
 
   useEffect(() => {
     hasMountedRef.current = true;
+    const countIncreased = count > prevCountRef.current;
+    prevCountRef.current = count;
+
     if (prevSigRef.current !== signature) {
       prevSigRef.current = signature;
       setBounceTick((t) => t + 1);
+      if (countIncreased) {
+        setPulseTick((t) => t + 1);
+      }
+    } else if (countIncreased) {
+      setBounceTick((t) => t + 1);
+      setPulseTick((t) => t + 1);
     }
-  }, [signature]);
+  }, [signature, count]);
+
+  useEffect(() => {
+    if (pulseTick === 0) return;
+    const timer = window.setTimeout(() => setPulseTick(0), 650);
+    return () => window.clearTimeout(timer);
+  }, [pulseTick]);
 
   return (
     <AnimatePresence>
       {count > 0 && (
         <motion.span
           key="cart-badge-shell"
-          initial={hasMountedRef.current && !prefersReducedMotion ? { opacity: 0, scale: 0.45 } : false}
+          initial={hasMountedRef.current && !prefersReducedMotion ? { opacity: 0, scale: 0.72 } : false}
           animate={{ opacity: 1, scale: 1 }}
           exit={{ opacity: 0, scale: 0.45 }}
-          transition={LIQUID_SNAPPY_SPRING}
+          transition={
+            hasMountedRef.current
+              ? { duration: 0.16, ease: [0.22, 1, 0.36, 1] }
+              : LIQUID_SNAPPY_SPRING
+          }
           className={wrapperClassName}
         >
-          <motion.span
-            key={bounceTick}
-            data-cart-bounce={bounceTick}
-            initial={bounceTick > 0 && !prefersReducedMotion ? { scale: 0.9, y: 0 } : false}
-            animate={
-              bounceTick > 0 && !prefersReducedMotion
-                ? CART_BADGE_BOUNCE_KEYFRAMES
-                : { scale: 1, y: 0 }
-            }
-            transition={
-              bounceTick > 0 && !prefersReducedMotion
-                ? CART_BADGE_BOUNCE_TRANSITION
-                : { duration: 0.15 }
-            }
-            className={`${badgeClassName} will-change-transform`}
-          >
-            {label ?? count}
-          </motion.span>
+          <span className="relative inline-flex items-center justify-center">
+            <AnimatePresence>
+              {pulseTick > 0 && !prefersReducedMotion && (
+                <motion.span
+                  key={`cart-pulse-${pulseTick}`}
+                  aria-hidden="true"
+                  initial={{ scale: 0.85, opacity: 0.7 }}
+                  animate={{ scale: 1.9, opacity: 0 }}
+                  exit={{ opacity: 0 }}
+                  transition={{ duration: 0.56, ease: [0.22, 1, 0.36, 1] }}
+                  className="pointer-events-none absolute inset-0 rounded-full ring-2 ring-[var(--accent)]"
+                />
+              )}
+            </AnimatePresence>
+            <motion.span
+              key={bounceTick}
+              data-cart-bounce={bounceTick}
+              initial={false}
+              animate={
+                bounceTick > 0 && !prefersReducedMotion
+                  ? CART_BADGE_BOUNCE_KEYFRAMES
+                  : { scale: 1, y: 0, rotate: 0 }
+              }
+              transition={
+                bounceTick > 0 && !prefersReducedMotion
+                  ? CART_BADGE_BOUNCE_TRANSITION
+                  : { duration: 0.15 }
+              }
+              className={`${badgeClassName} relative z-10 will-change-transform`}
+            >
+              {label ?? count}
+            </motion.span>
+          </span>
         </motion.span>
       )}
     </AnimatePresence>
