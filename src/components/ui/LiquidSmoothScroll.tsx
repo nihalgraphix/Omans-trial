@@ -165,8 +165,8 @@ export function LiquidScrollProgress() {
     <motion.div
       aria-hidden="true"
       style={{ scaleX: smoothScaleX, transformOrigin: '0% 50%' }}
-      className={`pointer-events-none absolute bottom-0 left-0 right-0 h-[2px] bg-[var(--accent)] transition-opacity duration-300 ${
-        visible ? 'opacity-85' : 'opacity-0'
+      className={`pointer-events-none absolute bottom-0 left-5 right-5 h-[2px] rounded-full bg-[var(--accent)] transition-opacity duration-300 ${
+        visible ? 'opacity-80' : 'opacity-0'
       }`}
     />
   );

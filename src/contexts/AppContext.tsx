@@ -671,6 +671,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         title?: string;
         durationMs?: number;
         notificationId?: string;
+        bounce?: boolean;
         onClick?: () => void;
       }
     ) => {
@@ -691,6 +692,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
             message,
             durationMs: options?.durationMs,
             notificationId: options?.notificationId,
+            bounce: options?.bounce,
             onClick: options?.onClick,
           },
         ];
@@ -1817,11 +1819,20 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
 
       const destination = resolveNotificationDestination(notif, isSuperAdmin);
       const toastType = resolveNotificationToastType(notif);
+      const isOrderNotif = notif.category === 'order';
+      if (isOrderNotif && typeof window !== 'undefined') {
+        window.dispatchEvent(
+          new CustomEvent('omans:order-notification-arrived', {
+            detail: { id: notif.id, orderId: notif.referenceId || null },
+          })
+        );
+      }
       if (delivery.showToast) {
         notifyToast(toastType, notif.body || 'New update received', {
           title: notif.title || "Oman's Foods & Beverages",
           durationMs: 6000,
           notificationId: notif.id,
+          bounce: isOrderNotif,
           onClick: () => {
             void markNotificationReadRef.current(notif.id);
             window.dispatchEvent(

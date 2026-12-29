@@ -12,6 +12,7 @@ export interface ToastItem {
   message: string;
   durationMs?: number;
   notificationId?: string;
+  bounce?: boolean;
   onClick?: () => void;
 }
 
@@ -97,16 +98,40 @@ function ToastCard({
     onDismiss(toast.id);
   };
 
+  const isBounce = Boolean(toast.bounce);
+
   return (
     <motion.div
       layout
       role={toast.type === 'error' ? 'alert' : 'status'}
       data-testid="live-notification-bar"
       data-toast-type={toast.type}
-      initial={{ opacity: 0, y: -22, scale: 0.92, filter: 'blur(7px)' }}
-      animate={{ opacity: 1, y: 0, scale: 1, filter: 'blur(0px)' }}
+      data-toast-bounce={isBounce ? 'true' : undefined}
+      initial={
+        isBounce
+          ? { opacity: 0, y: -34, scale: 0.88, filter: 'blur(6px)' }
+          : { opacity: 0, y: -22, scale: 0.92, filter: 'blur(7px)' }
+      }
+      animate={
+        isBounce
+          ? {
+              opacity: [0, 1, 1, 1, 1],
+              y: [-34, 8, -4, 2, 0],
+              scale: [0.88, 1.035, 0.985, 1.008, 1],
+              filter: ['blur(6px)', 'blur(0px)', 'blur(0px)', 'blur(0px)', 'blur(0px)'],
+            }
+          : { opacity: 1, y: 0, scale: 1, filter: 'blur(0px)' }
+      }
       exit={{ opacity: 0, y: -16, scale: 0.94, filter: 'blur(5px)' }}
-      transition={{ ...LIQUID_GLASS_SPRING, filter: { duration: 0.22, ease: LIQUID_EASE } }}
+      transition={
+        isBounce
+          ? {
+              duration: 0.78,
+              times: [0, 0.36, 0.62, 0.82, 1],
+              ease: [0.22, 1, 0.36, 1],
+            }
+          : { ...LIQUID_GLASS_SPRING, filter: { duration: 0.22, ease: LIQUID_EASE } }
+      }
       onMouseEnter={() => setHovered(true)}
       onMouseLeave={() => setHovered(false)}
       onClick={clickable ? handleCardClick : undefined}
@@ -115,9 +140,28 @@ function ToastCard({
       }`}
     >
       {/* Rounded Icon Tile */}
-      <div className="w-11 h-11 rounded-[16px] bg-white/90 dark:bg-[#22262F]/90 shadow-[0_4px_14px_rgba(15,23,42,0.08),inset_0_1px_0_rgba(255,255,255,0.95)] dark:shadow-[0_4px_14px_rgba(0,0,0,0.34),inset_0_1px_0_rgba(255,255,255,0.08)] border border-black/[0.04] dark:border-white/[0.07] flex items-center justify-center shrink-0">
+      <motion.div
+        animate={
+          isBounce
+            ? {
+                scale: [0.82, 1.18, 0.95, 1.05, 1],
+                rotate: [0, -10, 8, -4, 0],
+              }
+            : undefined
+        }
+        transition={
+          isBounce
+            ? {
+                duration: 0.82,
+                times: [0, 0.32, 0.56, 0.78, 1],
+                ease: [0.22, 1, 0.36, 1],
+              }
+            : undefined
+        }
+        className="w-11 h-11 rounded-[16px] bg-white/90 dark:bg-[#22262F]/90 shadow-[0_4px_14px_rgba(15,23,42,0.08),inset_0_1px_0_rgba(255,255,255,0.95)] dark:shadow-[0_4px_14px_rgba(0,0,0,0.34),inset_0_1px_0_rgba(255,255,255,0.08)] border border-black/[0.04] dark:border-white/[0.07] flex items-center justify-center shrink-0"
+      >
         <Icon className={`w-[22px] h-[22px] ${style.iconColor}`} strokeWidth={1.85} />
-      </div>
+      </motion.div>
 
       {/* Title & Message */}
       <div className="flex-1 min-w-0 pr-1">

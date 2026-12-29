@@ -78,6 +78,9 @@ export function NotificationPopover({
   const [deletingNotif, setDeletingNotif] = useState<AppNotification | null>(null);
   const [osNotifPermission, setOsNotifPermission] =
     useState<BrowserNotificationPermissionState>(() => getBrowserNotificationPermission());
+  const [orderBounceSeq, setOrderBounceSeq] = useState(0);
+  const [showOrderHalo, setShowOrderHalo] = useState(false);
+  const seenOrderNotifIdsRef = useRef<Set<string> | null>(null);
 
   const handleEnableOsAlerts = async () => {
     const next = await requestPwaNotificationPermission();
@@ -95,6 +98,49 @@ export function NotificationPopover({
     () => partitionNotifications(notifications),
     [notifications]
   );
+
+  // Trigger smooth bounce animation when a real-time order notification arrives
+  useEffect(() => {
+    const unreadOrderIds = notifications
+      .filter((n) => n.category === 'order' && !n.read && !n.archived)
+      .map((n) => n.id);
+
+    if (seenOrderNotifIdsRef.current === null) {
+      seenOrderNotifIdsRef.current = new Set(unreadOrderIds);
+      return;
+    }
+
+    const seen = seenOrderNotifIdsRef.current;
+    let arrived = false;
+    for (const id of unreadOrderIds) {
+      if (!seen.has(id)) {
+        arrived = true;
+        seen.add(id);
+      }
+    }
+
+    if (arrived) {
+      setOrderBounceSeq((n) => n + 1);
+      setShowOrderHalo(true);
+    }
+  }, [notifications]);
+
+  useEffect(() => {
+    const onOrderArrived = () => {
+      setOrderBounceSeq((n) => n + 1);
+      setShowOrderHalo(true);
+    };
+    window.addEventListener('omans:order-notification-arrived', onOrderArrived);
+    return () => {
+      window.removeEventListener('omans:order-notification-arrived', onOrderArrived);
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!showOrderHalo) return;
+    const timer = window.setTimeout(() => setShowOrderHalo(false), 1150);
+    return () => window.clearTimeout(timer);
+  }, [showOrderHalo, orderBounceSeq]);
 
   const usersByUid = useMemo(() => {
     const map: Record<string, (typeof users)[number]> = {};
@@ -254,17 +300,62 @@ export function NotificationPopover({
         aria-label="Notifications"
         aria-expanded={open}
         aria-haspopup="dialog"
-        className={`relative w-[36px] h-[36px] min-h-[36px] min-w-[36px] md:w-[38px] md:h-[38px] md:min-h-[38px] md:min-w-[38px] flex items-center justify-center rounded-full bg-[#E6E8ED] dark:bg-[#2C313C] md:bg-[#F4F5F6] md:dark:bg-[#17191D] hover:bg-[#DBDFE6] dark:hover:bg-[#353B48] md:hover:bg-[#ECEEEF] md:dark:hover:bg-[#232730] transition-colors ${
+        className={`relative w-[36px] h-[36px] min-h-[36px] min-w-[36px] md:w-[38px] md:h-[38px] md:min-h-[38px] md:min-w-[38px] flex items-center justify-center rounded-full border transition-colors duration-500 ease-[cubic-bezier(0.22,1,0.36,1)] ${
           open
-            ? 'ring-2 ring-[#0B0B0D]/15 dark:ring-white/25 text-[#0B0B0D] dark:text-white bg-[#DBDFE6] dark:bg-[#353B48]'
-            : 'text-[#0B0B0D] dark:text-white'
+            ? 'bg-[#ECEEF2] dark:bg-white/[0.12] border-black/[0.08] dark:border-white/[0.14] text-[#111827] dark:text-white'
+            : 'bg-[#F4F5F7] dark:bg-white/[0.06] border-black/[0.04] dark:border-white/[0.06] hover:bg-[#ECEEEF] dark:hover:bg-white/[0.1] text-[#3F4550] dark:text-[#E5E7EB] hover:text-[#111827] dark:hover:text-white'
         }`}
       >
-        <Bell className="w-[15px] h-[15px] md:w-4 md:h-4" />
+        <AnimatePresence>
+          {showOrderHalo && (
+            <motion.span
+              key={`halo-${orderBounceSeq}`}
+              aria-hidden="true"
+              initial={{ scale: 0.9, opacity: 0.65 }}
+              animate={{ scale: 1.65, opacity: 0 }}
+              exit={{ opacity: 0 }}
+              transition={{ duration: 0.95, ease: [0.22, 1, 0.36, 1] }}
+              className="pointer-events-none absolute inset-0 rounded-full ring-2 ring-[var(--accent)]"
+            />
+          )}
+        </AnimatePresence>
+        <motion.span
+          key={`bell-${orderBounceSeq}`}
+          data-order-bounce={orderBounceSeq > 0 ? orderBounceSeq : undefined}
+          initial={false}
+          animate={
+            orderBounceSeq > 0
+              ? {
+                  y: [0, -5, 1, -2.5, 0],
+                  rotate: [0, -15, 13, -8, 5, 0],
+                  scale: [1, 1.16, 0.96, 1.07, 1],
+                }
+              : { y: 0, rotate: 0, scale: 1 }
+          }
+          transition={{
+            duration: 0.85,
+            times: [0, 0.24, 0.48, 0.72, 1],
+            ease: [0.22, 1, 0.36, 1],
+          }}
+          style={{ transformOrigin: 'top center' }}
+          className="inline-flex items-center justify-center"
+        >
+          <Bell strokeWidth={1.7} className="w-[16px] h-[16px] md:w-[17px] md:h-[17px]" />
+        </motion.span>
         {partitioned.unreadCount > 0 && (
-          <span className="absolute -top-0.5 -right-0.5 md:-top-1 md:-right-1 min-w-[16px] h-[16px] md:min-w-[18px] md:h-[18px] px-1 rounded-full bg-[var(--accent)] text-[var(--accent-foreground)] text-[9px] md:text-[10px] font-mono-num font-bold flex items-center justify-center shadow-xs">
+          <motion.span
+            key={`badge-${partitioned.unreadCount}-${orderBounceSeq}`}
+            initial={orderBounceSeq > 0 ? { scale: 0.75, y: 2 } : false}
+            animate={
+              orderBounceSeq > 0
+                ? { scale: [0.75, 1.32, 0.92, 1.08, 1], y: [2, -3, 0, -1, 0] }
+                : { scale: 1, y: 0 }
+            }
+            transition={{ duration: 0.68, ease: [0.22, 1, 0.36, 1] }}
+            className="absolute -top-0.5 -right-0.5 md:-top-1 md:-right-1 min-w-[16px] h-[16px] md:min-w-[18px] md:h-[18px] px-1 rounded-full bg-[var(--accent)] text-[var(--accent-foreground)] text-[9px] md:text-[10px] font-mono-num font-bold flex items-center justify-center shadow-xs ring-2 ring-white dark:ring-[#14161B]"
+          >
             {partitioned.unreadCount > 99 ? '99+' : partitioned.unreadCount}
-          </span>
+          </motion.span>
         )}
       </button>
 

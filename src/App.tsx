@@ -7,7 +7,7 @@ import {
   BarChart3,
   Bell,
   Boxes,
-  ChevronLeft,
+  ChevronDown,
   Clock,
   Database,
   FileBarChart2,
@@ -20,9 +20,11 @@ import {
   LogOut,
   MessageSquare,
   Moon,
+  MoreVertical,
   NotebookPen,
   Package,
   Palette,
+  PanelLeft,
   QrCode,
   Receipt,
   Route,
@@ -120,7 +122,7 @@ import { auth } from './firebase/config';
 interface NavItem {
   id: string;
   label: string;
-  icon: React.ComponentType<{ className?: string }>;
+  icon: React.ComponentType<{ className?: string; strokeWidth?: number }>;
   badge?: number;
 }
 
@@ -253,6 +255,17 @@ function AppShell() {
   );
   const [applyingHeaderAccent, setApplyingHeaderAccent] = useState(false);
   const [sidebarFilter, setSidebarFilter] = useState('');
+  const [sidebarFilterOpen, setSidebarFilterOpen] = useState(false);
+  const [sidebarUserMenuOpen, setSidebarUserMenuOpen] = useState<'desktop' | 'mobile' | null>(null);
+  const [sidebarBrandMenuOpen, setSidebarBrandMenuOpen] = useState<'desktop' | 'mobile' | null>(null);
+  const [orderNotifBounceSeq, setOrderNotifBounceSeq] = useState(0);
+  const sidebarFilterInputRef = useRef<HTMLInputElement | null>(null);
+
+  useEffect(() => {
+    const onOrderArrived = () => setOrderNotifBounceSeq((n) => n + 1);
+    window.addEventListener('omans:order-notification-arrived', onOrderArrived);
+    return () => window.removeEventListener('omans:order-notification-arrived', onOrderArrived);
+  }, []);
 
   useEffect(() => {
     setCustomAccentDraft(normalizeHexColor(settings.accentColor));
@@ -403,17 +416,27 @@ function AppShell() {
     };
   }, [isSuperAdmin]);
 
-  // Global Cmd+K shortcut
+  // Global Cmd+K shortcut & close sidebar popovers on Escape
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
         e.preventDefault();
         setSearchOpen((v) => !v);
+      } else if (e.key === 'Escape') {
+        setSidebarUserMenuOpen(null);
+        setSidebarBrandMenuOpen(null);
       }
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
   }, []);
+
+  useEffect(() => {
+    if (sidebarFilterOpen && !sidebarCollapsed) {
+      const id = window.setTimeout(() => sidebarFilterInputRef.current?.focus(), 80);
+      return () => window.clearTimeout(id);
+    }
+  }, [sidebarFilterOpen, sidebarCollapsed]);
 
   const unreadNotifs = useMemo(
     () => notifications.filter((n) => !n.read && !n.archived).length,
@@ -440,7 +463,7 @@ function AppShell() {
   const adminNavGroups: NavGroup[] = useMemo(
     () => [
       {
-        group: 'MAIN',
+        group: 'CORE',
         items: [
           { id: 'overview', label: 'Overview', icon: LayoutDashboard },
           { id: 'online-business', label: 'Online Business', icon: Globe },
@@ -481,16 +504,16 @@ function AppShell() {
         items: [
           { id: 'invoices', label: 'Invoices', icon: Receipt },
           { id: 'pdf-reports', label: 'PDF Reports', icon: FileBarChart2 },
+          { id: 'activity-logs', label: 'Activity Logs', icon: Activity },
         ],
       },
       {
-        group: 'SETTINGS',
+        group: 'PREFERENCES',
         items: [
           { id: 'customization', label: 'Website Customization', icon: Palette },
-          { id: 'admin-profile', label: 'Admin Profile', icon: Shield },
           { id: 'system-settings', label: 'System Settings', icon: Sliders },
-          { id: 'activity-logs', label: 'Activity Logs', icon: Activity },
           { id: 'backup-export', label: 'Backup & Export', icon: Database },
+          { id: 'admin-profile', label: 'Admin Profile', icon: Shield },
         ],
       },
     ],
@@ -519,11 +542,16 @@ function AppShell() {
         ],
       },
       {
-        group: 'ACCOUNT',
+        group: 'COMMUNICATION',
         items: [
           { id: 'quick-notes', label: 'Quick Notes', icon: NotebookPen },
           { id: 'notifications', label: 'Notifications', icon: Bell, badge: unreadNotifs },
           { id: 'messages', label: 'Messages', icon: MessageSquare, badge: unreadMessages },
+        ],
+      },
+      {
+        group: 'PREFERENCES',
+        items: [
           { id: 'shop-profile', label: 'My Profile', icon: User },
         ],
       },
@@ -533,15 +561,31 @@ function AppShell() {
 
   const navGroups = isSuperAdmin ? adminNavGroups : shopNavGroups;
 
-  const filteredNavGroups = useMemo(() => {
+  const { mainNavGroups, preferenceGroup } = useMemo(() => {
     const q = sidebarFilter.trim().toLowerCase();
-    if (!q) return navGroups;
-    return navGroups
-      .map((g) => ({
-        ...g,
-        items: g.items.filter((i) => i.label.toLowerCase().includes(q)),
-      }))
-      .filter((g) => g.items.length > 0);
+    const filtered = !q
+      ? navGroups
+      : navGroups
+          .map((g) => ({
+            ...g,
+            items: g.items.filter((i) => i.label.toLowerCase().includes(q)),
+          }))
+          .filter((g) => g.items.length > 0);
+
+    const pref = filtered.find((g) => g.group === 'PREFERENCES');
+    const main = filtered.filter((g) => g.group !== 'PREFERENCES');
+    // Admin Profile lives in the bottom profile card & menu to keep Preferences airy like the reference
+    const visiblePrefItems = pref
+      ? pref.items.filter((i) => i.id !== 'admin-profile')
+      : [];
+
+    return {
+      mainNavGroups: main,
+      preferenceGroup:
+        pref && visiblePrefItems.length > 0
+          ? { ...pref, items: visiblePrefItems }
+          : null,
+    };
   }, [navGroups, sidebarFilter]);
 
   const activeNavLabel = useMemo(() => {
@@ -1001,264 +1045,621 @@ function AppShell() {
     }
   };
 
-  const SidebarContent = ({
-    compact = false,
-    layoutScope = 'desktop',
-  }: {
-    compact?: boolean;
-    layoutScope?: 'desktop' | 'mobile';
-  }) => (
-    <div className="flex flex-col h-full">
-      <div
-        className={`py-4 flex items-center gap-2 border-b border-[#E9EBEF] dark:border-[#30333A] ${
-          compact ? 'px-2 justify-center' : 'px-4 justify-between'
+  const renderSidebarNavItem = (
+    item: NavItem,
+    compact: boolean,
+    layoutScope: 'desktop' | 'mobile'
+  ) => {
+    const Icon = item.icon;
+    const active =
+      activeTab === item.id ||
+      (activeTab === 'shop-product-detail' && item.id === 'shop-products');
+    const hasBadge = typeof item.badge === 'number' && item.badge > 0;
+
+    return (
+      <button
+        key={item.id}
+        type="button"
+        onClick={() => {
+          setSidebarUserMenuOpen(null);
+          setSidebarBrandMenuOpen(null);
+          handleNavigate(item.id);
+        }}
+        title={compact ? item.label : undefined}
+        aria-label={compact ? item.label : undefined}
+        aria-current={active ? 'page' : undefined}
+        className={`group/nav relative flex items-center ${
+          compact
+            ? 'mx-auto w-10 h-10 justify-center rounded-[11px]'
+            : 'w-full justify-between gap-2.5 px-3 py-2 min-h-[38px] rounded-[11px] text-[13px]'
+        } transition-colors duration-500 ease-[cubic-bezier(0.22,1,0.36,1)] ${
+          active
+            ? 'font-semibold text-[#111827] dark:text-white'
+            : 'font-medium text-[#3F4550] dark:text-[#A1A7B3] hover:bg-[#F4F5F7] dark:hover:bg-white/[0.055] hover:text-[#111827] dark:hover:text-white'
         }`}
       >
-        <div className="flex items-center gap-3 min-w-0">
+        {active && (
+          <motion.span
+            layoutId={`sidebar-active-pill-${layoutScope}`}
+            transition={LIQUID_SPRING}
+            aria-hidden="true"
+            className="pointer-events-none absolute inset-0 rounded-[11px] bg-[#F2F3F5] dark:bg-white/[0.095] border border-black/[0.045] dark:border-white/[0.08] shadow-[0_1px_2px_rgba(15,23,42,0.03),inset_0_1px_0_rgba(255,255,255,0.85)] dark:shadow-[inset_0_1px_0_rgba(255,255,255,0.06)]"
+          />
+        )}
+        <span className="relative z-10 flex items-center gap-2.5 min-w-0">
+          <Icon
+            strokeWidth={active ? 1.95 : 1.55}
+            className={`w-[17px] h-[17px] shrink-0 transition-colors duration-500 ease-[cubic-bezier(0.22,1,0.36,1)] ${
+              active
+                ? 'text-[#111827] dark:text-white'
+                : 'text-[#5A606B] dark:text-[#8B92A0] group-hover/nav:text-[#111827] dark:group-hover/nav:text-white'
+            }`}
+          />
+          {!compact && <span className="truncate leading-tight">{item.label}</span>}
+        </span>
+
+        {compact && hasBadge && (
+          <span
+            aria-hidden="true"
+            className="absolute top-1.5 right-1.5 z-20 w-2 h-2 rounded-full bg-[var(--accent)] ring-2 ring-white dark:ring-[#14161B]"
+          />
+        )}
+
+        {!compact && item.id === 'shop-cart' ? (
+          <AnimatedCartBadge
+            count={item.badge || 0}
+            signature={cartSignature}
+            wrapperClassName="relative z-10 inline-flex shrink-0"
+            badgeClassName={`rounded-full px-1.5 py-0.5 text-[10.5px] font-mono-num font-semibold leading-none ${
+              active
+                ? 'bg-[#111827]/10 dark:bg-white/15 text-[#111827] dark:text-white'
+                : 'bg-[#ECEEF1] dark:bg-white/10 text-[#374151] dark:text-[#E5E7EB]'
+            }`}
+          />
+        ) : (
+          !compact &&
+          hasBadge && (
+            <motion.span
+              key={
+                item.id === 'orders' || item.id === 'notifications'
+                  ? `${item.id}-${item.badge}-${orderNotifBounceSeq}`
+                  : `${item.id}-${item.badge}`
+              }
+              initial={
+                (item.id === 'orders' || item.id === 'notifications') && orderNotifBounceSeq > 0
+                  ? { scale: 0.78, y: 2 }
+                  : false
+              }
+              animate={
+                (item.id === 'orders' || item.id === 'notifications') && orderNotifBounceSeq > 0
+                  ? { scale: [0.78, 1.3, 0.92, 1.08, 1], y: [2, -3, 0, -1, 0] }
+                  : { scale: 1, y: 0 }
+              }
+              transition={{ duration: 0.65, ease: [0.22, 1, 0.36, 1] }}
+              className={`relative z-10 rounded-full px-1.5 py-0.5 text-[10.5px] font-mono-num font-semibold leading-none ${
+                active
+                  ? 'bg-[#111827]/10 dark:bg-white/15 text-[#111827] dark:text-white'
+                  : 'bg-[#ECEEF1] dark:bg-white/10 text-[#374151] dark:text-[#E5E7EB]'
+              }`}
+            >
+              {item.badge}
+            </motion.span>
+          )
+        )}
+      </button>
+    );
+  };
+
+  const renderSidebarContent = (
+    compact = false,
+    layoutScope: 'desktop' | 'mobile' = 'desktop'
+  ) => {
+    const brandMenuOpen = sidebarBrandMenuOpen === layoutScope;
+    const userMenuOpen = sidebarUserMenuOpen === layoutScope;
+
+    return (
+      <div className="flex flex-col h-full select-none">
+        {/* Top Brand Header */}
+        <div
+          className={`relative h-[60px] shrink-0 flex items-center border-b border-[#EFEFF1] dark:border-white/[0.07] ${
+            compact ? 'px-2 justify-center' : 'px-3.5 justify-between gap-2'
+          }`}
+        >
           {compact ? (
             <button
               type="button"
               onClick={() => setSidebarCollapsed(false)}
               aria-label="Expand sidebar"
               title="Expand sidebar"
-              className="flex items-center justify-center rounded-xl p-1 hover:bg-[#F4F5F6] dark:hover:bg-[#1E2128] transition-colors cursor-pointer"
+              className="w-11 h-10 flex items-center justify-center rounded-xl hover:bg-[#F3F4F6] dark:hover:bg-white/[0.07] transition-colors duration-500 ease-[cubic-bezier(0.22,1,0.36,1)] cursor-pointer"
             >
               <BrandLogo
                 src={settings.logoUrl}
                 brandName={settings.brandName}
                 size="sm"
-                className="max-w-[38px]"
+                className="h-8 w-auto max-w-[46px] object-contain"
               />
             </button>
           ) : (
-            <>
-              <BrandLogo
-                src={settings.logoUrl}
-                brandName={settings.brandName}
-                size="md"
-              />
-              <div className="min-w-0">
-                <div className="font-semibold text-sm truncate leading-tight">
+            <div className="relative min-w-0 flex-1">
+              <button
+                type="button"
+                onClick={() =>
+                  setSidebarBrandMenuOpen((prev) => {
+                    const next = prev === layoutScope ? null : layoutScope;
+                    if (next) setSidebarFilterOpen(false);
+                    return next;
+                  })
+                }
+                aria-expanded={brandMenuOpen}
+                aria-label="Open workspace menu"
+                className="flex items-center gap-2 min-w-0 max-w-full rounded-xl px-1 py-1 -ml-1 hover:bg-[#F4F5F7] dark:hover:bg-white/[0.05] transition-colors duration-500 ease-[cubic-bezier(0.22,1,0.36,1)]"
+              >
+                <BrandLogo
+                  src={settings.logoUrl}
+                  brandName={settings.brandName}
+                  size="sm"
+                  className="h-7 w-auto max-w-[54px] object-contain shrink-0"
+                />
+                <span className="font-display font-semibold text-[14px] tracking-[-0.015em] text-[#111827] dark:text-white truncate">
                   {settings.brandName}
-                </div>
-                <div className="text-[11px] text-[#858B95] truncate">
-                  {isSuperAdmin
-                    ? 'Admin Control Center'
-                    : isSignedIn
-                    ? currentUser?.businessTitle || 'Shop Portal'
-                    : 'Foods & Beverages'}
-                </div>
-              </div>
-            </>
+                </span>
+                <ChevronDown
+                  strokeWidth={1.8}
+                  className={`w-3.5 h-3.5 shrink-0 text-[#9CA3AF] dark:text-[#6B7280] transition-transform duration-300 ${
+                    brandMenuOpen ? 'rotate-180' : ''
+                  }`}
+                />
+              </button>
+
+              <AnimatePresence>
+                {brandMenuOpen && (
+                  <>
+                    <div
+                      className="fixed inset-0 z-40"
+                      onClick={() => setSidebarBrandMenuOpen(null)}
+                    />
+                    <motion.div
+                      initial={{ opacity: 0, y: -6, scale: 0.97 }}
+                      animate={{ opacity: 1, y: 0, scale: 1 }}
+                      exit={{ opacity: 0, y: -4, scale: 0.97 }}
+                      transition={LIQUID_SPRING}
+                      style={{ transformOrigin: 'top left' }}
+                      className="absolute left-0 top-full mt-2 w-52 z-50 rounded-2xl bg-white dark:bg-[#1B1E25] border border-black/[0.08] dark:border-white/[0.1] shadow-[0_14px_34px_-10px_rgba(15,23,42,0.18)] dark:shadow-[0_18px_42px_-12px_rgba(0,0,0,0.65)] p-1.5"
+                    >
+                      <div className="px-2.5 py-2 border-b border-[#EFEFF1] dark:border-white/[0.07] mb-1">
+                        <div className="text-[12px] font-semibold text-[#111827] dark:text-white truncate">
+                          {settings.brandName}
+                        </div>
+                        <div className="text-[11px] text-[#6B7280] dark:text-[#9CA3AF] truncate">
+                          {isSuperAdmin
+                            ? 'Admin Control Center'
+                            : isSignedIn
+                            ? currentUser?.businessTitle || 'Shop Portal'
+                            : 'Foods & Beverages'}
+                        </div>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setSidebarBrandMenuOpen(null);
+                          handleNavigate(isSuperAdmin ? 'overview' : 'shop-products');
+                        }}
+                        className="w-full flex items-center gap-2.5 px-2.5 py-2 rounded-xl text-[12.5px] font-medium text-[#374151] dark:text-[#D1D5DB] hover:bg-[#F3F4F6] dark:hover:bg-white/[0.07] hover:text-[#111827] dark:hover:text-white transition-colors"
+                      >
+                        <LayoutDashboard strokeWidth={1.65} className="w-4 h-4 text-[#6B7280]" />
+                        <span>{isSuperAdmin ? 'Dashboard Home' : 'Browse Catalog'}</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setSidebarBrandMenuOpen(null);
+                          setMobileNavOpen(false);
+                          setSearchOpen(true);
+                        }}
+                        className="w-full flex items-center justify-between gap-2 px-2.5 py-2 rounded-xl text-[12.5px] font-medium text-[#374151] dark:text-[#D1D5DB] hover:bg-[#F3F4F6] dark:hover:bg-white/[0.07] hover:text-[#111827] dark:hover:text-white transition-colors"
+                      >
+                        <span className="flex items-center gap-2.5">
+                          <Search strokeWidth={1.65} className="w-4 h-4 text-[#6B7280]" />
+                          <span>Quick Search</span>
+                        </span>
+                        <span className="text-[10px] font-mono-num text-[#9CA3AF]">⌘K</span>
+                      </button>
+                    </motion.div>
+                  </>
+                )}
+              </AnimatePresence>
+            </div>
+          )}
+
+          {!compact && (
+            <div className="flex items-center gap-0.5 shrink-0">
+              <button
+                type="button"
+                onClick={() => {
+                  setSidebarBrandMenuOpen(null);
+                  setSidebarFilterOpen((v) => {
+                    if (v) setSidebarFilter('');
+                    return !v;
+                  });
+                }}
+                aria-label="Filter menu"
+                aria-expanded={sidebarFilterOpen}
+                title="Filter menu"
+                className={`w-7 h-7 flex items-center justify-center rounded-lg transition-colors duration-500 ease-[cubic-bezier(0.22,1,0.36,1)] ${
+                  sidebarFilterOpen || sidebarFilter
+                    ? 'bg-[#F2F3F5] dark:bg-white/[0.09] text-[#111827] dark:text-white'
+                    : 'text-[#8B929E] dark:text-[#7E8594] hover:bg-[#F4F5F7] dark:hover:bg-white/[0.06] hover:text-[#111827] dark:hover:text-white'
+                }`}
+              >
+                <Search strokeWidth={1.7} className="w-[15px] h-[15px]" />
+              </button>
+
+              {layoutScope === 'mobile' ? (
+                <button
+                  type="button"
+                  onClick={() => setMobileNavOpen(false)}
+                  aria-label="Close navigation menu"
+                  className="lg:hidden w-8 h-8 flex items-center justify-center rounded-lg text-[#6B7280] hover:bg-[#F4F5F7] dark:hover:bg-white/[0.06] hover:text-[#111827] dark:hover:text-white transition-colors"
+                >
+                  <X strokeWidth={1.75} className="w-4 h-4" />
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSidebarBrandMenuOpen(null);
+                    setSidebarUserMenuOpen(null);
+                    setSidebarFilterOpen(false);
+                    setSidebarFilter('');
+                    setSidebarCollapsed(true);
+                  }}
+                  aria-label="Collapse sidebar"
+                  title="Collapse sidebar"
+                  className="hidden lg:flex w-7 h-7 items-center justify-center rounded-lg text-[#8B929E] dark:text-[#7E8594] hover:bg-[#F4F5F7] dark:hover:bg-white/[0.06] hover:text-[#111827] dark:hover:text-white transition-colors duration-500 ease-[cubic-bezier(0.22,1,0.36,1)]"
+                >
+                  <PanelLeft strokeWidth={1.65} className="w-[16px] h-[16px]" />
+                </button>
+              )}
+            </div>
           )}
         </div>
-        {(layoutScope === 'mobile' || !compact) && (
-          <div className="flex items-center gap-1.5 shrink-0">
-            {layoutScope === 'mobile' && (
-              <button
-                type="button"
-                onClick={() => setMobileNavOpen(false)}
-                aria-label="Close navigation menu"
-                className="lg:hidden min-h-[38px] min-w-[38px] flex items-center justify-center rounded-xl border border-[#E9EBEF] dark:border-[#30333A] bg-white dark:bg-[#191B20] text-[#858B95] hover:text-[#17191C] dark:hover:text-white"
-              >
-                <X className="w-4 h-4" />
-              </button>
-            )}
-            {!compact && (
-              <button
-                type="button"
-                onClick={() => setSidebarCollapsed(true)}
-                aria-label="Collapse sidebar"
-                title="Collapse sidebar"
-                className="hidden lg:flex w-8 h-8 items-center justify-center rounded-lg border border-[#E9EBEF] dark:border-[#30333A] bg-white dark:bg-[#191B20] text-[#858B95] hover:text-[#17191C] dark:hover:text-white hover:border-[var(--accent)] transition-colors"
-              >
-                <ChevronLeft className="w-4 h-4" />
-              </button>
-            )}
-          </div>
-        )}
-      </div>
 
-      {!compact && (
-        <div className="px-3.5 pt-3">
-          <div className="relative">
-            <Search className="w-3.5 h-3.5 text-[#858B95] absolute left-3 top-1/2 -translate-y-1/2" />
-            <input
-              type="text"
-              value={sidebarFilter}
-              onChange={(e) => setSidebarFilter(e.target.value)}
-              placeholder="Filter menu..."
-              aria-label="Filter navigation menu"
-              className="w-full pl-8 pr-3 py-2 text-xs rounded-xl border border-[#E9EBEF] dark:border-[#30333A] bg-[#F7F8FA] dark:bg-[#101114] text-[#17191C] dark:text-[#F5F5F5] placeholder:text-[#858B95] focus:outline-none focus:ring-2 focus:ring-[var(--accent)]/20"
-            />
-          </div>
-        </div>
-      )}
-
-      <nav data-lenis-prevent className="flex-1 overflow-y-auto px-3 py-3 space-y-5">
-        {filteredNavGroups.map((group) => (
-          <div key={group.group} className="space-y-1">
-            {!compact && (
-              <div className="px-3 text-[10px] font-semibold tracking-wider text-[#858B95] uppercase">
-                {group.group}
-              </div>
-            )}
-            <div className="space-y-0.5">
-              {group.items.map((item) => {
-                const Icon = item.icon;
-                const active =
-                  activeTab === item.id ||
-                  (activeTab === 'shop-product-detail' && item.id === 'shop-products');
-                return (
-                  <button
-                    key={item.id}
-                    type="button"
-                    onClick={() => handleNavigate(item.id)}
-                    title={compact ? item.label : undefined}
-                    className={`relative w-full flex items-center justify-between gap-2.5 px-3.5 py-2.5 rounded-full text-xs font-semibold transition-colors duration-200 ${
-                      active
-                        ? 'text-[var(--accent-foreground)]'
-                        : 'text-[#525866] dark:text-[#9CA3AF] hover:bg-[#F4F5F6] dark:hover:bg-[#1E2128] hover:text-[#0B0B0D] dark:hover:text-white'
-                    }`}
-                  >
-                    {active && (
-                      <motion.span
-                        layoutId={`sidebar-active-pill-${layoutScope}`}
-                        transition={LIQUID_SPRING}
-                        aria-hidden="true"
-                        className="pointer-events-none absolute inset-0 rounded-full bg-[var(--accent)] shadow-xs"
-                      />
-                    )}
-                    <div className="relative z-10 flex items-center gap-2.5 min-w-0">
-                      <Icon className="w-4 h-4 shrink-0" />
-                      {!compact && <span className="truncate">{item.label}</span>}
-                    </div>
-                    {!compact && item.id === 'shop-cart' ? (
-                      <AnimatedCartBadge
-                        count={item.badge || 0}
-                        signature={cartSignature}
-                        wrapperClassName="relative z-10 inline-flex shrink-0"
-                        badgeClassName={`rounded-full px-2 py-0.5 text-[10px] font-mono-num font-semibold ${
-                          active
-                            ? 'bg-white/20 text-[var(--accent-foreground)]'
-                            : 'bg-[#ECEEEF] dark:bg-white/10 text-[#0B0B0D] dark:text-white'
-                        }`}
-                      />
-                    ) : (
-                      !compact &&
-                      typeof item.badge === 'number' &&
-                      item.badge > 0 && (
-                        <span
-                          className={`relative z-10 rounded-full px-2 py-0.5 text-[10px] font-mono-num font-semibold ${
-                            active
-                              ? 'bg-white/20 text-[var(--accent-foreground)]'
-                              : 'bg-[#ECEEEF] dark:bg-white/10 text-[#0B0B0D] dark:text-white'
-                          }`}
-                        >
-                          {item.badge}
-                        </span>
-                      )
-                    )}
-                  </button>
-                );
-              })}
-            </div>
-          </div>
-        ))}
-      </nav>
-
-      <div className="p-3 border-t border-[#E9EBEF] dark:border-[#30333A] space-y-2">
-        {isSignedIn ? (
-          <>
-            <button
-              type="button"
-              onClick={() => handleNavigate(isSuperAdmin ? 'admin-profile' : 'shop-profile')}
-              title={compact ? currentUser?.fullName || 'My Profile' : undefined}
-              className={`w-full flex items-center ${
-                compact ? 'justify-center p-1.5' : 'gap-2.5 p-2'
-              } rounded-xl transition-colors text-left ${
-                activeTab === 'admin-profile' || activeTab === 'shop-profile'
-                  ? 'bg-[var(--accent-soft)]'
-                  : 'hover:bg-[#F7F8FA] dark:hover:bg-[#23262E]'
-              }`}
+        {/* On-demand collapsible filter input (keeps resting sidebar airy like reference) */}
+        <AnimatePresence initial={false}>
+          {!compact && sidebarFilterOpen && (
+            <motion.div
+              initial={{ height: 0, opacity: 0 }}
+              animate={{ height: 'auto', opacity: 1 }}
+              exit={{ height: 0, opacity: 0 }}
+              transition={{ duration: 0.24, ease: LIQUID_EASE }}
+              className="overflow-hidden shrink-0"
             >
-              <UserAvatar
-                src={effectiveCurrentUserAvatar}
-                fallbackSrc={googleAvatarFallback}
-                name={currentUser?.fullName}
-                fallbackName={currentUser?.shopName || currentUser?.email}
-                size="sm"
-                shape="squircle"
-                tone="accent"
-              />
+              <div className="px-3 pt-2.5 pb-1">
+                <div className="relative">
+                  <Search className="w-3.5 h-3.5 text-[#9CA3AF] absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                  <input
+                    ref={layoutScope === 'desktop' ? sidebarFilterInputRef : undefined}
+                    type="text"
+                    value={sidebarFilter}
+                    onChange={(e) => setSidebarFilter(e.target.value)}
+                    placeholder="Filter menu..."
+                    aria-label="Filter navigation menu"
+                    className="w-full pl-8 pr-7 py-1.5 text-[12.5px] rounded-xl border border-[#EAECEF] dark:border-white/[0.08] bg-[#F7F8FA] dark:bg-white/[0.04] text-[#111827] dark:text-[#F5F5F5] placeholder:text-[#9CA3AF] focus:outline-none focus:ring-2 focus:ring-black/[0.06] dark:focus:ring-white/[0.1]"
+                  />
+                  {sidebarFilter && (
+                    <button
+                      type="button"
+                      onClick={() => setSidebarFilter('')}
+                      aria-label="Clear filter"
+                      className="absolute right-2 top-1/2 -translate-y-1/2 text-[#9CA3AF] hover:text-[#111827] dark:hover:text-white"
+                    >
+                      <X className="w-3.5 h-3.5" />
+                    </button>
+                  )}
+                </div>
+              </div>
+            </motion.div>
+          )}
+        </AnimatePresence>
+
+        {/* Scrollable Primary Nav Groups */}
+        <nav
+          data-lenis-prevent
+          aria-label="Main navigation"
+          className={`flex-1 min-h-0 overflow-y-auto no-scrollbar ${
+            compact ? 'px-2 py-3' : 'px-2.5 py-3.5 space-y-5'
+          }`}
+        >
+          {mainNavGroups.length === 0 && !preferenceGroup && (
+            <div className="px-3 py-6 text-center text-[12px] text-[#9CA3AF]">
+              No matching pages
+            </div>
+          )}
+
+          {mainNavGroups.map((group, groupIdx) => (
+            <div key={group.group}>
+              {compact && groupIdx > 0 && (
+                <div
+                  aria-hidden="true"
+                  className="my-2.5 mx-2 h-px bg-[#EFEFF1] dark:bg-white/[0.07]"
+                />
+              )}
               {!compact && (
-                <div className="min-w-0 flex-1">
-                  <div className="text-xs font-semibold truncate text-[#17191C] dark:text-[#F5F5F5]">
-                    {currentUser?.fullName}
-                  </div>
-                  <div className="text-[10px] text-[#858B95] truncate">
-                    {currentUser?.businessTitle || currentUser?.shopName || currentUser?.email}
-                  </div>
+                <div className="px-3 pb-1.5 text-[10.5px] font-medium tracking-[0.06em] text-[#9CA3AF] dark:text-[#6B7280] uppercase">
+                  {group.group}
                 </div>
               )}
-            </button>
-            {layoutScope === 'mobile' && (
+              <div className={compact ? 'space-y-1' : 'space-y-0.5'}>
+                {group.items.map((item) => renderSidebarNavItem(item, compact, layoutScope))}
+              </div>
+            </div>
+          ))}
+        </nav>
+
+        {/* Pinned Bottom Preferences + User Card */}
+        <div
+          className={`shrink-0 ${
+            compact ? 'px-2 pb-2.5 pt-2' : 'px-2.5 pb-2.5 pt-2.5'
+          } border-t border-[#EFEFF1] dark:border-white/[0.07] space-y-2.5`}
+        >
+          {(preferenceGroup || layoutScope === 'mobile' || !isSuperAdmin) && (
+            <div>
+              {!compact && (
+                <div className="px-3 pb-1.5 text-[10.5px] font-medium tracking-[0.06em] text-[#9CA3AF] dark:text-[#6B7280] uppercase">
+                  PREFERENCES
+                </div>
+              )}
+              <div className={compact ? 'space-y-1' : 'space-y-0.5'}>
+                {preferenceGroup?.items.map((item) =>
+                  renderSidebarNavItem(item, compact, layoutScope)
+                )}
+                {(!isSuperAdmin || layoutScope === 'mobile') && (
+                  <button
+                    type="button"
+                    onClick={toggleTheme}
+                    title={compact ? (theme === 'light' ? 'Dark Mode' : 'Light Mode') : undefined}
+                    aria-label={theme === 'light' ? 'Switch to dark mode' : 'Switch to light mode'}
+                    className={`group/nav flex items-center ${
+                      compact
+                        ? 'mx-auto w-10 h-10 justify-center rounded-[11px]'
+                        : 'w-full justify-between gap-2.5 px-3 py-2 min-h-[38px] rounded-[11px] text-[13px]'
+                    } font-medium text-[#3F4550] dark:text-[#A1A7B3] hover:bg-[#F4F5F7] dark:hover:bg-white/[0.055] hover:text-[#111827] dark:hover:text-white transition-colors duration-500 ease-[cubic-bezier(0.22,1,0.36,1)]`}
+                  >
+                    <span className="flex items-center gap-2.5 min-w-0">
+                      {theme === 'light' ? (
+                        <Moon
+                          strokeWidth={1.55}
+                          className="w-[17px] h-[17px] shrink-0 text-[#5A606B] dark:text-[#8B92A0] group-hover/nav:text-[#111827] dark:group-hover/nav:text-white transition-colors duration-500"
+                        />
+                      ) : (
+                        <Sun
+                          strokeWidth={1.55}
+                          className="w-[17px] h-[17px] shrink-0 text-[#5A606B] dark:text-[#8B92A0] group-hover/nav:text-[#111827] dark:group-hover/nav:text-white transition-colors duration-500"
+                        />
+                      )}
+                      {!compact && (
+                        <span className="truncate leading-tight">
+                          {theme === 'light' ? 'Dark Mode' : 'Light Mode'}
+                        </span>
+                      )}
+                    </span>
+                    {!compact && (
+                      <span className="text-[11px] text-[#9CA3AF] dark:text-[#6B7280]">
+                        {theme === 'light' ? 'Off' : 'On'}
+                      </span>
+                    )}
+                  </button>
+                )}
+              </div>
+            </div>
+          )}
+
+          {/* User Profile Card / Guest Sign-In Card */}
+          <div className="relative">
+            {isSignedIn ? (
+              compact ? (
+                <button
+                  type="button"
+                  onClick={() =>
+                    setSidebarUserMenuOpen((prev) => (prev === layoutScope ? null : layoutScope))
+                  }
+                  title={currentUser?.fullName || 'Account menu'}
+                  aria-label="Open account menu"
+                  aria-expanded={userMenuOpen}
+                  className={`mx-auto w-10 h-10 flex items-center justify-center rounded-[12px] transition-colors duration-500 ease-[cubic-bezier(0.22,1,0.36,1)] ${
+                    userMenuOpen || activeTab === 'admin-profile' || activeTab === 'shop-profile'
+                      ? 'ring-2 ring-black/10 dark:ring-white/20'
+                      : 'hover:ring-2 hover:ring-black/[0.06] dark:hover:ring-white/10'
+                  }`}
+                >
+                  <UserAvatar
+                    src={effectiveCurrentUserAvatar}
+                    fallbackSrc={googleAvatarFallback}
+                    name={currentUser?.fullName}
+                    fallbackName={currentUser?.shopName || currentUser?.email}
+                    size="sm"
+                    shape="squircle"
+                    tone="neutral"
+                    className="w-9 h-9 rounded-[10px]"
+                  />
+                </button>
+              ) : (
+                <div
+                  className={`flex items-center gap-2 p-2 rounded-[16px] border transition-colors duration-500 ease-[cubic-bezier(0.22,1,0.36,1)] ${
+                    activeTab === 'admin-profile' || activeTab === 'shop-profile'
+                      ? 'bg-[#F0F1F4] dark:bg-white/[0.08] border-black/[0.06] dark:border-white/[0.1]'
+                      : 'bg-[#F7F8FA] dark:bg-white/[0.04] border-black/[0.04] dark:border-white/[0.06] hover:bg-[#F1F2F5] dark:hover:bg-white/[0.065]'
+                  }`}
+                >
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setSidebarUserMenuOpen(null);
+                      handleNavigate(isSuperAdmin ? 'admin-profile' : 'shop-profile');
+                    }}
+                    className="flex items-center gap-2.5 min-w-0 flex-1 text-left"
+                  >
+                    <UserAvatar
+                      src={effectiveCurrentUserAvatar}
+                      fallbackSrc={googleAvatarFallback}
+                      name={currentUser?.fullName}
+                      fallbackName={currentUser?.shopName || currentUser?.email}
+                      size="sm"
+                      shape="squircle"
+                      tone="neutral"
+                      className="w-9 h-9 rounded-[10px]"
+                    />
+                    <div className="min-w-0 flex-1">
+                      <div className="text-[12.5px] font-semibold truncate text-[#111827] dark:text-white leading-tight">
+                        {currentUser?.fullName || currentUser?.shopName || 'Account'}
+                      </div>
+                      <div className="text-[11px] text-[#6B7280] dark:text-[#8E95A2] truncate mt-0.5 leading-tight">
+                        {currentUser?.email || currentUser?.businessTitle || currentUser?.shopName}
+                      </div>
+                    </div>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setSidebarUserMenuOpen((prev) => (prev === layoutScope ? null : layoutScope))
+                    }
+                    aria-label="Account options"
+                    aria-expanded={userMenuOpen}
+                    className="w-7 h-7 shrink-0 flex items-center justify-center rounded-lg text-[#6B7280] dark:text-[#8E95A2] hover:bg-black/[0.05] dark:hover:bg-white/[0.08] hover:text-[#111827] dark:hover:text-white transition-colors"
+                  >
+                    <MoreVertical strokeWidth={1.75} className="w-4 h-4" />
+                  </button>
+                </div>
+              )
+            ) : compact ? (
               <button
                 type="button"
-                onClick={toggleTheme}
-                className="w-full flex items-center justify-between gap-2 px-3 py-2 min-h-[40px] rounded-xl text-xs font-medium border border-[#E9EBEF] dark:border-[#30333A] text-[#525866] dark:text-[#D1D5DB] hover:bg-[#F4F5F6] dark:hover:bg-[#1E2128] transition-colors"
+                onClick={() => {
+                  setMobileNavOpen(false);
+                  setShowAuthScreen(true);
+                }}
+                title="Sign In / Register"
+                aria-label="Sign In / Register"
+                className="mx-auto w-10 h-10 flex items-center justify-center rounded-[12px] bg-[#111827] dark:bg-white text-white dark:text-[#111827] hover:opacity-90 transition-opacity"
               >
-                <span className="inline-flex items-center gap-2">
-                  {theme === 'light' ? <Moon className="w-4 h-4" /> : <Sun className="w-4 h-4" />}
-                  <span>{theme === 'light' ? 'Dark Mode' : 'Light Mode'}</span>
-                </span>
-                <span className="text-[10px] font-semibold text-[#858B95]">
-                  {theme === 'light' ? 'Off' : 'On'}
-                </span>
+                <LogIn strokeWidth={1.8} className="w-4 h-4" />
               </button>
+            ) : (
+              <div className="flex items-center justify-between gap-2.5 p-2.5 rounded-[16px] bg-[#F7F8FA] dark:bg-white/[0.04] border border-black/[0.04] dark:border-white/[0.06]">
+                <div className="flex items-center gap-2.5 min-w-0">
+                  <span className="w-9 h-9 rounded-[10px] bg-white dark:bg-white/[0.08] border border-black/[0.05] dark:border-white/[0.08] flex items-center justify-center text-[#5A606B] dark:text-[#D1D5DB] shrink-0">
+                    <User strokeWidth={1.65} className="w-4 h-4" />
+                  </span>
+                  <div className="min-w-0">
+                    <div className="text-[12.5px] font-semibold text-[#111827] dark:text-white truncate leading-tight">
+                      Guest Account
+                    </div>
+                    <div className="text-[11px] text-[#6B7280] dark:text-[#8E95A2] truncate mt-0.5 leading-tight">
+                      Sign in to order
+                    </div>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setMobileNavOpen(false);
+                    setShowAuthScreen(true);
+                  }}
+                  className="shrink-0 px-3 py-1.5 rounded-xl text-[11.5px] font-semibold bg-[#111827] dark:bg-white text-white dark:text-[#111827] hover:opacity-90 transition-opacity"
+                >
+                  Sign In
+                </button>
+              </div>
             )}
-            <button
-              type="button"
-              onClick={() => void logout()}
-              className="w-full flex items-center justify-center gap-2 px-3 py-2 rounded-xl text-xs font-medium border border-[#E9EBEF] dark:border-[#30333A] text-[#858B95] hover:text-red-600 hover:bg-red-50 dark:hover:bg-red-950/30 transition-colors"
-            >
-              <LogOut className="w-3.5 h-3.5" />
-              {!compact && <span>Sign Out</span>}
-            </button>
-          </>
-        ) : (
-          <>
-            {layoutScope === 'mobile' && (
-              <button
-                type="button"
-                onClick={toggleTheme}
-                className="w-full flex items-center justify-between gap-2 px-3 py-2 min-h-[40px] rounded-xl text-xs font-medium border border-[#E9EBEF] dark:border-[#30333A] text-[#525866] dark:text-[#D1D5DB] hover:bg-[#F4F5F6] dark:hover:bg-[#1E2128] transition-colors"
-              >
-                <span className="inline-flex items-center gap-2">
-                  {theme === 'light' ? <Moon className="w-4 h-4" /> : <Sun className="w-4 h-4" />}
-                  <span>{theme === 'light' ? 'Dark Mode' : 'Light Mode'}</span>
-                </span>
-                <span className="text-[10px] font-semibold text-[#858B95]">
-                  {theme === 'light' ? 'Off' : 'On'}
-                </span>
-              </button>
-            )}
-            <button
-              type="button"
-              onClick={() => {
-                setMobileNavOpen(false);
-                setShowAuthScreen(true);
-              }}
-              className="w-full flex items-center justify-center gap-2 px-4 py-2.5 min-h-[42px] rounded-full text-xs font-semibold text-[var(--accent-foreground)] bg-[var(--accent)] hover:opacity-90 transition-opacity"
-            >
-              <LogIn className="w-3.5 h-3.5 shrink-0" />
-              {!compact && <span>Sign In / Register</span>}
-            </button>
-          </>
-        )}
+
+            {/* Account Dropdown Popover */}
+            <AnimatePresence>
+              {isSignedIn && userMenuOpen && (
+                <>
+                  <div
+                    className="fixed inset-0 z-40"
+                    onClick={() => setSidebarUserMenuOpen(null)}
+                  />
+                  <motion.div
+                    initial={{ opacity: 0, y: 6, scale: 0.97 }}
+                    animate={{ opacity: 1, y: 0, scale: 1 }}
+                    exit={{ opacity: 0, y: 4, scale: 0.97 }}
+                    transition={LIQUID_SPRING}
+                    style={{ transformOrigin: compact ? 'bottom left' : 'bottom right' }}
+                    className={`absolute z-50 w-52 rounded-2xl bg-white dark:bg-[#1B1E25] border border-black/[0.08] dark:border-white/[0.1] shadow-[0_16px_38px_-10px_rgba(15,23,42,0.2)] dark:shadow-[0_20px_46px_-12px_rgba(0,0,0,0.7)] p-1.5 ${
+                      compact ? 'left-full bottom-0 ml-3' : 'bottom-full right-0 mb-2'
+                    }`}
+                  >
+                    <div className="px-2.5 py-2 border-b border-[#EFEFF1] dark:border-white/[0.07] mb-1">
+                      <div className="text-[12px] font-semibold text-[#111827] dark:text-white truncate">
+                        {currentUser?.fullName || currentUser?.shopName}
+                      </div>
+                      <div className="text-[11px] text-[#6B7280] dark:text-[#9CA3AF] truncate">
+                        {currentUser?.email}
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setSidebarUserMenuOpen(null);
+                        handleNavigate(isSuperAdmin ? 'admin-profile' : 'shop-profile');
+                      }}
+                      className="w-full flex items-center gap-2.5 px-2.5 py-2 rounded-xl text-[12.5px] font-medium text-[#374151] dark:text-[#D1D5DB] hover:bg-[#F3F4F6] dark:hover:bg-white/[0.07] hover:text-[#111827] dark:hover:text-white transition-colors"
+                    >
+                      <User strokeWidth={1.65} className="w-4 h-4 text-[#6B7280]" />
+                      <span>{isSuperAdmin ? 'Admin Profile' : 'My Profile'}</span>
+                    </button>
+                    {isSuperAdmin && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setSidebarUserMenuOpen(null);
+                          handleNavigate('system-settings');
+                        }}
+                        className="w-full flex items-center gap-2.5 px-2.5 py-2 rounded-xl text-[12.5px] font-medium text-[#374151] dark:text-[#D1D5DB] hover:bg-[#F3F4F6] dark:hover:bg-white/[0.07] hover:text-[#111827] dark:hover:text-white transition-colors"
+                      >
+                        <Sliders strokeWidth={1.65} className="w-4 h-4 text-[#6B7280]" />
+                        <span>System Settings</span>
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => {
+                        toggleTheme();
+                        setSidebarUserMenuOpen(null);
+                      }}
+                      className="w-full flex items-center gap-2.5 px-2.5 py-2 rounded-xl text-[12.5px] font-medium text-[#374151] dark:text-[#D1D5DB] hover:bg-[#F3F4F6] dark:hover:bg-white/[0.07] hover:text-[#111827] dark:hover:text-white transition-colors"
+                    >
+                      {theme === 'light' ? (
+                        <Moon strokeWidth={1.65} className="w-4 h-4 text-[#6B7280]" />
+                      ) : (
+                        <Sun strokeWidth={1.65} className="w-4 h-4 text-[#6B7280]" />
+                      )}
+                      <span>{theme === 'light' ? 'Dark Mode' : 'Light Mode'}</span>
+                    </button>
+                    <div className="my-1 h-px bg-[#EFEFF1] dark:bg-white/[0.07]" />
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setSidebarUserMenuOpen(null);
+                        setMobileNavOpen(false);
+                        void logout();
+                      }}
+                      className="w-full flex items-center gap-2.5 px-2.5 py-2 rounded-xl text-[12.5px] font-medium text-red-600 dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-950/35 transition-colors"
+                    >
+                      <LogOut strokeWidth={1.65} className="w-4 h-4" />
+                      <span>Sign Out</span>
+                    </button>
+                  </motion.div>
+                </>
+              )}
+            </AnimatePresence>
+          </div>
+        </div>
       </div>
-    </div>
-  );
+    );
+  };
 
   const googleAvatarFallback =
     extractGooglePhotoUrl(auth.currentUser, readCachedGooglePhotoUrl(currentUser?.uid)) ||
@@ -1281,21 +1682,21 @@ function AppShell() {
     >
       <div aria-hidden="true" className="liquid-ambient-bg" />
       <LiquidSmoothScroll scrollKey={`${isSuperAdmin ? 'admin' : 'shop'}-${activeTab}`} />
-      {/* Desktop Sidebar */}
+      {/* Desktop Floating Sidebar */}
       <aside
-        className={`relative z-20 hidden lg:flex flex-col shrink-0 sticky top-0 ${
-          isMessagesView ? 'h-[100dvh]' : 'h-screen'
-        } bg-white/88 dark:bg-[#15171C]/88 backdrop-blur-xl border-r border-[#E6E9EE] dark:border-white/[0.08] transition-[width] duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] ${
-          sidebarCollapsed ? 'w-[72px]' : 'w-[264px]'
+        className={`relative z-30 hidden lg:flex flex-col shrink-0 sticky top-3 ml-3 my-3 ${
+          isMessagesView ? 'h-[calc(100dvh-1.5rem)]' : 'h-[calc(100vh-1.5rem)]'
+        } rounded-[24px] bg-white/95 dark:bg-[#14161B]/95 backdrop-blur-xl border border-black/[0.06] dark:border-white/[0.08] shadow-[0_12px_36px_-18px_rgba(15,23,42,0.13),0_2px_8px_-4px_rgba(15,23,42,0.05)] dark:shadow-[0_18px_44px_-16px_rgba(0,0,0,0.68)] transition-[width] duration-500 ease-[cubic-bezier(0.22,1,0.36,1)] ${
+          sidebarCollapsed ? 'w-[68px]' : 'w-[258px]'
         }`}
       >
-        <SidebarContent compact={sidebarCollapsed} layoutScope="desktop" />
+        {renderSidebarContent(sidebarCollapsed, 'desktop')}
       </aside>
 
       {/* Mobile Drawer */}
       <AnimatePresence>
         {mobileNavOpen && (
-          <div data-lenis-prevent className="fixed inset-0 z-50 lg:hidden flex">
+          <div data-lenis-prevent className="fixed inset-0 z-50 lg:hidden flex p-2.5">
             <motion.div
               initial={{ opacity: 0 }}
               animate={{ opacity: 1 }}
@@ -1310,9 +1711,9 @@ function AppShell() {
               animate={{ x: 0, opacity: 1 }}
               exit={{ x: -300, opacity: 0.8 }}
               transition={LIQUID_SPRING}
-              className="relative z-10 w-[282px] max-w-[85vw] h-full liquid-glass-panel rounded-r-[28px] overflow-hidden"
+              className="relative z-10 w-[280px] max-w-[85vw] h-full rounded-[24px] bg-white dark:bg-[#14161B] border border-black/[0.07] dark:border-white/[0.09] shadow-[0_24px_60px_-16px_rgba(15,23,42,0.28)] dark:shadow-[0_24px_64px_-14px_rgba(0,0,0,0.75)] overflow-hidden"
             >
-              <SidebarContent compact={false} layoutScope="mobile" />
+              {renderSidebarContent(false, 'mobile')}
             </motion.aside>
           </div>
         )}
@@ -1321,8 +1722,8 @@ function AppShell() {
       {/* Main Column */}
       <div className="relative z-10 flex-1 min-w-0 min-h-0 flex flex-col">
         <header
-          className={`flex sticky top-0 z-30 liquid-glass-subtle border-b border-transparent md:border-black/[0.05] md:dark:border-white/[0.07] px-3 sm:px-6 ${
-            isMessagesView && isSuperAdmin ? 'h-[54px] md:h-16' : 'h-14 sm:h-16'
+          className={`flex sticky top-2.5 lg:top-3 z-30 mx-2.5 sm:mx-4 lg:mx-6 mt-2.5 lg:mt-3 rounded-[20px] lg:rounded-[24px] bg-white/95 dark:bg-[#14161B]/95 backdrop-blur-xl border border-black/[0.06] dark:border-white/[0.08] shadow-[0_10px_32px_-16px_rgba(15,23,42,0.12),0_2px_6px_-2px_rgba(15,23,42,0.04)] dark:shadow-[0_16px_42px_-16px_rgba(0,0,0,0.65)] px-3.5 sm:px-5 ${
+            isMessagesView && isSuperAdmin ? 'h-[54px] md:h-[60px] mb-2' : 'h-[56px] sm:h-[60px]'
           } items-center justify-between gap-2 sm:gap-3 shrink-0`}
         >
           <LiquidScrollProgress />
@@ -1341,12 +1742,12 @@ function AppShell() {
                   animate={{ opacity: 1, y: 0, filter: 'blur(0px)' }}
                   exit={{ opacity: 0, y: -5, filter: 'blur(2px)' }}
                   transition={{ duration: 0.2, ease: LIQUID_EASE }}
-                  className="text-sm font-semibold truncate"
+                  className="font-display text-[14.5px] font-semibold tracking-[-0.015em] text-[#111827] dark:text-white truncate leading-tight"
                 >
                   {activeNavLabel}
                 </motion.div>
               </AnimatePresence>
-              <div className="text-[11px] text-[#858B95] truncate">
+              <div className="text-[11px] text-[#6B7280] dark:text-[#8E95A2] truncate mt-0.5 leading-tight">
                 {settings.brandName} ·{' '}
                 {isSuperAdmin
                   ? 'Super Admin'
@@ -1357,17 +1758,17 @@ function AppShell() {
             </div>
           </div>
 
-          <div className="flex items-center gap-1.5 sm:gap-2.5 shrink-0 rounded-full bg-black/[0.04] dark:bg-white/[0.07] border border-black/[0.04] dark:border-white/[0.08] px-2 py-1.5 md:p-0 md:bg-transparent md:dark:bg-transparent md:border-transparent md:dark:border-transparent md:rounded-none">
+          <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
             <PWAInstallButton compact />
             <button
               type="button"
               onClick={() => setSearchOpen(true)}
               aria-label="Global search"
-              className="inline-flex items-center justify-center gap-2 px-0 md:px-3.5 min-h-[36px] min-w-[36px] md:min-h-[38px] md:min-w-[38px] text-xs font-medium text-[#0B0B0D] dark:text-white md:text-[#525866] md:dark:text-[#9CA3AF] rounded-full bg-white dark:bg-[#232730] md:bg-[#F4F5F6] md:dark:bg-[#17191D] shadow-[0_1px_4px_rgba(15,23,42,0.06)] dark:shadow-none md:shadow-none hover:bg-[#ECEEEF] dark:hover:bg-[#2C313C] whitespace-nowrap hover:text-[#0B0B0D] dark:hover:text-white transition-colors"
+              className="inline-flex items-center justify-center gap-2 px-0 md:px-3.5 min-h-[36px] min-w-[36px] md:min-h-[38px] md:min-w-[38px] text-[12.5px] font-medium text-[#3F4550] dark:text-[#D1D5DB] rounded-full bg-[#F4F5F7] dark:bg-white/[0.06] border border-black/[0.04] dark:border-white/[0.06] hover:bg-[#ECEEEF] dark:hover:bg-white/[0.1] whitespace-nowrap hover:text-[#111827] dark:hover:text-white transition-colors duration-500 ease-[cubic-bezier(0.22,1,0.36,1)]"
             >
-              <Search className="w-[15px] h-[15px] md:w-3.5 md:h-3.5 shrink-0" />
+              <Search strokeWidth={1.7} className="w-[15px] h-[15px] md:w-3.5 md:h-3.5 shrink-0" />
               <span className="hidden sm:inline">Search...</span>
-              <kbd className="hidden md:inline-flex items-center px-1.5 py-0.5 rounded-full bg-white dark:bg-[#232730] text-[10px] font-sans font-medium leading-none tracking-normal text-[#7A818D] whitespace-nowrap shrink-0">
+              <kbd className="hidden md:inline-flex items-center px-1.5 py-0.5 rounded-full bg-white dark:bg-[#1F232B] border border-black/[0.05] dark:border-white/[0.08] text-[10px] font-sans font-medium leading-none tracking-normal text-[#6B7280] dark:text-[#9CA3AF] whitespace-nowrap shrink-0">
                 Ctrl K
               </kbd>
             </button>
@@ -1379,7 +1780,7 @@ function AppShell() {
                   onClick={() => setAccentMenuOpen((v) => !v)}
                   aria-label="Change accent color"
                   aria-expanded={accentMenuOpen}
-                  className="min-h-[36px] min-w-[36px] md:min-h-[38px] md:min-w-[38px] px-2 md:px-2.5 flex items-center justify-center gap-1.5 rounded-full bg-[#ECEEF2] dark:bg-[#242832] md:bg-[#F4F5F6] md:dark:bg-[#17191D] hover:bg-[#E1E4EB] dark:hover:bg-[#2D323E] md:hover:bg-[#ECEEEF] md:dark:hover:bg-[#232730] transition-colors"
+                  className="min-h-[36px] min-w-[36px] md:min-h-[38px] md:min-w-[38px] px-2 md:px-2.5 flex items-center justify-center gap-1.5 rounded-full bg-[#F4F5F7] dark:bg-white/[0.06] border border-black/[0.04] dark:border-white/[0.06] hover:bg-[#ECEEEF] dark:hover:bg-white/[0.1] transition-colors duration-500 ease-[cubic-bezier(0.22,1,0.36,1)]"
                 >
                   <span
                     className="w-3.5 h-3.5 rounded-full border border-black/15 shrink-0"
@@ -1494,9 +1895,9 @@ function AppShell() {
                 type="button"
                 onClick={() => handleNavigate('shop-cart')}
                 aria-label="Open shopping cart"
-                className="hidden md:flex relative min-h-[38px] min-w-[38px] items-center justify-center rounded-full bg-[#F4F5F6] dark:bg-[#17191D] hover:bg-[#ECEEEF] dark:hover:bg-[#232730] text-[#0B0B0D] dark:text-white transition-colors"
+                className="hidden md:flex relative min-h-[38px] min-w-[38px] items-center justify-center rounded-full bg-[#F4F5F7] dark:bg-white/[0.06] border border-black/[0.04] dark:border-white/[0.06] hover:bg-[#ECEEEF] dark:hover:bg-white/[0.1] text-[#3F4550] dark:text-[#E5E7EB] hover:text-[#111827] dark:hover:text-white transition-colors duration-500 ease-[cubic-bezier(0.22,1,0.36,1)]"
               >
-                <ShoppingCart className="w-4 h-4" />
+                <ShoppingCart strokeWidth={1.7} className="w-[17px] h-[17px]" />
                 <AnimatedCartBadge count={cartCount} signature={cartSignature} />
               </button>
             )}
@@ -1515,7 +1916,7 @@ function AppShell() {
               whileTap={{ scale: 0.92 }}
               onClick={toggleTheme}
               aria-label={`Switch to ${theme === 'light' ? 'dark' : 'light'} mode`}
-              className="hidden sm:flex min-h-[38px] min-w-[38px] items-center justify-center rounded-full bg-[#F4F5F6] dark:bg-[#17191D] hover:bg-[#ECEEEF] dark:hover:bg-[#232730] text-[#0B0B0D] dark:text-white transition-colors overflow-hidden"
+              className="hidden sm:flex min-h-[38px] min-w-[38px] items-center justify-center rounded-full bg-[#F4F5F7] dark:bg-white/[0.06] border border-black/[0.04] dark:border-white/[0.06] hover:bg-[#ECEEEF] dark:hover:bg-white/[0.1] text-[#3F4550] dark:text-[#E5E7EB] hover:text-[#111827] dark:hover:text-white transition-colors duration-500 ease-[cubic-bezier(0.22,1,0.36,1)] overflow-hidden"
             >
               <AnimatePresence mode="wait" initial={false}>
                 <motion.span
