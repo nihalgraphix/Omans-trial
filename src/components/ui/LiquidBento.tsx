@@ -7,6 +7,7 @@ import {
   LIQUID_THUMB_SPRING,
 } from '../../utils/liquidMotion';
 import { AnimatedNumber } from './AnimatedNumber';
+import { useSpotlightSurface } from '../../hooks/useSpotlightSurface';
 
 function splitFormattedCurrency(amount: number, currencySymbol: string): {
   whole: string;
@@ -108,13 +109,16 @@ export function BentoHeroCard({
   className?: string;
 }) {
   const [hidden, setHidden] = useState(false);
+  const spotlight = useSpotlightSurface<HTMLElement>();
 
   return (
     <motion.section
       initial={{ opacity: 0, y: 14, scale: 0.975, filter: 'blur(6px)' }}
       animate={{ opacity: 1, y: 0, scale: 1, filter: 'blur(0px)' }}
       transition={{ ...LIQUID_GLASS_SPRING, filter: { duration: 0.28, ease: LIQUID_EASE } }}
-      className={`relative overflow-hidden rounded-[26px] bg-[#0B0B0D] dark:bg-[#161920] text-white p-5 sm:p-6 border border-white/[0.1] shadow-[0_22px_48px_-18px_rgba(10,10,12,0.52),inset_0_1px_0_rgba(255,255,255,0.18)] liquid-card-hover space-y-4 ${className}`}
+      onPointerMove={spotlight.onPointerMove}
+      onPointerLeave={spotlight.onPointerLeave}
+      className={`spotlight-surface relative overflow-hidden rounded-[26px] bg-[#0B0B0D] dark:bg-[#161920] text-white p-5 sm:p-6 border border-white/[0.1] shadow-[0_22px_48px_-18px_rgba(10,10,12,0.52),inset_0_1px_0_rgba(255,255,255,0.18)] liquid-card-hover space-y-4 ${className}`}
     >
       <span
         aria-hidden="true"
@@ -370,15 +374,18 @@ export function BentoTile({
     accent: 'bg-[#DBEAFE] dark:bg-blue-500/15 text-[#1D4ED8] dark:text-blue-300',
   }[tagTone];
 
+  const spotlight = useSpotlightSurface<HTMLElement>();
   const Tag = onClick ? motion.button : motion.div;
 
   return (
     <Tag
       type={onClick ? 'button' : undefined}
       onClick={onClick}
+      onPointerMove={spotlight.onPointerMove}
+      onPointerLeave={spotlight.onPointerLeave}
       whileTap={onClick ? { scale: 0.97 } : undefined}
       transition={LIQUID_GLASS_SPRING}
-      className={`text-left w-full rounded-[22px] bg-[#EAECEF] dark:bg-[#1C1F26] border border-[#DFE3E8] dark:border-white/[0.08] shadow-[inset_0_1px_0_rgba(255,255,255,0.6)] dark:shadow-[inset_0_1px_0_rgba(255,255,255,0.06)] liquid-card-hover p-4 flex flex-col justify-between gap-3.5 ${
+      className={`spotlight-surface text-left w-full rounded-[22px] bg-[#EAECEF] dark:bg-[#1C1F26] border border-[#DFE3E8] dark:border-white/[0.08] shadow-[inset_0_1px_0_rgba(255,255,255,0.6)] dark:shadow-[inset_0_1px_0_rgba(255,255,255,0.06)] liquid-card-hover p-4 flex flex-col justify-between gap-3.5 ${
         onClick ? 'hover:bg-[#E2E5EA] dark:hover:bg-[#22262E] cursor-pointer' : 'hover:bg-[#E2E5EA] dark:hover:bg-[#22262E]'
       }`}
     >

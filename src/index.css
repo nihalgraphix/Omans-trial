@@ -587,6 +587,93 @@ tbody tr {
   background: var(--accent-ring);
 }
 
+/* Fine-pointer subtle Liquid Glass specular spotlight (disabled on touch devices) */
+.spotlight-surface {
+  position: relative;
+  overflow: hidden;
+}
+
+.spotlight-surface::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  border-radius: inherit;
+  opacity: 0;
+  z-index: 1;
+  background: radial-gradient(
+    280px circle at var(--spot-x, 50%) var(--spot-y, 50%),
+    rgba(255, 255, 255, 0.26) 0%,
+    rgba(var(--accent-rgb), 0.08) 38%,
+    transparent 72%
+  );
+  transition: opacity 420ms var(--ease-hover-soft);
+}
+
+.dark .spotlight-surface::after {
+  background: radial-gradient(
+    300px circle at var(--spot-x, 50%) var(--spot-y, 50%),
+    rgba(255, 255, 255, 0.11) 0%,
+    rgba(var(--accent-rgb), 0.12) 38%,
+    transparent 74%
+  );
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .spotlight-surface:hover::after {
+    opacity: 1;
+  }
+}
+
+/* Gentle Ken Burns image drift for the active hero slide */
+@keyframes hero-ken-burns {
+  0% {
+    transform: scale(1) translate3d(0, 0, 0);
+  }
+  100% {
+    transform: scale(1.065) translate3d(-1%, -0.6%, 0);
+  }
+}
+
+.hero-ken-burns-active {
+  animation: hero-ken-burns 8s cubic-bezier(0.25, 0.1, 0.25, 1) forwards;
+  will-change: transform;
+}
+
+.hero-ken-burns-paused {
+  animation-play-state: paused;
+}
+
+/* Calm floating micro-motion for empty-state icon badge */
+@keyframes empty-icon-float {
+  0%, 100% {
+    transform: translate3d(0, 0, 0);
+  }
+  50% {
+    transform: translate3d(0, -4px, 0);
+  }
+}
+
+.empty-icon-float {
+  animation: empty-icon-float 4.2s ease-in-out infinite;
+  will-change: transform;
+}
+
+/* Smooth circular View Transitions for Light/Dark theme switching */
+::view-transition-old(root),
+::view-transition-new(root) {
+  animation: none;
+  mix-blend-mode: normal;
+}
+
+::view-transition-old(root) {
+  z-index: 1;
+}
+
+::view-transition-new(root) {
+  z-index: 999;
+}
+
 @media (prefers-reduced-motion: reduce) {
   html:not(.lenis),
   .overflow-y-auto,
@@ -600,8 +687,14 @@ tbody tr {
   .finance-tbody-stagger > tr,
   .finance-bar-fill,
   .liquid-ambient-bg,
-  .liquid-shimmer::after {
+  .liquid-shimmer::after,
+  .hero-ken-burns-active,
+  .empty-icon-float {
     animation: none !important;
+  }
+
+  .spotlight-surface::after {
+    display: none !important;
   }
 
   *, *::before, *::after {

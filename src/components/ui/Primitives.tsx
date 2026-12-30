@@ -1,4 +1,4 @@
-import React, { useEffect, useId, useMemo, useState } from 'react';
+import React, { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { AnimatePresence, motion } from 'motion/react';
 import { FolderKanban, Package, X } from 'lucide-react';
@@ -393,7 +393,7 @@ export function EmptyState({
       transition={{ duration: 0.3, ease: LIQUID_EASE }}
       className="rounded-[26px] bg-[#EAECEF] dark:bg-[#1C1F26] border border-[#DFE3E8] dark:border-white/[0.08] shadow-[0_8px_28px_-16px_rgba(15,23,42,0.1),inset_0_1px_0_rgba(255,255,255,0.65)] dark:shadow-[0_14px_32px_-16px_rgba(0,0,0,0.45),inset_0_1px_0_rgba(255,255,255,0.06)] p-8 sm:p-12 text-center flex flex-col items-center justify-center gap-3"
     >
-      <div className="w-12 h-12 rounded-full bg-white dark:bg-[#232730] border border-black/[0.04] dark:border-white/[0.08] shadow-[0_6px_18px_-4px_rgba(15,23,42,0.12),inset_0_1px_0_rgba(255,255,255,0.95)] dark:shadow-[0_6px_18px_-4px_rgba(0,0,0,0.4)] text-[#0B0B0D] dark:text-white flex items-center justify-center">
+      <div className="empty-icon-float w-12 h-12 rounded-full bg-white dark:bg-[#232730] border border-black/[0.04] dark:border-white/[0.08] shadow-[0_6px_18px_-4px_rgba(15,23,42,0.12),inset_0_1px_0_rgba(255,255,255,0.95)] dark:shadow-[0_6px_18px_-4px_rgba(0,0,0,0.4)] text-[#0B0B0D] dark:text-white flex items-center justify-center">
         <Package className="w-5 h-5" />
       </div>
       <h3 className="text-[16px] sm:text-[17px] font-bold tracking-tight text-[#0B0B0D] dark:text-white">{title}</h3>
@@ -416,13 +416,19 @@ export function ProductImage({
 }) {
   const [failed, setFailed] = useState(false);
   const [loaded, setLoaded] = useState(false);
+  const imgRef = useRef<HTMLImageElement | null>(null);
 
   useEffect(() => {
     setFailed(false);
-    setLoaded(false);
+    if (imgRef.current && imgRef.current.complete && imgRef.current.naturalWidth > 0) {
+      setLoaded(true);
+    } else {
+      setLoaded(false);
+    }
   }, [src]);
 
   const cleanSrc = (src || '').trim();
+  const radiusClass = compact ? 'rounded-xl' : 'rounded-2xl';
 
   if (!cleanSrc || failed) {
     return (
@@ -436,16 +442,25 @@ export function ProductImage({
   }
 
   return (
-    <img
-      src={cleanSrc}
-      alt={alt}
-      referrerPolicy="no-referrer"
-      onLoad={() => setLoaded(true)}
-      onError={() => setFailed(true)}
-      className={`${className} ${compact ? 'rounded-xl' : 'rounded-2xl'} object-cover bg-[#F7F8FA] dark:bg-[#22252B] transition-[opacity,transform] duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] ${
-        loaded ? 'opacity-100 scale-100' : 'opacity-75 scale-[1.015]'
+    <div
+      className={`${className} ${radiusClass} relative overflow-hidden bg-[#E5E8EE] dark:bg-[#22252B] ${
+        !loaded ? 'liquid-shimmer' : ''
       }`}
-    />
+    >
+      <img
+        ref={imgRef}
+        src={cleanSrc}
+        alt={alt}
+        referrerPolicy="no-referrer"
+        onLoad={() => setLoaded(true)}
+        onError={() => setFailed(true)}
+        className={`w-full h-full object-cover transition-[opacity,transform,filter] duration-500 ease-[cubic-bezier(0.22,1,0.36,1)] ${
+          loaded
+            ? 'opacity-100 scale-100 blur-0'
+            : 'opacity-0 scale-[1.03] blur-[6px]'
+        }`}
+      />
+    </div>
   );
 }
 

@@ -148,6 +148,7 @@ export function MobileFloatingBottomNav({
                   <motion.button
                     key={item.id}
                     type="button"
+                    data-cart-target={item.id === 'shop-cart' ? 'true' : undefined}
                     layout="position"
                     whileTap={{ scale: 0.9 }}
                     transition={LIQUID_THUMB_SPRING}

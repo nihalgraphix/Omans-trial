@@ -51,6 +51,8 @@ import {
 } from './components/ui/LiquidSmoothScroll';
 import { buildCartQuantitySignature, LIQUID_EASE, LIQUID_SPRING, PAGE_TRANSITION } from './utils/liquidMotion';
 import { AnimatedCartBadge } from './components/shop/AnimatedCartBadge';
+import { FlyingCartOverlay } from './components/shop/FlyingCartOverlay';
+import { toggleThemeWithReveal } from './utils/themeTransition';
 import { EmailVerificationScreen, SignInScreen, ShopProfileSetupScreen } from './pages/auth/AuthScreens';
 import {
   AdminOverview,
@@ -1417,7 +1419,7 @@ function AppShell() {
                 {(!isSuperAdmin || layoutScope === 'mobile') && (
                   <button
                     type="button"
-                    onClick={toggleTheme}
+                    onClick={(e) => toggleThemeWithReveal(toggleTheme, e)}
                     title={compact ? (theme === 'light' ? 'Dark Mode' : 'Light Mode') : undefined}
                     aria-label={theme === 'light' ? 'Switch to dark mode' : 'Switch to light mode'}
                     className={`group/nav flex items-center ${
@@ -1625,8 +1627,8 @@ function AppShell() {
                     )}
                     <button
                       type="button"
-                      onClick={() => {
-                        toggleTheme();
+                      onClick={(e) => {
+                        toggleThemeWithReveal(toggleTheme, e);
                         setSidebarUserMenuOpen(null);
                       }}
                       className="w-full flex items-center gap-2.5 px-2.5 py-2 rounded-xl text-[12.5px] font-medium text-[#374151] dark:text-[#D1D5DB] hover:bg-[#F3F4F6] dark:hover:bg-white/[0.07] hover:text-[#111827] dark:hover:text-white transition-colors"
@@ -1893,6 +1895,7 @@ function AppShell() {
             {!isSuperAdmin && (
               <button
                 type="button"
+                data-cart-target="true"
                 onClick={() => handleNavigate('shop-cart')}
                 aria-label="Open shopping cart"
                 className="hidden md:flex relative min-h-[38px] min-w-[38px] items-center justify-center rounded-full bg-[#F4F5F7] dark:bg-white/[0.06] border border-black/[0.04] dark:border-white/[0.06] hover:bg-[#ECEEEF] dark:hover:bg-white/[0.1] text-[#3F4550] dark:text-[#E5E7EB] hover:text-[#111827] dark:hover:text-white transition-colors duration-500 ease-[cubic-bezier(0.22,1,0.36,1)]"
@@ -1914,7 +1917,7 @@ function AppShell() {
             <motion.button
               type="button"
               whileTap={{ scale: 0.92 }}
-              onClick={toggleTheme}
+              onClick={(e) => toggleThemeWithReveal(toggleTheme, e)}
               aria-label={`Switch to ${theme === 'light' ? 'dark' : 'light'} mode`}
               className="hidden sm:flex min-h-[38px] min-w-[38px] items-center justify-center rounded-full bg-[#F4F5F7] dark:bg-white/[0.06] border border-black/[0.04] dark:border-white/[0.06] hover:bg-[#ECEEEF] dark:hover:bg-white/[0.1] text-[#3F4550] dark:text-[#E5E7EB] hover:text-[#111827] dark:hover:text-white transition-colors duration-500 ease-[cubic-bezier(0.22,1,0.36,1)] overflow-hidden"
             >
@@ -2212,6 +2215,9 @@ function AppShell() {
         tagline={settings.tagline}
         logoUrl={settings.logoUrl}
       />
+
+      {/* Non-blocking curved arc thumbnail portal for Add-to-Cart feedback */}
+      <FlyingCartOverlay />
     </div>
   );
 }

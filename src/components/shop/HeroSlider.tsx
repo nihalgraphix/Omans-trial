@@ -1,8 +1,10 @@
-import React, { useEffect, useMemo, useState } from 'react';
-import { AnimatePresence, motion } from 'motion/react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
 import { ArrowRight, ChevronLeft, ChevronRight, Lock, ShoppingCart } from 'lucide-react';
 import type { HeroSlideCtaAction, SiteSettings } from '../../types';
 import { getActiveHeroSlides, getNextSlideIndex, getPrevSlideIndex } from '../../utils/heroSlides';
+import { resolveHeroSwipeDirection } from '../../utils/interactiveMotion';
+import { useSpotlightSurface } from '../../hooks/useSpotlightSurface';
 import { AnimatedCartBadge } from './AnimatedCartBadge';
 
 interface HeroSliderProps {
@@ -16,6 +18,8 @@ interface HeroSliderProps {
   onScrollToCatalog?: () => void;
 }
 
+const SLIDE_EASE = [0.22, 1, 0.36, 1] as const;
+
 export function HeroSlider({
   settings,
   isSignedIn,
@@ -26,10 +30,16 @@ export function HeroSlider({
   onRequireSignIn,
   onScrollToCatalog,
 }: HeroSliderProps) {
+  const prefersReducedMotion = useReducedMotion();
+  const spotlight = useSpotlightSurface<HTMLElement>();
   const slides = useMemo(() => getActiveHeroSlides(settings), [settings]);
   const [activeIndex, setActiveIndex] = useState(0);
+  const [direction, setDirection] = useState<1 | -1>(1);
   const [paused, setPaused] = useState(false);
   const [brokenImages, setBrokenImages] = useState<Record<string, boolean>>({});
+  const sectionRef = useRef<HTMLElement | null>(null);
+  const pointerStartRef = useRef<{ x: number; y: number; time: number } | null>(null);
+  const [dragOffset, setDragOffset] = useState(0);
 
   // Keep index valid when Admin edits or removes slides live
   useEffect(() => {
@@ -39,20 +49,35 @@ export function HeroSlider({
   }, [activeIndex, slides.length]);
 
   const autoplaySeconds = settings.heroAutoplaySeconds ?? 6;
+  const autoplayActive = !paused && slides.length > 1 && autoplaySeconds > 0;
 
   useEffect(() => {
-    if (paused || slides.length <= 1 || autoplaySeconds <= 0) return;
-    const timer = window.setInterval(() => {
+    if (!autoplayActive) return;
+    const timer = window.setTimeout(() => {
+      setDirection(1);
       setActiveIndex((prev) => getNextSlideIndex(prev, slides.length));
     }, autoplaySeconds * 1000);
-    return () => window.clearInterval(timer);
-  }, [paused, slides.length, autoplaySeconds]);
+    return () => window.clearTimeout(timer);
+  }, [autoplayActive, activeIndex, slides.length, autoplaySeconds]);
 
   const currentSlide = slides[activeIndex] ?? slides[0];
   if (!currentSlide) return null;
 
-  const goNext = () => setActiveIndex((prev) => getNextSlideIndex(prev, slides.length));
-  const goPrev = () => setActiveIndex((prev) => getPrevSlideIndex(prev, slides.length));
+  const goNext = () => {
+    setDirection(1);
+    setActiveIndex((prev) => getNextSlideIndex(prev, slides.length));
+  };
+
+  const goPrev = () => {
+    setDirection(-1);
+    setActiveIndex((prev) => getPrevSlideIndex(prev, slides.length));
+  };
+
+  const goToIndex = (idx: number) => {
+    if (idx === activeIndex) return;
+    setDirection(idx > activeIndex ? 1 : -1);
+    setActiveIndex(idx);
+  };
 
   const handleSlideCta = (action?: HeroSlideCtaAction) => {
     switch (action) {
@@ -74,32 +99,86 @@ export function HeroSlider({
     }
   };
 
+  const handlePointerDown = (e: React.PointerEvent<HTMLElement>) => {
+    if (slides.length <= 1) return;
+    // Ignore clicks starting on interactive buttons/links
+    if ((e.target as HTMLElement)?.closest('button, a, input, [role="tab"]')) return;
+    pointerStartRef.current = { x: e.clientX, y: e.clientY, time: performance.now() };
+    setPaused(true);
+  };
+
+  const handlePointerMove = (e: React.PointerEvent<HTMLElement>) => {
+    spotlight.onPointerMove(e);
+    const start = pointerStartRef.current;
+    if (!start) return;
+    const dx = e.clientX - start.x;
+    const dy = e.clientY - start.y;
+    // Only apply horizontal visual pull if the gesture is predominantly horizontal
+    if (Math.abs(dx) > Math.abs(dy) && Math.abs(dx) > 6) {
+      setDragOffset(Math.max(-64, Math.min(64, dx * 0.35)));
+    }
+  };
+
+  const finishPointerGesture = (clientX?: number) => {
+    const start = pointerStartRef.current;
+    pointerStartRef.current = null;
+    setDragOffset(0);
+    setPaused(false);
+    if (!start || typeof clientX !== 'number' || slides.length <= 1) return;
+    const deltaX = clientX - start.x;
+    const elapsedSec = Math.max(0.05, (performance.now() - start.time) / 1000);
+    const velocityX = deltaX / elapsedSec;
+    const width = sectionRef.current?.clientWidth || 720;
+    const swipeDir = resolveHeroSwipeDirection(deltaX, velocityX, width);
+    if (swipeDir === 1) goNext();
+    else if (swipeDir === -1) goPrev();
+  };
+
   const hasBrokenImage = !currentSlide.imageUrl || brokenImages[currentSlide.id];
 
   return (
     <section
+      ref={sectionRef}
       aria-roledescription="carousel"
       aria-label="Featured wholesale highlights"
       data-banner-ratio="8:3"
       onMouseEnter={() => setPaused(true)}
-      onMouseLeave={() => setPaused(false)}
+      onMouseLeave={() => {
+        setPaused(false);
+        setDragOffset(0);
+        pointerStartRef.current = null;
+      }}
+      onPointerDown={handlePointerDown}
+      onPointerMove={handlePointerMove}
+      onPointerUp={(e) => finishPointerGesture(e.clientX)}
+      onPointerCancel={() => finishPointerGesture()}
+      onPointerLeave={spotlight.onPointerLeave}
       onFocus={() => setPaused(true)}
       onBlur={() => setPaused(false)}
       onKeyDown={(e) => {
         if (e.key === 'ArrowRight') goNext();
         if (e.key === 'ArrowLeft') goPrev();
       }}
-      className="relative w-full aspect-[8/3] rounded-[28px] overflow-hidden border border-black/[0.08] dark:border-white/[0.12] bg-[#14171D] shadow-[0_24px_54px_-22px_rgba(15,23,42,0.34),inset_0_1px_0_rgba(255,255,255,0.2)]"
+      className="spotlight-surface relative w-full aspect-[8/3] rounded-[28px] overflow-hidden border border-black/[0.08] dark:border-white/[0.12] bg-[#14171D] shadow-[0_24px_54px_-22px_rgba(15,23,42,0.34),inset_0_1px_0_rgba(255,255,255,0.2)] select-none touch-pan-y cursor-grab active:cursor-grabbing"
     >
-      {/* Animated Slide Backdrop */}
-      <AnimatePresence mode="wait">
+      {/* Animated Directional Slide Backdrop with Subtle Ken Burns Drift */}
+      <AnimatePresence mode="sync" custom={direction}>
         <motion.div
           key={`${currentSlide.id}-${currentSlide.imageUrl}`}
-          initial={{ opacity: 0.25, scale: 1.02 }}
-          animate={{ opacity: 1, scale: 1 }}
-          exit={{ opacity: 0.2 }}
-          transition={{ duration: 0.45, ease: [0.16, 1, 0.3, 1] }}
-          className="absolute inset-0"
+          custom={direction}
+          initial={
+            prefersReducedMotion
+              ? { opacity: 0 }
+              : { opacity: 0, x: direction > 0 ? 36 : -36, scale: 1.035 }
+          }
+          animate={{ opacity: 1, x: dragOffset, scale: 1 }}
+          exit={
+            prefersReducedMotion
+              ? { opacity: 0 }
+              : { opacity: 0, x: direction > 0 ? -28 : 28, scale: 0.99 }
+          }
+          transition={{ duration: 0.56, ease: SLIDE_EASE }}
+          className="absolute inset-0 will-change-transform"
         >
           {hasBrokenImage ? (
             <div className="w-full h-full bg-gradient-to-br from-[#171B24] via-[#1E2433] to-[#0F1218]" />
@@ -107,9 +186,12 @@ export function HeroSlider({
             <img
               src={currentSlide.imageUrl}
               alt={currentSlide.title}
+              draggable={false}
               referrerPolicy="no-referrer"
               onError={() => setBrokenImages((prev) => ({ ...prev, [currentSlide.id]: true }))}
-              className="w-full h-full object-cover"
+              className={`w-full h-full object-cover ${
+                !prefersReducedMotion && slides.length > 0 ? 'hero-ken-burns-active' : ''
+              } ${paused ? 'hero-ken-burns-paused' : ''}`}
             />
           )}
           <div className="absolute inset-0 bg-gradient-to-tr from-[#101114]/90 via-[#101114]/55 to-[#101114]/20" />
@@ -145,16 +227,24 @@ export function HeroSlider({
           )}
         </div>
 
-        {/* Bottom Content: Copy + Responsive Actions + Slide Bars */}
+        {/* Bottom Content: Copy + Responsive Actions + Progress Slide Bars */}
         <div className="space-y-1.5 sm:space-y-3">
           <div className="flex flex-col md:flex-row md:items-end justify-between gap-2 sm:gap-4 text-white">
             <AnimatePresence mode="wait">
               <motion.div
                 key={currentSlide.id}
-                initial={{ opacity: 0, y: 8 }}
-                animate={{ opacity: 1, y: 0 }}
-                exit={{ opacity: 0, y: -6 }}
-                transition={{ duration: 0.25, ease: [0.16, 1, 0.3, 1] }}
+                initial={
+                  prefersReducedMotion
+                    ? { opacity: 0 }
+                    : { opacity: 0, y: 10, x: direction > 0 ? 12 : -12 }
+                }
+                animate={{ opacity: 1, y: 0, x: 0 }}
+                exit={
+                  prefersReducedMotion
+                    ? { opacity: 0 }
+                    : { opacity: 0, y: -6, x: direction > 0 ? -8 : 8 }
+                }
+                transition={{ duration: 0.3, ease: SLIDE_EASE }}
                 className="max-w-2xl min-w-0"
               >
                 {currentSlide.eyebrow && (
@@ -197,6 +287,7 @@ export function HeroSlider({
               {cartItemCount > 0 && (
                 <button
                   type="button"
+                  data-cart-target="true"
                   onClick={onOpenCart}
                   className="hidden sm:inline-flex items-center justify-center gap-2 px-5 py-2 sm:py-2.5 min-h-[42px] text-xs sm:text-sm font-semibold rounded-full bg-white/95 text-[#0B0B0D] hover:bg-white shadow-[0_10px_24px_-8px_rgba(0,0,0,0.4)] whitespace-nowrap"
                 >
@@ -224,14 +315,28 @@ export function HeroSlider({
                     role="tab"
                     aria-selected={isActive}
                     aria-label={`Go to slide ${idx + 1}: ${slide.title}`}
-                    onClick={() => setActiveIndex(idx)}
+                    onClick={() => goToIndex(idx)}
                     className="py-1 flex items-center"
                   >
                     <span
-                      className={`block h-1 sm:h-1.5 rounded-full transition-all ${
-                        isActive ? 'w-7 sm:w-10 bg-white' : 'w-3 sm:w-4 bg-white/35 hover:bg-white/60'
+                      className={`relative block h-1 sm:h-1.5 rounded-full overflow-hidden transition-all duration-300 ${
+                        isActive ? 'w-8 sm:w-12 bg-white/30' : 'w-3 sm:w-4 bg-white/35 hover:bg-white/60'
                       }`}
-                    />
+                    >
+                      {isActive && (
+                        <motion.span
+                          key={`progress-${slide.id}-${activeIndex}-${autoplayActive ? 'play' : 'pause'}`}
+                          initial={{ scaleX: autoplayActive && !prefersReducedMotion ? 0 : 1 }}
+                          animate={{ scaleX: 1 }}
+                          transition={
+                            autoplayActive && !prefersReducedMotion
+                              ? { duration: autoplaySeconds, ease: 'linear' }
+                              : { duration: 0.15 }
+                          }
+                          className="absolute inset-0 origin-left rounded-full bg-white"
+                        />
+                      )}
+                    </span>
                   </button>
                 );
               })}

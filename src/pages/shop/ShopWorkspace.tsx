@@ -66,6 +66,7 @@ import { HeroSlider } from '../../components/shop/HeroSlider';
 import { StockWarningBadge } from '../../components/admin/LowStockAlertControls';
 import { evaluateProductStockStatus, normalizeLowStockConfig } from '../../utils/lowStockAlerts';
 import { ProductShareButtons } from '../../components/shop/ProductShareButtons';
+import { emitFlyingCartItem } from '../../utils/flyingCart';
 import {
   BentoDashedButton,
   BentoHeroCard,
@@ -601,7 +602,10 @@ export function ShopDashboardView({
                 <button
                   type="button"
                   disabled={enforceStock && p.availableStock <= 0}
-                  onClick={() => addToCart(p.id, 1)}
+                  onClick={(e) => {
+                    addToCart(p.id, 1);
+                    emitFlyingCartItem({ sourceEl: e.currentTarget, imageUrl: p.imageUrl, label: p.name });
+                  }}
                   className="w-full py-2 text-xs font-medium rounded-xl bg-[var(--accent)] text-[var(--accent-foreground)] hover:opacity-95 disabled:opacity-40"
                 >
                   {!enforceStock || p.availableStock > 0 ? 'Quick Add to Cart' : 'Out of Stock'}
@@ -802,16 +806,22 @@ export function ShopCatalogView({
             const maxCardQty = enforceStock ? prod.availableStock : MAX_UNRESTRICTED_ORDER_QTY;
             const inCartQty = cart.find((item) => item.productId === prod.id)?.quantity || 0;
             const stockEval = evaluateProductStockStatus(prod, lowStockConfig);
+            const isAboveFold = idx < 4;
             return (
               <motion.article
                 key={prod.id}
-                initial={{ opacity: 0, y: 14, scale: 0.98, filter: 'blur(4px)' }}
-                animate={{ opacity: 1, y: 0, scale: 1, filter: 'blur(0px)' }}
-                whileHover={{ y: -3 }}
+                initial={{ opacity: 0, y: 14, scale: 0.985, filter: 'blur(3px)' }}
+                animate={isAboveFold ? { opacity: 1, y: 0, scale: 1, filter: 'blur(0px)' } : undefined}
+                whileInView={!isAboveFold ? { opacity: 1, y: 0, scale: 1, filter: 'blur(0px)' } : undefined}
+                viewport={!isAboveFold ? { once: true, amount: 0.1 } : undefined}
                 transition={{
                   ...LIQUID_GLASS_SPRING,
-                  delay: computeStaggerDelay(idx),
-                  filter: { duration: 0.28, ease: LIQUID_EASE, delay: computeStaggerDelay(idx) },
+                  delay: isAboveFold ? computeStaggerDelay(idx) : computeStaggerDelay(idx % 4),
+                  filter: {
+                    duration: 0.28,
+                    ease: LIQUID_EASE,
+                    delay: isAboveFold ? computeStaggerDelay(idx) : computeStaggerDelay(idx % 4),
+                  },
                 }}
                 className="rounded-[24px] bg-[#EAECEF] dark:bg-[#1C1F26] border border-[#DFE3E8] dark:border-white/[0.08] shadow-[inset_0_1px_0_rgba(255,255,255,0.62)] dark:shadow-[inset_0_1px_0_rgba(255,255,255,0.06)] liquid-card-hover p-2.5 sm:p-4 flex flex-col justify-between gap-2.5 sm:gap-4 hover:bg-[#E2E5EA] dark:hover:bg-[#22262E] group"
               >
@@ -890,9 +900,10 @@ export function ShopCatalogView({
                       type="button"
                       whileTap={{ scale: 0.95 }}
                       disabled={isOrderBlocked}
-                      onClick={() => {
+                      onClick={(e) => {
                         if (isOrderBlocked) return;
                         addToCart(prod.id, 1);
+                        emitFlyingCartItem({ sourceEl: e.currentTarget, imageUrl: prod.imageUrl, label: prod.name });
                       }}
                       aria-label={isOrderBlocked ? `${prod.name} is out of stock` : `Add ${prod.name} to cart`}
                       className={`w-full py-2 min-h-[38px] px-3 text-xs font-semibold rounded-full whitespace-nowrap truncate transition-opacity ${
@@ -933,9 +944,10 @@ export function ShopCatalogView({
                     <button
                       type="button"
                       disabled={isOrderBlocked}
-                      onClick={() => {
+                      onClick={(e) => {
                         if (isOrderBlocked) return;
                         addToCart(prod.id, qty);
+                        emitFlyingCartItem({ sourceEl: e.currentTarget, imageUrl: prod.imageUrl, label: prod.name });
                       }}
                       className={`flex-1 py-2 text-xs font-medium rounded-xl active:scale-[0.97] transition-all whitespace-nowrap ${
                         isOrderBlocked

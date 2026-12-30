@@ -28,6 +28,7 @@ import { StockWarningBadge } from '../../components/admin/LowStockAlertControls'
 import { evaluateProductStockStatus } from '../../utils/lowStockAlerts';
 import { ProductShareButtons } from '../../components/shop/ProductShareButtons';
 import { AnimatedCartBadge } from '../../components/shop/AnimatedCartBadge';
+import { emitFlyingCartItem } from '../../utils/flyingCart';
 
 interface ProductDetailViewProps {
   productId: string | null;
@@ -123,9 +124,14 @@ export function ProductDetailView({
   const lineTotal = unitPrice * safeQty;
   const activeImage = gallery[selectedImageIdx] || product.imageUrl;
 
-  const handleAdd = () => {
+  const handleAdd = (sourceEl?: HTMLElement | null) => {
     if (orderBlocked || safeQty <= 0) return;
     addToCart(product.id, safeQty);
+    emitFlyingCartItem({
+      sourceEl,
+      imageUrl: activeImage || product.imageUrl,
+      label: product.name,
+    });
     setJustAdded(true);
     window.setTimeout(() => setJustAdded(false), 1800);
   };
@@ -394,7 +400,7 @@ export function ProductDetailView({
                 <button
                   type="button"
                   disabled={orderBlocked}
-                  onClick={handleAdd}
+                  onClick={(e) => handleAdd(e.currentTarget)}
                   className={`flex-1 min-h-[46px] px-6 py-3 rounded-xl text-sm font-semibold transition-all inline-flex items-center justify-center gap-2 whitespace-nowrap ${
                     orderBlocked
                       ? 'bg-red-50 dark:bg-red-950/40 text-red-600 dark:text-red-400 border border-red-200 dark:border-red-900/50 cursor-not-allowed opacity-75'
