@@ -151,4 +151,28 @@ test('resolveNotificationToastType maps notifications to info, success, warning,
     ),
     'info'
   );
+  assert.equal(
+    resolveNotificationToastType(
+      makeNotif({ category: 'order', title: 'New Order OM-3020', body: 'Pending approval from City Mart.' })
+    ),
+    'info'
+  );
+  assert.equal(
+    resolveNotificationToastType(
+      makeNotif({ category: 'payment', title: 'Balance Cleared', body: 'No overdue balance remains.' })
+    ),
+    'success'
+  );
+  assert.equal(
+    resolveNotificationToastType(
+      makeNotif({ category: 'inventory', title: 'Stock Restocked', body: '50 cartons added, alert cleared.' })
+    ),
+    'success'
+  );
+  assert.equal(
+    resolveNotificationToastType(
+      makeNotif({ category: 'inventory', title: 'Inventory Updated', body: 'Catalog quantities synced.' })
+    ),
+    'info'
+  );
 });

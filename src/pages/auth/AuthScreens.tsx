@@ -15,7 +15,6 @@ import {
   User,
 } from 'lucide-react';
 import { useApp } from '../../contexts/AppContext';
-import { BRAND_HERO_IMAGE } from '../../data/defaults';
 import { DeliveryLocationPicker } from '../../components/maps/GoogleMapsWidgets';
 import { BrandLogo } from '../../components/ui/Primitives';
 import { LiquidSegmentedControl } from '../../components/ui/LiquidBento';
@@ -400,35 +399,13 @@ export function SignInScreen({ onBackToShop }: { onBackToShop?: () => void }) {
           initial={{ opacity: 0, y: 14, scale: 0.99 }}
           animate={{ opacity: 1, y: 0, scale: 1 }}
           transition={{ duration: 0.38, delay: 0.06, ease: [0.16, 1, 0.3, 1] }}
-          className="lg:col-span-7 relative rounded-[28px] overflow-hidden border border-black/[0.08] dark:border-white/[0.12] shadow-[0_24px_56px_-22px_rgba(15,23,42,0.34),inset_0_1px_0_rgba(255,255,255,0.2)] min-h-[380px] flex flex-col justify-end"
+          className="lg:col-span-7 relative rounded-[28px] overflow-hidden border border-black/[0.08] dark:border-white/[0.12] bg-[#FFF200] shadow-[0_24px_56px_-22px_rgba(15,23,42,0.34),inset_0_1px_0_rgba(255,255,255,0.2)] lg:min-h-[380px]"
         >
           <img
-            src={BRAND_HERO_IMAGE}
-            alt="Modern wholesale supply distribution warehouse and showroom"
-            referrerPolicy="no-referrer"
-            className="absolute inset-0 w-full h-full object-cover"
+            src="/assets/aistudio/omans_banner_8c1a17e9.png"
+            alt="Oman's Foods & Beverages"
+            className="w-full h-full object-cover object-center lg:absolute lg:inset-0"
           />
-          <div className="absolute inset-0 bg-gradient-to-t from-black/84 via-black/32 to-black/10" />
-          <div className="relative z-10 p-6 sm:p-10 text-white space-y-4">
-            <p className="text-xs font-medium text-white/80">{settings.businessAddress}</p>
-            <h2 className="text-2xl sm:text-3xl font-semibold tracking-tight max-w-xl text-balance">
-              One central hub for inventory, shop ledgers, offline cash sales, and optimized delivery routes.
-            </h2>
-            <div className="grid grid-cols-3 gap-4 p-4 rounded-2xl bg-white/[0.09] backdrop-blur-xl border border-white/[0.16] shadow-[inset_0_1px_0_rgba(255,255,255,0.2)] max-w-lg text-xs">
-              <div>
-                <div className="font-mono-num text-lg font-semibold">100%</div>
-                <div className="text-white/75">Cash & COD Ledger</div>
-              </div>
-              <div>
-                <div className="font-mono-num text-lg font-semibold">Atomic</div>
-                <div className="text-white/75">Stock Reservations</div>
-              </div>
-              <div>
-                <div className="font-mono-num text-lg font-semibold">Isolated</div>
-                <div className="text-white/75">Per-User Cloud Data</div>
-              </div>
-            </div>
-          </div>
         </motion.div>
       </main>
     </div>

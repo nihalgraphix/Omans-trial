@@ -3,7 +3,7 @@ import { buildOnlineProbeUrl } from '../utils/offlineReconnect';
 
 export const CONNECTIVITY_ONLINE_EVENT = 'app-connectivity-online';
 
-async function probeNetworkReachability(timeoutMs = 2600): Promise<boolean> {
+async function probeNetworkReachability(timeoutMs = 4000): Promise<boolean> {
   if (typeof navigator !== 'undefined' && !navigator.onLine) {
     return false;
   }
@@ -33,15 +33,25 @@ export function useOnlineStatus() {
 
   useEffect(() => {
     let active = true;
+    let consecutiveFailures = 0;
 
     const verifyOnline = async () => {
       if (typeof navigator !== 'undefined' && !navigator.onLine) {
+        consecutiveFailures = 0;
         if (active) setIsOnline(false);
         return;
       }
       const reachable = await probeNetworkReachability();
-      if (active) {
-        setIsOnline(reachable);
+      if (!active) return;
+      if (reachable) {
+        consecutiveFailures = 0;
+        setIsOnline(true);
+      } else {
+        consecutiveFailures += 1;
+        // Guard against transient slow responses or tab-wake stalls before flashing offline banner
+        if (consecutiveFailures >= 2) {
+          setIsOnline(false);
+        }
       }
     };
 

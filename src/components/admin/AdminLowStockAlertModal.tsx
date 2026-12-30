@@ -27,15 +27,17 @@ export function AdminLowStockAlertModal({
     [products, settings.lowStockConfig]
   );
 
+  const inventoryAlertsEnabled = settings.notificationSettings?.inventory !== false;
+
   useEffect(() => {
-    if (!authReady || !isSuperAdmin || !stockEnforced || !digest.shouldAlert) {
+    if (!authReady || !isSuperAdmin || !stockEnforced || !inventoryAlertsEnabled || !digest.shouldAlert) {
       setAutoOpen(false);
       return;
     }
 
     let dismissedSig = '';
     try {
-      dismissedSig = window.sessionStorage.getItem(ADMIN_LOW_STOCK_DISMISSED_KEY) || '';
+      dismissedSig = window.localStorage.getItem(ADMIN_LOW_STOCK_DISMISSED_KEY) || '';
     } catch {
       dismissedSig = '';
     }
@@ -43,7 +45,7 @@ export function AdminLowStockAlertModal({
     if (dismissedSig !== digest.signature) {
       setAutoOpen(true);
     }
-  }, [authReady, isSuperAdmin, stockEnforced, digest.shouldAlert, digest.signature]);
+  }, [authReady, isSuperAdmin, stockEnforced, inventoryAlertsEnabled, digest.shouldAlert, digest.signature]);
 
   if (!isSuperAdmin) return null;
 
@@ -52,9 +54,9 @@ export function AdminLowStockAlertModal({
   const handleClose = () => {
     if (digest.signature) {
       try {
-        window.sessionStorage.setItem(ADMIN_LOW_STOCK_DISMISSED_KEY, digest.signature);
+        window.localStorage.setItem(ADMIN_LOW_STOCK_DISMISSED_KEY, digest.signature);
       } catch {
-        // Ignore sessionStorage restrictions
+        // Ignore localStorage restrictions
       }
     }
     setAutoOpen(false);

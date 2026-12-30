@@ -59,6 +59,7 @@ export function NotificationPopover({
     users,
     orders,
     notifications,
+    notificationsHydrated,
     markNotificationRead,
     markAllNotificationsRead,
     archiveNotification,
@@ -101,6 +102,11 @@ export function NotificationPopover({
 
   // Trigger smooth bounce animation when a real-time order notification arrives
   useEffect(() => {
+    if (!notificationsHydrated) {
+      seenOrderNotifIdsRef.current = null;
+      return;
+    }
+
     const unreadOrderIds = notifications
       .filter((n) => n.category === 'order' && !n.read && !n.archived)
       .map((n) => n.id);
@@ -123,7 +129,7 @@ export function NotificationPopover({
       setOrderBounceSeq((n) => n + 1);
       setShowOrderHalo(true);
     }
-  }, [notifications]);
+  }, [notifications, notificationsHydrated]);
 
   useEffect(() => {
     const onOrderArrived = () => {

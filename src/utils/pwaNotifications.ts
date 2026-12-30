@@ -75,15 +75,25 @@ export function computeUnreadBadgeCount(inputs: BadgeInputs): number {
 export function collectNewlyArrivedNotifications(
   knownIds: Set<string>,
   notifications: AppNotification[],
-  baselineHydrated: boolean
+  baselineHydrated: boolean,
+  options?: { maxAgeMs?: number; nowMs?: number }
 ): { newUnread: AppNotification[]; nextKnownIds: Set<string> } {
   const nextKnownIds = new Set<string>(notifications.map((n) => n.id));
   if (!baselineHydrated) {
     return { newUnread: [], nextKnownIds };
   }
-  const newUnread = notifications.filter(
-    (n) => !n.archived && !n.read && !knownIds.has(n.id)
-  );
+  const maxAgeMs = options?.maxAgeMs;
+  const nowMs = options?.nowMs ?? Date.now();
+  const newUnread = notifications.filter((n) => {
+    if (n.archived || n.read || knownIds.has(n.id)) return false;
+    if (typeof maxAgeMs === 'number' && Number.isFinite(maxAgeMs) && maxAgeMs > 0 && n.createdAt) {
+      const createdMs = Date.parse(n.createdAt);
+      if (Number.isFinite(createdMs) && nowMs - createdMs > maxAgeMs) {
+        return false;
+      }
+    }
+    return true;
+  });
   return { newUnread, nextKnownIds };
 }
 

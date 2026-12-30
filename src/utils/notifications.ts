@@ -158,34 +158,51 @@ export type NotificationToastType = 'info' | 'success' | 'warning' | 'error';
 export function resolveNotificationToastType(
   notif: Pick<AppNotification, 'category' | 'title' | 'body'>
 ): NotificationToastType {
-  const text = `${notif.title || ''} ${notif.body || ''}`.toLowerCase();
+  const raw = `${notif.title || ''} ${notif.body || ''}`.toLowerCase();
+
+  // Scrub negated or resolved phrases so messages like "no overdue balance"
+  // or "alert cleared" never trigger false error/warning popups.
+  const sanitized = raw
+    .replace(/\b(no|not|without|zero|cleared|resolved)\s+(overdue|cancelled|canceled|rejected|failed|failure|declined|errors?|alerts?|warnings?|blocked|denied|out of stock)\b/g, ' ')
+    .replace(/\b(alert|warning|error|issue|flag)\s+(cleared|resolved|removed|fixed)\b/g, ' ');
 
   if (
     /\b(cancel(?:led|ed)?|reject(?:ed)?|fail(?:ed|ure)?|declin(?:ed)?|overdue|deleted|error|denied|blocked|out of stock)\b/.test(
-      text
+      sanitized
     )
   ) {
     return 'error';
   }
 
+  // Positive / resolved outcomes take precedence over neutral words like "amendment" or "stock"
   if (
-    /\b(low stock|minimum stock|alert|pending|amend(?:ment)?|expir(?:e|ed|ing)|warn(?:ing)?|due soon|reminder|insufficient)\b/.test(
-      text
-    )
-  ) {
-    return 'warning';
-  }
-
-  if (
-    /\b(paid|settled|delivered|approved|confirmed|received|verified|completed|success(?:fully)?|dispatched)\b/.test(
-      text
+    /\b(paid|settled|delivered|approved|confirmed|received|verified|completed|success(?:fully)?|dispatched|restocked|replenished|back in stock)\b/.test(
+      sanitized
     )
   ) {
     return 'success';
   }
 
+  // Routine new incoming orders mentioning "pending approval/review" should appear as info, not warning
+  const withoutRoutinePending =
+    notif.category === 'order' && /\bnew order\b/.test(sanitized)
+      ? sanitized.replace(/\bpending(?:\s+(?:approval|review|confirmation))?\b/g, ' ')
+      : sanitized;
+
+  if (
+    /\b(low stock|minimum stock|alert|pending|amend(?:ment)?|expir(?:e|ed|ing)|warn(?:ing)?|due soon|reminder|insufficient)\b/.test(
+      withoutRoutinePending
+    )
+  ) {
+    return 'warning';
+  }
+
   if (notif.category === 'payment') return 'success';
-  if (notif.category === 'inventory') return 'warning';
+  if (notif.category === 'inventory') {
+    return /\b(low|below|critical|shortage|reorder|deplet(?:ed|ing))\b/.test(sanitized)
+      ? 'warning'
+      : 'info';
+  }
   return 'info';
 }
 

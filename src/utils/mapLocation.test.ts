@@ -294,6 +294,7 @@ describe('mapLocation coordinate utilities', () => {
     assert.equal(classifyMapsErrorMessage('Request failed with status 429 RESOURCE_EXHAUSTED'), 'quota');
     assert.equal(classifyMapsErrorMessage('Google Maps JavaScript API error: RefererNotAllowedMapError'), 'auth');
     assert.equal(classifyMapsErrorMessage('Normal unrelated log message'), null);
+    assert.equal(classifyMapsErrorMessage('Order OM-429 saved cleanly for ₹429'), null);
   });
 });
 

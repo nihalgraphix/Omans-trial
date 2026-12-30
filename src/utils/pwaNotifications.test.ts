@@ -45,6 +45,21 @@ test('collectNewlyArrivedNotifications skips initial hydration snapshot and capt
     step2.newUnread.map((n) => n.id),
     ['n3']
   );
+
+  const nowMs = Date.parse('2026-12-16T09:00:00.000Z');
+  const mixed = [
+    makeNotif({ id: 'stale', createdAt: '2026-12-15T08:00:00.000Z' }),
+    makeNotif({ id: 'fresh', createdAt: '2026-12-16T08:58:00.000Z' }),
+  ];
+  const step3 = collectNewlyArrivedNotifications(new Set(), mixed, true, {
+    maxAgeMs: 10 * 60 * 1000,
+    nowMs,
+  });
+  assert.deepEqual(
+    step3.newUnread.map((n) => n.id),
+    ['fresh']
+  );
+  assert.deepEqual(Array.from(step3.nextKnownIds), ['stale', 'fresh']);
 });
 
 test('shouldSurfaceNotificationToUser respects shop alert preferences while keeping super_admin enabled', () => {

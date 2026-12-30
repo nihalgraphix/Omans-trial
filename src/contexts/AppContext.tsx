@@ -301,6 +301,7 @@ export interface AppContextValue {
   conversations: Conversation[];
   messagesByConversation: Record<string, ChatMessage[]>;
   notifications: AppNotification[];
+  notificationsHydrated: boolean;
   auditLogs: AuditLog[];
 
   // Cart (Shop — persisted per-user in /users/{uid}/cart)
@@ -1435,7 +1436,11 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
                     .map((d) => ({ ...(d.data() as AppNotification), id: d.id }))
                     .sort((a, b) => (b.createdAt || '').localeCompare(a.createdAt || ''))
             );
-            setNotificationsHydrated(true);
+            // Do not lock in an empty baseline from an offline/initial cache snapshot;
+            // otherwise the subsequent server snapshot replays every old unread alert as a live popup.
+            if (!snap.metadata.fromCache || !snap.empty) {
+              setNotificationsHydrated(true);
+            }
           },
           (err) => handleFirestoreError(err, OperationType.LIST, 'adminNotifications')
         )
@@ -1715,10 +1720,12 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
               })
                 ? prev
                 : snap.docs
-                    .map((d) => d.data() as AppNotification)
-                    .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
+                    .map((d) => ({ ...(d.data() as AppNotification), id: d.id }))
+                    .sort((a, b) => (b.createdAt || '').localeCompare(a.createdAt || ''))
             );
-            setNotificationsHydrated(true);
+            if (!snap.metadata.fromCache || !snap.empty) {
+              setNotificationsHydrated(true);
+            }
           },
           (err) =>
             handleFirestoreError(err, OperationType.LIST, `users/${firebaseUid}/notifications`)
@@ -1801,7 +1808,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     const { newUnread, nextKnownIds } = collectNewlyArrivedNotifications(
       knownNotifIdsRef.current,
       notifications,
-      notifBaselineReadyRef.current
+      notifBaselineReadyRef.current,
+      { maxAgeMs: 10 * 60 * 1000 }
     );
     knownNotifIdsRef.current = nextKnownIds;
 
@@ -5853,6 +5861,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     conversations,
     messagesByConversation,
     notifications,
+    notificationsHydrated,
     auditLogs,
     cart,
     addToCart,

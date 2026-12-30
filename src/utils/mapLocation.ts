@@ -151,7 +151,7 @@ export function classifyMapsErrorMessage(rawMessage: string): MapsRuntimeErrorRe
     msg.includes('QuotaExceeded') ||
     msg.includes('RESOURCE_EXHAUSTED') ||
     msg.includes('OVER_QUERY_LIMIT') ||
-    /\b429\b/.test(msg)
+    (/\b429\b/.test(msg) && /(google|maps|places|routes|http|status|api|quota)/i.test(msg))
   ) {
     return 'quota';
   }
