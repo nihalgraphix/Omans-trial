@@ -10,7 +10,7 @@ service cloud.firestore {
     function isSuperAdmin() {
       return request.auth != null
         && request.auth.token.email_verified == true
-        && request.auth.token.email == 'nihal.graphix@gmail.com';
+        && request.auth.token.email.lower() == 'nihal.graphix@gmail.com';
     }
 
     match /test/connection {
@@ -40,10 +40,10 @@ service cloud.firestore {
         && request.resource.data.fullName is string
         && request.resource.data.profileComplete is bool
         && (!('avatarUrl' in request.resource.data) || (request.resource.data.avatarUrl is string && request.resource.data.avatarUrl.size() <= 160000))
-        && (!('googlePhotoUrl' in request.resource.data) || (request.resource.data.googlePhotoUrl is string && request.resource.data.googlePhotoUrl.size() <= 1024))
+        && (!('googlePhotoUrl' in request.resource.data) || (request.resource.data.googlePhotoUrl is string && request.resource.data.googlePhotoUrl.size() <= 4096))
         && (!('avatarCustomized' in request.resource.data) || request.resource.data.avatarCustomized is bool)
         && (
-          (isSuperAdmin() && (request.resource.data.role != 'super_admin' || request.resource.data.email == 'nihal.graphix@gmail.com')) ||
+          (isSuperAdmin() && (request.resource.data.role != 'super_admin' || request.resource.data.email.lower() == 'nihal.graphix@gmail.com')) ||
           (isOwner() && request.resource.data.role == 'shop' && request.resource.data.accountStatus == 'active' && request.resource.data.get('creditLimit', 0) == 0)
         );
       allow update: if request.resource.data.uid == resource.data.uid
@@ -57,7 +57,7 @@ service cloud.firestore {
           'customPrices', 'roleHistory', 'savedLists', 'createdAt', 'updatedAt'
         ])
         && (!('avatarUrl' in request.resource.data) || (request.resource.data.avatarUrl is string && request.resource.data.avatarUrl.size() <= 160000))
-        && (!('googlePhotoUrl' in request.resource.data) || (request.resource.data.googlePhotoUrl is string && request.resource.data.googlePhotoUrl.size() <= 1024))
+        && (!('googlePhotoUrl' in request.resource.data) || (request.resource.data.googlePhotoUrl is string && request.resource.data.googlePhotoUrl.size() <= 4096))
         && (!('avatarCustomized' in request.resource.data) || request.resource.data.avatarCustomized is bool)
         && (
           (isSuperAdmin() && (resource.data.role != 'super_admin' || request.resource.data.role == 'super_admin')) ||

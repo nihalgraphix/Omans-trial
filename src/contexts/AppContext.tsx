@@ -878,18 +878,36 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
 
         try {
           const userRef = doc(db, 'users', fbUser.uid);
-          let snap;
-          if (typeof navigator !== 'undefined' && !navigator.onLine) {
-            snap = await getDocFromCache(userRef).catch(() => getDoc(userRef));
-          } else {
+          const readProfileDoc = async () => {
+            if (typeof navigator !== 'undefined' && !navigator.onLine) {
+              return getDocFromCache(userRef).catch(() => getDoc(userRef));
+            }
             try {
-              snap = await getDoc(userRef);
+              return await getDoc(userRef);
             } catch (readErr) {
-              snap = await getDocFromCache(userRef).catch(() => {
+              const msg = readErr instanceof Error ? readErr.message.toLowerCase() : String(readErr).toLowerCase();
+              const isTransient =
+                msg.includes('offline') ||
+                msg.includes('unavailable') ||
+                msg.includes('deadline') ||
+                msg.includes('network') ||
+                msg.includes('unauthenticated');
+              if (isTransient) {
+                await new Promise((resolve) => setTimeout(resolve, 400));
+                try {
+                  return await getDoc(userRef);
+                } catch (retryErr) {
+                  return getDocFromCache(userRef).catch(() => {
+                    throw retryErr;
+                  });
+                }
+              }
+              return getDocFromCache(userRef).catch(() => {
                 throw readErr;
               });
             }
-          }
+          };
+          const snap = await readProfileDoc();
           const now = new Date().toISOString();
           const cachedPhoto = readCachedGooglePhotoUrl(fbUser.uid);
           let googlePhoto = extractGooglePhotoUrl(
@@ -914,6 +932,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
             writeCachedGooglePhotoUrl(fbUser.uid, googlePhoto);
             void cacheRemoteAvatarDataUrl(googlePhoto, fbUser.uid);
           }
+          const safeGooglePhoto = googlePhoto && googlePhoto.length <= 4096 ? googlePhoto : '';
+          const safeAvatarUrl = googlePhoto && googlePhoto.length <= 160000 ? googlePhoto : '';
           const isDesignatedAdmin =
             fbUser.email?.toLowerCase() === SUPER_ADMIN_EMAIL.toLowerCase() &&
             fbUser.emailVerified;
@@ -922,7 +942,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
             const newProfile: UserProfile = isDesignatedAdmin
               ? {
                   uid: fbUser.uid,
-                  email: fbUser.email || SUPER_ADMIN_EMAIL,
+                  email: (fbUser.email || SUPER_ADMIN_EMAIL).toLowerCase(),
                   fullName: fbUser.displayName || 'Super Admin',
                   role: 'super_admin',
                   businessTitle: 'Super Administrator',
@@ -933,8 +953,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
                   deliveryLat: DEFAULT_MAP_COORDS.lat,
                   deliveryLng: DEFAULT_MAP_COORDS.lng,
                   creditLimit: 0,
-                  avatarUrl: googlePhoto,
-                  googlePhotoUrl: googlePhoto,
+                  avatarUrl: safeAvatarUrl,
+                  googlePhotoUrl: safeGooglePhoto,
                   avatarCustomized: false,
                   createdAt: now,
                   updatedAt: now,
@@ -948,8 +968,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
                   accountStatus: 'active',
                   profileComplete: false,
                   creditLimit: 0,
-                  avatarUrl: googlePhoto,
-                  googlePhotoUrl: googlePhoto,
+                  avatarUrl: safeAvatarUrl,
+                  googlePhotoUrl: safeGooglePhoto,
                   avatarCustomized: false,
                   notifyOrders: true,
                   notifyPayments: true,
@@ -962,18 +982,22 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
             writeLastSessionRole(newProfile.role === 'super_admin' ? 'super_admin' : 'shop');
 
             if (!isDesignatedAdmin) {
-              const notifId = makeId('notif');
-              await setDoc(doc(db, 'adminNotifications', notifId), {
-                id: notifId,
-                recipientUid: 'super_admin',
-                recipientRole: 'super_admin',
-                title: 'New Shop Registration',
-                body: `${newProfile.fullName} (${newProfile.email}) registered as a wholesale shop.`,
-                category: 'shop',
-                referenceId: fbUser.uid,
-                read: false,
-                createdAt: now,
-              });
+              try {
+                const notifId = makeId('notif');
+                await setDoc(doc(db, 'adminNotifications', notifId), {
+                  id: notifId,
+                  recipientUid: 'super_admin',
+                  recipientRole: 'super_admin',
+                  title: 'New Shop Registration',
+                  body: `${newProfile.fullName} (${newProfile.email}) registered as a wholesale shop.`,
+                  category: 'shop',
+                  referenceId: fbUser.uid,
+                  read: false,
+                  createdAt: now,
+                });
+              } catch {
+                // Non-blocking admin registration alert
+              }
             }
           } else {
             const loadedProfile = snap.data() as UserProfile;
@@ -1008,14 +1032,14 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
                 : {};
 
             if (
-              googlePhoto &&
+              safeGooglePhoto &&
               ((!hasCustomWebAvatar &&
-                (loadedProfile.avatarUrl !== googlePhoto || Boolean(loadedProfile.avatarCustomized))) ||
-                loadedProfile.googlePhotoUrl !== googlePhoto)
+                (loadedProfile.avatarUrl !== safeAvatarUrl || Boolean(loadedProfile.avatarCustomized))) ||
+                loadedProfile.googlePhotoUrl !== safeGooglePhoto)
             ) {
               const patch: Partial<UserProfile> = {
-                googlePhotoUrl: googlePhoto,
-                ...(!hasCustomWebAvatar ? { avatarUrl: googlePhoto, avatarCustomized: false } : {}),
+                googlePhotoUrl: safeGooglePhoto,
+                ...(!hasCustomWebAvatar ? { avatarUrl: safeAvatarUrl, avatarCustomized: false } : {}),
                 ...adminLocationPatch,
                 updatedAt: now,
               };
@@ -1027,13 +1051,16 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
               }
             } else if (
               (loadedProfile.googlePhotoUrl &&
+                loadedProfile.googlePhotoUrl.length <= 4096 &&
                 !hasCustomWebAvatar &&
                 (loadedProfile.avatarUrl !== loadedProfile.googlePhotoUrl ||
                   Boolean(loadedProfile.avatarCustomized))) ||
               Object.keys(adminLocationPatch).length > 0
             ) {
               const patch: Partial<UserProfile> = {
-                ...(loadedProfile.googlePhotoUrl && !hasCustomWebAvatar
+                ...(loadedProfile.googlePhotoUrl &&
+                loadedProfile.googlePhotoUrl.length <= 4096 &&
+                !hasCustomWebAvatar
                   ? {
                       avatarUrl: loadedProfile.googlePhotoUrl,
                       avatarCustomized: false,
@@ -1079,7 +1106,15 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         } catch (err) {
           console.error('Auth profile bootstrap error:', err);
           if (!cachedSnapshot?.profile) {
-            notifyToast('error', 'Failed to load account profile from Cloud Firestore.');
+            const rawMsg = err instanceof Error ? err.message : String(err);
+            const lowerMsg = rawMsg.toLowerCase();
+            if (lowerMsg.includes('permission') || lowerMsg.includes('insufficient')) {
+              notifyToast('error', 'Account profile access was denied by Cloud Firestore rules. Please try signing in again.');
+            } else if (lowerMsg.includes('offline') || lowerMsg.includes('unavailable')) {
+              notifyToast('error', 'Could not reach Cloud Firestore while loading your profile. Check your connection and try again.');
+            } else {
+              notifyToast('error', 'Failed to load account profile from Cloud Firestore.');
+            }
           }
         } finally {
           setAuthReady(true);

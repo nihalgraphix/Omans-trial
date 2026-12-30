@@ -74,15 +74,16 @@ test('Brand logo utilities', async (t) => {
   });
 
   await t.test('falls back to the Oman\'s Foods & Beverages default logo and normalizes Food Products taglines', () => {
-    assert.equal(
-      DEFAULT_BRAND_LOGO_URL,
-      '/src/assets/images/Oman’s Foods & Beverages Logo-Photoroom.png'
-    );
+    assert.equal(DEFAULT_BRAND_LOGO_URL, '/brand-logo.png');
     assert.equal(resolveBrandLogoUrl(''), DEFAULT_BRAND_LOGO_URL);
     assert.equal(resolveBrandLogoUrl('   '), DEFAULT_BRAND_LOGO_URL);
     assert.equal(resolveBrandLogoUrl('javascript:alert(1)'), DEFAULT_BRAND_LOGO_URL);
     assert.equal(
       resolveBrandLogoUrl('/assets/aistudio/Oman_s_Foods___Beverages_Logo-Photoroom_8919ecc3.png'),
+      DEFAULT_BRAND_LOGO_URL
+    );
+    assert.equal(
+      resolveBrandLogoUrl('/src/assets/images/Oman’s Foods & Beverages Logo-Photoroom.png'),
       DEFAULT_BRAND_LOGO_URL
     );
     assert.equal(

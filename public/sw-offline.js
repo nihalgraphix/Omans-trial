@@ -1,8 +1,8 @@
 // Offline App-Shell & Runtime Module Caching Worker (Dev + Production PWA Support)
 // Imported via VitePWA workbox.importScripts so both dev-sw.js and dist/sw.js serve full offline loads.
 
-const OFFLINE_SHELL_CACHE = 'omans-offline-shell-v1';
-const OFFLINE_RUNTIME_CACHE = 'omans-offline-runtime-v1';
+const OFFLINE_SHELL_CACHE = 'omans-offline-shell-v2';
+const OFFLINE_RUNTIME_CACHE = 'omans-offline-runtime-v2';
 const VALID_CACHES = new Set([OFFLINE_SHELL_CACHE, OFFLINE_RUNTIME_CACHE]);
 
 const CORE_SHELL_URLS = [
@@ -11,7 +11,7 @@ const CORE_SHELL_URLS = [
   '/pwa-192x192.png',
   '/pwa-512x512.png',
   '/apple-touch-icon.png',
-  '/src/assets/images/Oman’s Foods & Beverages Logo-Photoroom.png',
+  '/brand-logo.png',
 ];
 
 function isProbeOrBypassedUrl(url) {

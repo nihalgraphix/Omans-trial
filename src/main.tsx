@@ -4,8 +4,8 @@ import App from './App.tsx';
 import './index.css';
 import { classifyMapsErrorMessage, type MapsRuntimeErrorReason } from './utils/mapLocation';
 
-const OFFLINE_SHELL_CACHE = 'omans-offline-shell-v1';
-const OFFLINE_RUNTIME_CACHE = 'omans-offline-runtime-v1';
+const OFFLINE_SHELL_CACHE = 'omans-offline-shell-v2';
+const OFFLINE_RUNTIME_CACHE = 'omans-offline-runtime-v2';
 
 if (typeof performance !== 'undefined' && typeof performance.setResourceTimingBufferSize === 'function') {
   performance.setResourceTimingBufferSize(1000);
@@ -18,7 +18,7 @@ function collectOfflineWarmUrls(): string[] {
     '/pwa-192x192.png',
     '/pwa-512x512.png',
     '/apple-touch-icon.png',
-    '/src/assets/images/Oman’s Foods & Beverages Logo-Photoroom.png',
+    '/brand-logo.png',
     window.location.href,
   ]);
 

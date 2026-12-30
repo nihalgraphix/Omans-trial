@@ -18,6 +18,7 @@ import { useApp } from '../../contexts/AppContext';
 import { DeliveryLocationPicker } from '../../components/maps/GoogleMapsWidgets';
 import { BrandLogo } from '../../components/ui/Primitives';
 import { LiquidSegmentedControl } from '../../components/ui/LiquidBento';
+import omansBannerUrl from '../../assets/images/omans-banner.jpg';
 import firebaseConfig from '../../../firebase-applet-config.json';
 
 type AuthTab = 'signin' | 'signup' | 'reset';
@@ -402,8 +403,10 @@ export function SignInScreen({ onBackToShop }: { onBackToShop?: () => void }) {
           className="lg:col-span-7 relative rounded-[28px] overflow-hidden border border-black/[0.08] dark:border-white/[0.12] bg-[#FFF200] shadow-[0_24px_56px_-22px_rgba(15,23,42,0.34),inset_0_1px_0_rgba(255,255,255,0.2)] lg:min-h-[380px]"
         >
           <img
-            src="/assets/aistudio/omans_banner_8c1a17e9.png"
+            src={omansBannerUrl}
             alt="Oman's Foods & Beverages"
+            decoding="async"
+            fetchPriority="high"
             className="w-full h-full object-cover object-center lg:absolute lg:inset-0"
           />
         </motion.div>

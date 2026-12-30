@@ -1,9 +1,9 @@
 export const MAX_LOGO_DATA_URL_CHARS = 140_000;
 export const BRAND_CACHE_KEY = 'omans_brand_cache_v1';
-export const DEFAULT_BRAND_LOGO_URL =
-  '/src/assets/images/Oman’s Foods & Beverages Logo-Photoroom.png';
+export const DEFAULT_BRAND_LOGO_URL = '/brand-logo.png';
 const LEGACY_DEFAULT_BRAND_LOGO_URLS = new Set([
   '/assets/aistudio/Oman_s_Foods___Beverages_Logo-Photoroom_8919ecc3.png',
+  '/src/assets/images/Oman’s Foods & Beverages Logo-Photoroom.png',
 ]);
 
 export interface LogoValidationResult {

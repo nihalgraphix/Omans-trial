@@ -24,7 +24,7 @@
         "businessReg": { "type": "string", "maxLength": 64 },
         "creditLimit": { "type": "number" },
         "avatarUrl": { "type": "string", "maxLength": 160000 },
-        "googlePhotoUrl": { "type": "string", "maxLength": 1024 },
+        "googlePhotoUrl": { "type": "string", "maxLength": 4096 },
         "avatarCustomized": { "type": "boolean" },
         "createdAt": { "type": "string", "maxLength": 64 },
         "updatedAt": { "type": "string", "maxLength": 64 }
