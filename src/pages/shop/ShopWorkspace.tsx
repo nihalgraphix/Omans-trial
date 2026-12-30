@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { motion } from 'motion/react';
+import { AnimatedSelect } from '../../components/ui/AnimatedSelect';
 import { buildCartQuantitySignature, computeStaggerDelay, LIQUID_EASE, LIQUID_GLASS_SPRING, LIQUID_SPRING, LIQUID_THUMB_SPRING } from '../../utils/liquidMotion';
 import {
   Area,
@@ -687,18 +688,17 @@ export function ShopCatalogView({
       {/* Filters */}
       <div ref={catalogSectionRef} className="flex flex-col lg:flex-row gap-3 items-stretch lg:items-center justify-between">
         <div className="relative flex items-center shrink-0 w-full sm:w-auto">
-          <select
+          <AnimatedSelect
             aria-label="Sort products"
             value={!enforceStock && sortBy === 'inStock' ? 'default' : sortBy}
             onChange={(e) => setSortBy(e.target.value as typeof sortBy)}
-            className="w-full sm:w-auto appearance-none pl-4 pr-10 py-2.5 min-h-[42px] text-xs font-semibold rounded-full border border-black/[0.06] dark:border-white/[0.08] bg-white/80 dark:bg-[#191C23]/80 backdrop-blur-md text-[#0B0B0D] dark:text-white shadow-[0_2px_10px_-4px_rgba(15,23,42,0.06),inset_0_1px_0_rgba(255,255,255,0.8)] dark:shadow-[inset_0_1px_0_rgba(255,255,255,0.06)] focus:outline-none focus:ring-2 focus:ring-[#0B0B0D]/15 dark:focus:ring-white/20"
+            className="w-full sm:w-auto min-w-[164px] pl-4 py-2.5 min-h-[42px] text-xs font-semibold rounded-full border border-black/[0.06] dark:border-white/[0.08] bg-white/80 dark:bg-[#191C23]/80 backdrop-blur-md text-[#0B0B0D] dark:text-white shadow-[0_2px_10px_-4px_rgba(15,23,42,0.06),inset_0_1px_0_rgba(255,255,255,0.8)] dark:shadow-[inset_0_1px_0_rgba(255,255,255,0.06)]"
           >
             <option value="default">Default Order</option>
             <option value="priceAsc">Price: Low to High</option>
             <option value="priceDesc">Price: High to Low</option>
             {enforceStock && <option value="inStock">Highest Stock</option>}
-          </select>
-          <ChevronDown className="w-4 h-4 text-[#6B7280] dark:text-[#9CA3AF] pointer-events-none absolute right-3.5" />
+          </AnimatedSelect>
         </div>
 
         <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5 lg:pb-0 lg:flex-wrap no-scrollbar">

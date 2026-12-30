@@ -84,6 +84,7 @@ import {
   summarizeStockAlerts,
   type StockAlertSeverity,
 } from '../../utils/lowStockAlerts';
+import { AnimatedSelect } from '../../components/ui/AnimatedSelect';
 
 const UNIT_SUGGESTIONS: string[] = [
   'Carton',
@@ -1430,7 +1431,7 @@ export function AdminOrdersView() {
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div>
                 <label className="block text-xs font-medium mb-1" htmlFor="edit-ord-status">Order Status</label>
-                <select
+                <AnimatedSelect
                   id="edit-ord-status"
                   value={editStatus}
                   onChange={(e) => setEditStatus(e.target.value as OrderStatus)}
@@ -1439,7 +1440,7 @@ export function AdminOrdersView() {
                   {['Pending', 'Approved', 'Delivered', 'Completed', 'Amendment Requested', 'Delivery Failed', 'Cancelled', 'Rejected', 'Returned'].map((st) => (
                     <option key={st} value={st}>{st}</option>
                   ))}
-                </select>
+                </AnimatedSelect>
               </div>
               <div>
                 <label className="block text-xs font-medium mb-1" htmlFor="edit-ord-phone">Shop Phone</label>
@@ -1969,7 +1970,7 @@ export function AdminProductsView() {
           />
 
           <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto">
-            <select
+            <AnimatedSelect
               aria-label="Sort catalog"
               value={sortBy}
               onChange={(e) => setSortBy(e.target.value as typeof sortBy)}
@@ -1979,7 +1980,7 @@ export function AdminProductsView() {
               <option value="margin">Sort: Highest Margin</option>
               <option value="lowStock">Sort: Lowest Stock</option>
               <option value="price">Sort: Highest Price</option>
-            </select>
+            </AnimatedSelect>
             <div className="hidden md:inline-flex">
               <LiquidSegmentedControl<'grid' | 'table'>
                 value={layoutMode}
@@ -2735,9 +2736,9 @@ export function AdminProductsView() {
               </div>
               <div>
                 <label className="block text-xs font-medium mb-1" htmlFor="prod-cat">Category *</label>
-                <select id="prod-cat" value={editing.categoryId || ''} onChange={(e) => setEditing({ ...editing, categoryId: e.target.value })} className="w-full px-3.5 py-2 text-sm rounded-xl border border-[#E9EBEF] dark:border-[#30333A] bg-white dark:bg-[#191B20]">
+                <AnimatedSelect id="prod-cat" value={editing.categoryId || ''} onChange={(e) => setEditing({ ...editing, categoryId: e.target.value })} className="w-full px-3.5 py-2 text-sm rounded-xl border border-[#E9EBEF] dark:border-[#30333A] bg-white dark:bg-[#191B20]">
                   {categories.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
-                </select>
+                </AnimatedSelect>
               </div>
               <div>
                 <label className="block text-xs font-medium mb-1" htmlFor="prod-unit">Unit Type</label>
@@ -3744,7 +3745,7 @@ export function AdminInventoryView() {
                   className="w-full pl-9 pr-3 py-2 text-xs rounded-xl border border-[#E9EBEF] dark:border-[#30333A] bg-white dark:bg-[#191B20]"
                 />
               </div>
-              <select
+              <AnimatedSelect
                 value={poolSort}
                 onChange={(e) => setPoolSort(e.target.value as typeof poolSort)}
                 aria-label="Sort inventory products"
@@ -3754,7 +3755,7 @@ export function AdminInventoryView() {
                 <option value="available">Sort: Lowest Available</option>
                 <option value="name">Sort: Product Name</option>
                 <option value="value">Sort: Stock Value</option>
-              </select>
+              </AnimatedSelect>
             </div>
           </div>
 
@@ -4176,13 +4177,13 @@ export function AdminInventoryView() {
           <form onSubmit={handleAdjust} className="space-y-4">
             <div>
               <label className="block text-xs font-medium mb-1" htmlFor="adj-type">Adjustment Type</label>
-              <select id="adj-type" value={adjType} onChange={(e) => setAdjType(e.target.value as typeof adjType)} className="w-full px-3.5 py-2 text-sm rounded-xl border border-[#E9EBEF] dark:border-[#30333A] bg-white dark:bg-[#191B20]">
+              <AnimatedSelect id="adj-type" value={adjType} onChange={(e) => setAdjType(e.target.value as typeof adjType)} className="w-full px-3.5 py-2 text-sm rounded-xl border border-[#E9EBEF] dark:border-[#30333A] bg-white dark:bg-[#191B20]">
                 <option value="purchase">Stock Replenishment (+)</option>
                 <option value="return">Customer Return (+)</option>
                 <option value="damage">Damaged Units (-)</option>
                 <option value="expiry">Expired Units (-)</option>
                 <option value="adjustment">Manual Count Delta (+/-)</option>
-              </select>
+              </AnimatedSelect>
             </div>
             <div>
               <label className="block text-xs font-medium mb-1" htmlFor="adj-qty">Quantity</label>

@@ -128,6 +128,7 @@ import {
   getChartPalette,
   normalizeHexColor,
 } from '../../utils/themeColor';
+import { AnimatedSelect } from '../../components/ui/AnimatedSelect';
 
 const EXPENSE_CATEGORIES: ExpenseCategory[] = [
   'Fuel',
@@ -769,7 +770,7 @@ export function AdminPaymentsView({
               >
                 Select Shop Order to Inspect &amp; Confirm Payment
               </label>
-              <select
+              <AnimatedSelect
                 id="confirm-order-dropdown"
                 value={selectedQueueOrder?.id || ''}
                 onChange={(e) => {
@@ -792,7 +793,7 @@ export function AdminPaymentsView({
                     </option>
                   );
                 })}
-              </select>
+              </AnimatedSelect>
             </div>
 
             {/* Full Selected Order Breakdown + Confirmation Controls */}
@@ -1047,7 +1048,7 @@ export function AdminPaymentsView({
                         <label htmlFor="confirm-method" className="block text-xs font-medium text-[#858B95] mb-1">
                           Collection Method
                         </label>
-                        <select
+                        <AnimatedSelect
                           id="confirm-method"
                           value={confirmMethod}
                           onChange={(e) => setConfirmMethod(e.target.value as PaymentMethod)}
@@ -1056,7 +1057,7 @@ export function AdminPaymentsView({
                           <option value="Cash on Delivery">Cash on Delivery</option>
                           <option value="Cash Collection">Cash Collection</option>
                           <option value="Cash Settlement">Cash Settlement</option>
-                        </select>
+                        </AnimatedSelect>
                       </div>
                       <div>
                         <label htmlFor="confirm-collector" className="block text-xs font-medium text-[#858B95] mb-1">
@@ -1725,7 +1726,7 @@ export function AdminPaymentsView({
         <form onSubmit={handleRecord} className="space-y-4">
           <div>
             <label className="block text-xs font-medium text-[#858B95] mb-1">Shop Account</label>
-            <select
+            <AnimatedSelect
               required
               value={shopId}
               onChange={(e) => {
@@ -1739,11 +1740,11 @@ export function AdminPaymentsView({
                   {s.shopName || s.fullName}
                 </option>
               ))}
-            </select>
+            </AnimatedSelect>
           </div>
           <div>
             <label className="block text-xs font-medium text-[#858B95] mb-1">Apply to Specific Order (Optional)</label>
-            <select
+            <AnimatedSelect
               value={orderId}
               onChange={(e) => {
                 const oid = e.target.value;
@@ -1764,7 +1765,7 @@ export function AdminPaymentsView({
                   </option>
                 );
               })}
-            </select>
+            </AnimatedSelect>
           </div>
 
           {modalSelectedOrder && (
@@ -1803,7 +1804,7 @@ export function AdminPaymentsView({
             </div>
             <div>
               <label className="block text-xs font-medium text-[#858B95] mb-1">Collection Method</label>
-              <select
+              <AnimatedSelect
                 value={method}
                 onChange={(e) => setMethod(e.target.value as PaymentMethod)}
                 className="w-full px-3.5 py-2.5 text-sm rounded-xl border border-[#E9EBEF] dark:border-[#30333A] bg-white dark:bg-[#101114]"
@@ -1811,7 +1812,7 @@ export function AdminPaymentsView({
                 <option value="Cash on Delivery">Cash on Delivery</option>
                 <option value="Cash Collection">Cash Collection</option>
                 <option value="Cash Settlement">Cash Settlement</option>
-              </select>
+              </AnimatedSelect>
             </div>
           </div>
           <div>
@@ -1879,7 +1880,7 @@ export function AdminPaymentsView({
               </div>
               <div>
                 <label className="block text-xs font-medium text-[#858B95] mb-1">Method</label>
-                <select
+                <AnimatedSelect
                   value={editPayMethod}
                   onChange={(e) => setEditPayMethod(e.target.value as PaymentMethod)}
                   className="w-full px-3.5 py-2.5 text-sm rounded-xl border border-[#E9EBEF] dark:border-[#30333A] bg-white dark:bg-[#101114]"
@@ -1887,7 +1888,7 @@ export function AdminPaymentsView({
                   <option value="Cash on Delivery">Cash on Delivery</option>
                   <option value="Cash Collection">Cash Collection</option>
                   <option value="Cash Settlement">Cash Settlement</option>
-                </select>
+                </AnimatedSelect>
               </div>
             </div>
             <div>
@@ -2335,7 +2336,7 @@ export function AdminExpensesView() {
           <div className="grid grid-cols-2 gap-3">
             <div>
               <label className="block text-xs font-medium text-[#858B95] mb-1">Category</label>
-              <select
+              <AnimatedSelect
                 value={form.category}
                 onChange={(e) => setForm({ ...form, category: e.target.value })}
                 className="w-full px-3.5 py-2.5 text-sm rounded-xl border border-[#E9EBEF] dark:border-[#30333A] bg-white dark:bg-[#101114]"
@@ -2345,11 +2346,11 @@ export function AdminExpensesView() {
                     {c}
                   </option>
                 ))}
-              </select>
+              </AnimatedSelect>
             </div>
             <div>
               <label className="block text-xs font-medium text-[#858B95] mb-1">Business Channel</label>
-              <select
+              <AnimatedSelect
                 value={form.source}
                 onChange={(e) => setForm({ ...form, source: e.target.value as 'online' | 'offline' | 'shared' })}
                 className="w-full px-3.5 py-2.5 text-sm rounded-xl border border-[#E9EBEF] dark:border-[#30333A] bg-white dark:bg-[#101114]"
@@ -2357,7 +2358,7 @@ export function AdminExpensesView() {
                 <option value="shared">Shared Overhead</option>
                 <option value="online">Online Wholesale</option>
                 <option value="offline">Offline Counter</option>
-              </select>
+              </AnimatedSelect>
             </div>
             <div className="col-span-2">
               <label className="block text-xs font-medium text-[#858B95] mb-1">Amount ({settings.currencySymbol})</label>
@@ -3130,7 +3131,7 @@ export function AdminPdfReportsView() {
         <div className="card-shell p-5 flex flex-col justify-between gap-4">
           <div className="space-y-2">
             <h3 className="font-semibold">Shop-Specific Statement</h3>
-            <select
+            <AnimatedSelect
               value={selectedShopId}
               onChange={(e) => setSelectedShopId(e.target.value)}
               className="w-full px-3 py-2 text-xs rounded-xl border border-[#E9EBEF] dark:border-[#30333A] bg-white dark:bg-[#101114]"
@@ -3140,7 +3141,7 @@ export function AdminPdfReportsView() {
                   {s.shopName || s.fullName}
                 </option>
               ))}
-            </select>
+            </AnimatedSelect>
           </div>
           <button
             type="button"

@@ -34,6 +34,7 @@ import { EmptyState, Modal, SectionHeader, StatCard } from '../../components/ui/
 import { ExpandableMobileCard } from '../../components/ui/ExpandableMobileCard';
 import { LiquidSegmentedControl } from '../../components/ui/LiquidBento';
 import { LIQUID_SPRING, TAB_PANEL_TRANSITION } from '../../utils/liquidMotion';
+import { AnimatedSelect } from '../../components/ui/AnimatedSelect';
 
 const RISK_TEXT_CLASS: Record<StockRiskLevel, string> = {
   Critical: 'text-red-600 dark:text-red-400 font-semibold',
@@ -262,7 +263,7 @@ export function AdminIntelligenceView({
             </div>
 
             <div className="flex flex-wrap items-center gap-2">
-              <select
+              <AnimatedSelect
                 aria-label="Velocity lookback window"
                 value={lookbackDays}
                 onChange={(e) => setLookbackDays(Number(e.target.value))}
@@ -271,8 +272,8 @@ export function AdminIntelligenceView({
                 <option value={14}>Lookback: 14 Days</option>
                 <option value={30}>Lookback: 30 Days</option>
                 <option value={60}>Lookback: 60 Days</option>
-              </select>
-              <select
+              </AnimatedSelect>
+              <AnimatedSelect
                 aria-label="Target stock cover days"
                 value={targetCoverDays}
                 onChange={(e) => setTargetCoverDays(Number(e.target.value))}
@@ -281,7 +282,7 @@ export function AdminIntelligenceView({
                 <option value={15}>Target: 15d Cover</option>
                 <option value={30}>Target: 30d Cover</option>
                 <option value={45}>Target: 45d Cover</option>
-              </select>
+              </AnimatedSelect>
               <button
                 type="button"
                 onClick={handleExportForecastCsv}

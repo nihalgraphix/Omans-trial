@@ -26,6 +26,7 @@ import { prepareOfflineCollectionStatementData } from '../../utils/statementPdfB
 import { EmptyState, Modal, StatCard } from '../ui/Primitives';
 import { ExpandableMobileCard } from '../ui/ExpandableMobileCard';
 import { LiquidSegmentedControl } from '../ui/LiquidBento';
+import { AnimatedSelect } from '../ui/AnimatedSelect';
 
 function OfflineCollectionBadge({ status }: { status: PaymentCollectionStatus }) {
   if (status === 'Completed') {
@@ -699,7 +700,7 @@ export function OfflineCollectionsPanel({
                 <label htmlFor="offline-collect-method" className="block text-xs font-medium text-[#858B95] mb-1">
                   Collection Method
                 </label>
-                <select
+                <AnimatedSelect
                   id="offline-collect-method"
                   value={collectMethod}
                   onChange={(e) => setCollectMethod(e.target.value)}
@@ -709,7 +710,7 @@ export function OfflineCollectionsPanel({
                   <option value="Cash Counter">Cash Counter</option>
                   <option value="Cash Settlement">Cash Settlement</option>
                   <option value="Bank Transfer">Bank Transfer</option>
-                </select>
+                </AnimatedSelect>
               </div>
               <div>
                 <label htmlFor="offline-collect-by" className="block text-xs font-medium text-[#858B95] mb-1">

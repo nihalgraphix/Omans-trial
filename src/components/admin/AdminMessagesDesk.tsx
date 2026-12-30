@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { AnimatePresence, motion } from 'motion/react';
 import {
   ArrowLeft,
   ArrowUp,
@@ -89,6 +90,7 @@ import {
   type VoiceNotePayload,
 } from '../chat/InlineVoiceRecorder';
 import { resolveEffectiveAvatarUrl } from '../../utils/profileUtils';
+import { AnimatedSelect } from '../ui/AnimatedSelect';
 
 export interface AdminMessagesDeskProps {
   currentUser: UserProfile | null;
@@ -1253,42 +1255,65 @@ export function AdminMessagesDesk({
                 <span>
                   {THREAD_FILTER_OPTIONS.find((f) => f.key === threadFilter)?.label || 'All'}
                 </span>
-                <ChevronDown className="w-3.5 h-3.5 text-[#858B95]" />
+                <motion.span
+                  aria-hidden="true"
+                  animate={{ rotate: filterDropdownOpen ? 180 : 0 }}
+                  transition={{ type: 'spring', stiffness: 420, damping: 28 }}
+                  className="inline-flex items-center"
+                >
+                  <ChevronDown className="w-3.5 h-3.5 text-[#858B95]" />
+                </motion.span>
               </button>
 
-              {filterDropdownOpen && (
-                <>
-                  <div
-                    className="fixed inset-0 z-20"
-                    onClick={() => setFilterDropdownOpen(false)}
-                  />
-                  <div className="absolute left-0 top-full mt-1.5 w-48 rounded-xl bg-white dark:bg-[#1B1E26] border border-[#E6E8EC] dark:border-[#2E323C] shadow-xl py-1.5 z-30">
-                    {THREAD_FILTER_OPTIONS.map((opt) => {
-                      const active = threadFilter === opt.key;
-                      return (
-                        <button
-                          key={opt.key}
-                          type="button"
-                          onClick={() => {
-                            setThreadFilter(opt.key);
-                            setFilterDropdownOpen(false);
-                          }}
-                          className={`w-full px-3 py-1.5 text-xs flex items-center justify-between gap-2 transition-colors ${
-                            active
-                              ? 'bg-[var(--accent-soft)] text-[var(--accent)] font-semibold'
-                              : 'text-[#374151] dark:text-[#D1D5DB] hover:bg-[#F7F8FA] dark:hover:bg-[#232730]'
-                          }`}
-                        >
-                          <span>{opt.label}</span>
-                          <span className="font-mono-num text-[11px] opacity-80">
-                            {filterCounts[opt.key]}
-                          </span>
-                        </button>
-                      );
-                    })}
-                  </div>
-                </>
-              )}
+              <AnimatePresence>
+                {filterDropdownOpen && (
+                  <>
+                    <div
+                      className="fixed inset-0 z-20"
+                      onClick={() => setFilterDropdownOpen(false)}
+                    />
+                    <motion.div
+                      initial={{ opacity: 0, scale: 0.955, y: -8, filter: 'blur(3px)' }}
+                      animate={{ opacity: 1, scale: 1, y: 0, filter: 'blur(0px)' }}
+                      exit={{ opacity: 0, scale: 0.965, y: -6, filter: 'blur(2px)' }}
+                      transition={{ type: 'spring', stiffness: 460, damping: 32, mass: 0.72 }}
+                      style={{ transformOrigin: 'top left' }}
+                      className="dropdown-glass-panel absolute left-0 top-full mt-2 w-52 rounded-2xl p-1.5 z-30 space-y-0.5"
+                    >
+                      {THREAD_FILTER_OPTIONS.map((opt, idx) => {
+                        const active = threadFilter === opt.key;
+                        return (
+                          <motion.button
+                            key={opt.key}
+                            type="button"
+                            initial={{ opacity: 0, y: -4 }}
+                            animate={{ opacity: 1, y: 0 }}
+                            transition={{
+                              duration: 0.18,
+                              delay: Math.min(idx * 0.018, 0.12),
+                              ease: [0.22, 1, 0.36, 1],
+                            }}
+                            onClick={() => {
+                              setThreadFilter(opt.key);
+                              setFilterDropdownOpen(false);
+                            }}
+                            className={`w-full px-2.5 py-2 rounded-xl text-xs flex items-center justify-between gap-2 transition-colors ${
+                              active
+                                ? 'bg-[var(--accent-soft)] text-[var(--accent)] font-semibold'
+                                : 'text-[#374151] dark:text-[#D1D5DB] hover:bg-black/[0.045] dark:hover:bg-white/[0.08] font-medium'
+                            }`}
+                          >
+                            <span>{opt.label}</span>
+                            <span className="font-mono-num text-[11px] opacity-80">
+                              {filterCounts[opt.key]}
+                            </span>
+                          </motion.button>
+                        );
+                      })}
+                    </motion.div>
+                  </>
+                )}
+              </AnimatePresence>
             </div>
 
             {shops.length > 0 && (
@@ -1515,7 +1540,7 @@ export function AdminMessagesDesk({
                       className="w-32 sm:w-44 pl-7 pr-2.5 py-1 text-xs rounded-lg border border-[#E6E8EC] dark:border-[#2E323C] bg-[#F7F8FA] dark:bg-[#1E2128] outline-none focus:border-[var(--accent)]"
                     />
                   </div>
-                  <select
+                  <AnimatedSelect
                     value={messageCategory}
                     onChange={(e) => setMessageCategory(e.target.value as ChatMessageFilter)}
                     aria-label="Filter thread messages"
@@ -1525,7 +1550,7 @@ export function AdminMessagesDesk({
                     <option value="pinned">Pinned ({pinnedMessages.length})</option>
                     <option value="orders">Orders ({orderRefCount})</option>
                     <option value="media">Media ({mediaCount})</option>
-                  </select>
+                  </AnimatedSelect>
                   <button
                     type="button"
                     onClick={() => {

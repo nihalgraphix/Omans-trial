@@ -1584,12 +1584,12 @@ function AppShell() {
                     onClick={() => setSidebarUserMenuOpen(null)}
                   />
                   <motion.div
-                    initial={{ opacity: 0, y: 6, scale: 0.97 }}
-                    animate={{ opacity: 1, y: 0, scale: 1 }}
-                    exit={{ opacity: 0, y: 4, scale: 0.97 }}
+                    initial={{ opacity: 0, y: 8, scale: 0.96, filter: 'blur(3px)' }}
+                    animate={{ opacity: 1, y: 0, scale: 1, filter: 'blur(0px)' }}
+                    exit={{ opacity: 0, y: 6, scale: 0.97, filter: 'blur(2px)' }}
                     transition={LIQUID_SPRING}
                     style={{ transformOrigin: compact ? 'bottom left' : 'bottom right' }}
-                    className={`absolute z-50 w-52 rounded-2xl bg-white dark:bg-[#1B1E25] border border-black/[0.08] dark:border-white/[0.1] shadow-[0_16px_38px_-10px_rgba(15,23,42,0.2)] dark:shadow-[0_20px_46px_-12px_rgba(0,0,0,0.7)] p-1.5 ${
+                    className={`dropdown-glass-panel absolute z-50 w-52 rounded-2xl p-1.5 ${
                       compact ? 'left-full bottom-0 ml-3' : 'bottom-full right-0 mb-2'
                     }`}
                   >

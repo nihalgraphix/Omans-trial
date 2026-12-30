@@ -33,6 +33,7 @@ import { ConfirmDeleteModal } from '../ui/ConfirmDeleteModal';
 import { EmptyState, Modal, SectionHeader, StatCard, UserAvatar } from '../ui/Primitives';
 import { ExpandableMobileCard } from '../ui/ExpandableMobileCard';
 import { resolveEffectiveAvatarUrl } from '../../utils/profileUtils';
+import { AnimatedSelect } from '../ui/AnimatedSelect';
 
 const PERIOD_OPTIONS: { value: LedgerPeriodPreset; label: string }[] = [
   { value: 'all', label: 'All Time' },
@@ -754,7 +755,7 @@ export function AdminLedgerWorkspace({
                       />
                     )}
 
-                    <select
+                    <AnimatedSelect
                       aria-label="Filter transaction type"
                       value={categoryFilter}
                       onChange={(e) => setCategoryFilter(e.target.value as LedgerCategoryFilter)}
@@ -765,7 +766,7 @@ export function AdminLedgerWorkspace({
                           {opt.label}
                         </option>
                       ))}
-                    </select>
+                    </AnimatedSelect>
                   </div>
 
                   <div className="relative w-full sm:w-60">
@@ -1057,7 +1058,7 @@ export function AdminLedgerWorkspace({
                 <label className="block text-xs font-medium text-[#858B95] mb-1">
                   Apply Against Order (Optional)
                 </label>
-                <select
+                <AnimatedSelect
                   value={cashOrderId}
                   onChange={(e) => {
                     const oid = e.target.value;
@@ -1073,7 +1074,7 @@ export function AdminLedgerWorkspace({
                       {o.orderNumber} — Due {formatCurrency(o.outstandingBalance, sym)}
                     </option>
                   ))}
-                </select>
+                </AnimatedSelect>
               </div>
             )}
 
@@ -1094,7 +1095,7 @@ export function AdminLedgerWorkspace({
               </div>
               <div>
                 <label className="block text-xs font-medium text-[#858B95] mb-1">Payment Method</label>
-                <select
+                <AnimatedSelect
                   value={cashMethod}
                   onChange={(e) => setCashMethod(e.target.value as PaymentMethod)}
                   className="w-full px-3.5 py-2.5 text-sm rounded-xl border border-[#E9EBEF] dark:border-[#30333A] bg-white dark:bg-[#101114]"
@@ -1102,7 +1103,7 @@ export function AdminLedgerWorkspace({
                   <option value="Cash Collection">Cash Collection</option>
                   <option value="Cash on Delivery">Cash on Delivery</option>
                   <option value="Cash Settlement">Cash Settlement</option>
-                </select>
+                </AnimatedSelect>
               </div>
             </div>
 
@@ -1149,7 +1150,7 @@ export function AdminLedgerWorkspace({
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div>
                 <label className="block text-xs font-medium text-[#858B95] mb-1">Adjustment Type</label>
-                <select
+                <AnimatedSelect
                   value={entryType}
                   onChange={(e) => setEntryType(e.target.value as ShopLedgerEntry['entryType'])}
                   className="w-full px-3.5 py-2.5 text-sm rounded-xl border border-[#E9EBEF] dark:border-[#30333A] bg-white dark:bg-[#101114]"
@@ -1158,18 +1159,18 @@ export function AdminLedgerWorkspace({
                   <option value="discount_adjustment">Discount Credit</option>
                   <option value="return_adjustment">Return Credit</option>
                   <option value="manual_correction">Manual Adjustment</option>
-                </select>
+                </AnimatedSelect>
               </div>
               <div>
                 <label className="block text-xs font-medium text-[#858B95] mb-1">Effect on Balance</label>
-                <select
+                <AnimatedSelect
                   value={direction}
                   onChange={(e) => setDirection(e.target.value as 'credit' | 'debit')}
                   className="w-full px-3.5 py-2.5 text-sm rounded-xl border border-[#E9EBEF] dark:border-[#30333A] bg-white dark:bg-[#101114]"
                 >
                   <option value="credit">Reduce Balance Due (−)</option>
                   <option value="debit">Add to Balance Due (+)</option>
-                </select>
+                </AnimatedSelect>
               </div>
             </div>
 
@@ -1253,7 +1254,7 @@ export function AdminLedgerWorkspace({
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div>
                 <label className="block text-xs font-medium text-[#858B95] mb-1">Entry Type</label>
-                <select
+                <AnimatedSelect
                   value={editLedgerType}
                   onChange={(e) => setEditLedgerType(e.target.value as ShopLedgerEntry['entryType'])}
                   className="w-full px-3.5 py-2.5 text-sm rounded-xl border border-[#E9EBEF] dark:border-[#30333A] bg-white dark:bg-[#101114]"
@@ -1264,18 +1265,18 @@ export function AdminLedgerWorkspace({
                   <option value="discount_adjustment">Discount Credit</option>
                   <option value="return_adjustment">Return Credit</option>
                   <option value="manual_correction">Manual Adjustment</option>
-                </select>
+                </AnimatedSelect>
               </div>
               <div>
                 <label className="block text-xs font-medium text-[#858B95] mb-1">Effect on Balance</label>
-                <select
+                <AnimatedSelect
                   value={editLedgerDirection}
                   onChange={(e) => setEditLedgerDirection(e.target.value as 'debit' | 'credit')}
                   className="w-full px-3.5 py-2.5 text-sm rounded-xl border border-[#E9EBEF] dark:border-[#30333A] bg-white dark:bg-[#101114]"
                 >
                   <option value="debit">Billed / Adds to Due (+)</option>
                   <option value="credit">Paid / Reduces Due (−)</option>
-                </select>
+                </AnimatedSelect>
               </div>
             </div>
             <div>
@@ -1500,7 +1501,7 @@ export function ShopMyLedgerWorkspace() {
       <div className="card-shell p-5 space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-2.5">
           <div className="flex flex-wrap items-center gap-2">
-            <select
+            <AnimatedSelect
               aria-label="Statement period"
               value={periodPreset}
               onChange={(e) => setPeriodPreset(e.target.value as LedgerPeriodPreset)}
@@ -1511,7 +1512,7 @@ export function ShopMyLedgerWorkspace() {
                   {opt.label}
                 </option>
               ))}
-            </select>
+            </AnimatedSelect>
 
             {periodPreset === 'custom' && (
               <div className="flex items-center gap-1.5">
@@ -1533,7 +1534,7 @@ export function ShopMyLedgerWorkspace() {
               </div>
             )}
 
-            <select
+            <AnimatedSelect
               aria-label="Filter transaction type"
               value={categoryFilter}
               onChange={(e) => setCategoryFilter(e.target.value as LedgerCategoryFilter)}
@@ -1544,7 +1545,7 @@ export function ShopMyLedgerWorkspace() {
                   {opt.label}
                 </option>
               ))}
-            </select>
+            </AnimatedSelect>
           </div>
 
           <div className="relative w-full sm:w-60">

@@ -24,6 +24,7 @@ import {
 } from '../../utils/productCodes';
 import { ProductStickerModal } from './ProductStickerModal';
 import { EmptyState, SectionHeader, StatCard } from '../ui/Primitives';
+import { AnimatedSelect } from '../ui/AnimatedSelect';
 
 export function AdminProductCodesView({
   onNavigate,
@@ -194,7 +195,7 @@ export function AdminProductCodesView({
           </div>
 
           <div className="md:col-span-3">
-            <select
+            <AnimatedSelect
               aria-label="Filter by category"
               value={categoryFilter}
               onChange={(e) => setCategoryFilter(e.target.value)}
@@ -206,11 +207,11 @@ export function AdminProductCodesView({
                   {cat.name}
                 </option>
               ))}
-            </select>
+            </AnimatedSelect>
           </div>
 
           <div className="md:col-span-2">
-            <select
+            <AnimatedSelect
               aria-label="Filter by code status"
               value={statusFilter}
               onChange={(e) => setStatusFilter(e.target.value as ProductCodeStatusFilter)}
@@ -221,11 +222,11 @@ export function AdminProductCodesView({
               <option value="disabled">Disabled</option>
               <option value="archived">Archived</option>
               <option value="missing_barcode">Missing Barcode</option>
-            </select>
+            </AnimatedSelect>
           </div>
 
           <div className="md:col-span-2">
-            <select
+            <AnimatedSelect
               aria-label="Sort product codes"
               value={sortBy}
               onChange={(e) => setSortBy(e.target.value as ProductCodeSortBy)}
@@ -236,7 +237,7 @@ export function AdminProductCodesView({
               <option value="category">Sort: Category</option>
               <option value="price">Sort: Price High-Low</option>
               <option value="stock">Sort: Stock High-Low</option>
-            </select>
+            </AnimatedSelect>
           </div>
         </div>
 

@@ -37,6 +37,7 @@ import {
   toggleSelectAllVisible,
   toggleSelectionId,
 } from '../../utils/bulkSelection';
+import { AnimatedSelect } from '../../components/ui/AnimatedSelect';
 
 const ASSIGNABLE_ROLES: UserRole[] = ['shop', 'retail_partner', 'vip_shop', 'distributor'];
 
@@ -560,7 +561,7 @@ export function AdminShopsView({
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <div>
                 <label className="block text-xs font-medium text-[#858B95] mb-1.5">Account Status</label>
-                <select
+                <AnimatedSelect
                   value={editStatus}
                   onChange={(e) => setEditStatus(e.target.value as AccountStatus)}
                   className="w-full px-3.5 py-2.5 text-sm rounded-xl border border-[#E9EBEF] dark:border-[#30333A] bg-white dark:bg-[#101114]"
@@ -569,11 +570,11 @@ export function AdminShopsView({
                   <option value="pending">Pending Approval</option>
                   <option value="suspended">Suspended</option>
                   <option value="deactivated">Deactivated</option>
-                </select>
+                </AnimatedSelect>
               </div>
               <div>
                 <label className="block text-xs font-medium text-[#858B95] mb-1.5">Assigned Role / Tier</label>
-                <select
+                <AnimatedSelect
                   value={editRole}
                   onChange={(e) => {
                     const nextRole = e.target.value as UserRole;
@@ -587,7 +588,7 @@ export function AdminShopsView({
                       {ROLE_CONFIGS[r].title} ({ROLE_CONFIGS[r].discountBonusPct}% tier bonus · {ROLE_CONFIGS[r].creditTermsLabel})
                     </option>
                   ))}
-                </select>
+                </AnimatedSelect>
               </div>
               <div>
                 <label className="block text-xs font-medium text-[#858B95] mb-1.5">Custom Business Title</label>
@@ -1595,14 +1596,14 @@ export function AdminDeliveryRoutesView() {
               </div>
               <div>
                 <label className="block text-xs font-medium text-[#858B95] mb-1">Route Status</label>
-                <select
+                <AnimatedSelect
                   value={settlementStatus}
                   onChange={(e) => setSettlementStatus(e.target.value as DeliveryRoute['status'])}
                   className="w-full px-3.5 py-2.5 text-sm rounded-xl border border-[#E9EBEF] dark:border-[#30333A] bg-white dark:bg-[#101114]"
                 >
                   <option value="in_progress">In Progress</option>
                   <option value="completed">Completed & Settled</option>
-                </select>
+                </AnimatedSelect>
               </div>
             </div>
 
@@ -1668,7 +1669,7 @@ export function AdminDeliveryRoutesView() {
               </div>
               <div>
                 <label className="block text-xs font-medium text-[#858B95] mb-1">Status</label>
-                <select
+                <AnimatedSelect
                   value={editRouteStatus}
                   onChange={(e) => setEditRouteStatus(e.target.value as DeliveryRoute['status'])}
                   className="w-full px-3.5 py-2.5 text-sm rounded-xl border border-[#E9EBEF] dark:border-[#30333A] bg-white dark:bg-[#101114]"
@@ -1676,7 +1677,7 @@ export function AdminDeliveryRoutesView() {
                   <option value="planned">Planned</option>
                   <option value="in_progress">In Progress</option>
                   <option value="completed">Completed</option>
-                </select>
+                </AnimatedSelect>
               </div>
             </div>
             <div>

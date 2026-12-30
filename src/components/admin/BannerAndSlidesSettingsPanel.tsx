@@ -30,6 +30,7 @@ import {
 } from '../../utils/heroSlides';
 import { LIQUID_EASE, LIQUID_GLASS_SPRING, LIQUID_THUMB_SPRING } from '../../utils/liquidMotion';
 import { ConfirmDeleteModal } from '../ui/ConfirmDeleteModal';
+import { AnimatedSelect } from '../ui/AnimatedSelect';
 
 const ANNOUNCEMENT_PRESETS = [
   'Same-day dispatch on orders confirmed before 2 PM.',
@@ -714,7 +715,7 @@ export function BannerAndSlidesSettingsPanel({
                                 <label className="text-[11px] font-semibold text-[#525866] dark:text-[#9CA3AF]">
                                   Button Action
                                 </label>
-                                <select
+                                <AnimatedSelect
                                   value={slide.ctaAction || 'catalog'}
                                   onChange={(e) =>
                                     updateSlide(index, { ctaAction: e.target.value as HeroSlideCtaAction })
@@ -725,7 +726,7 @@ export function BannerAndSlidesSettingsPanel({
                                   <option value="categories">Open Categories</option>
                                   <option value="cart">Open Shopping Cart</option>
                                   <option value="sign-in">Open Sign In Portal</option>
-                                </select>
+                                </AnimatedSelect>
                               </div>
 
                               <div className="sm:col-span-2 space-y-1">

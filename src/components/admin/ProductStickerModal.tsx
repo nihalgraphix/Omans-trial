@@ -41,6 +41,7 @@ import {
 } from '../../utils/stickerLayout';
 import { generateProductStickerPdf, printProductStickerSheet } from '../../utils/stickerPdf';
 import { BrandLogo, Modal } from '../ui/Primitives';
+import { AnimatedSelect } from '../ui/AnimatedSelect';
 
 type LeftEditorTab = 'content' | 'layout';
 type RightPreviewTab = 'sticker' | 'sheet';
@@ -250,7 +251,7 @@ export function ProductStickerModal({
                   >
                     Load From Product Catalog
                   </label>
-                  <select
+                  <AnimatedSelect
                     id="sticker-product-picker"
                     value={selectedProductId}
                     onChange={(e) => handleSelectProduct(e.target.value)}
@@ -263,7 +264,7 @@ export function ProductStickerModal({
                         {p.wholesalePrice}
                       </option>
                     ))}
-                  </select>
+                  </AnimatedSelect>
                 </div>
               )}
 
@@ -626,7 +627,7 @@ export function ProductStickerModal({
                   >
                     Paper / Sheet Format
                   </label>
-                  <select
+                  <AnimatedSelect
                     id="sticker-paper-format"
                     value={layoutConfig.paperId}
                     onChange={(e) => updateLayout({ paperId: e.target.value as StickerPaperId })}
@@ -641,7 +642,7 @@ export function ProductStickerModal({
                         {paper.label} · {paper.description}
                       </option>
                     ))}
-                  </select>
+                  </AnimatedSelect>
                 </div>
 
                 {layoutConfig.paperId !== 'thermal' && (

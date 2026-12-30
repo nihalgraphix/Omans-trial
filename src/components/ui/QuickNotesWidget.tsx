@@ -62,6 +62,7 @@ import {
 import { BentoTile, LiquidSegmentedControl } from './LiquidBento';
 import { BulkActionBar, SelectToggleButton, SelectionCheckbox } from './BulkActionBar';
 import { ConfirmDeleteModal } from './ConfirmDeleteModal';
+import { AnimatedSelect } from './AnimatedSelect';
 
 type QuickNotesTab = 'reminders' | 'notepad';
 
@@ -699,7 +700,7 @@ export function QuickNotesWidget({
                           })}
                         </div>
 
-                        <select
+                        <AnimatedSelect
                           aria-label="Reminder category"
                           value={draftCategory}
                           onChange={(e) => setDraftCategory(e.target.value as ReminderCategory)}
@@ -710,7 +711,7 @@ export function QuickNotesWidget({
                               {cat.label}
                             </option>
                           ))}
-                        </select>
+                        </AnimatedSelect>
 
                         <button
                           type="button"
@@ -1114,7 +1115,7 @@ export function QuickNotesWidget({
                                         );
                                       })}
                                     </div>
-                                    <select
+                                    <AnimatedSelect
                                       aria-label="Edit reminder category"
                                       value={editingTaskCategory}
                                       onChange={(e) => setEditingTaskCategory(e.target.value as ReminderCategory)}
@@ -1125,7 +1126,7 @@ export function QuickNotesWidget({
                                           {cat.label}
                                         </option>
                                       ))}
-                                    </select>
+                                    </AnimatedSelect>
                                     <input
                                       type="date"
                                       aria-label="Edit reminder due date"
@@ -1381,7 +1382,7 @@ export function QuickNotesWidget({
                 {state.notes.length > 0 && (
                   <div className="space-y-2">
                     <div className="flex items-center gap-1.5">
-                      <select
+                      <AnimatedSelect
                         aria-label="Filter notes by category"
                         value={noteCategoryFilter}
                         onChange={(e) => setNoteCategoryFilter(e.target.value as ReminderCategory | 'all')}
@@ -1393,7 +1394,7 @@ export function QuickNotesWidget({
                             {cat.label}
                           </option>
                         ))}
-                      </select>
+                      </AnimatedSelect>
                       <button
                         type="button"
                         onClick={() => setNotePinnedOnly((prev) => !prev)}
@@ -1712,7 +1713,7 @@ export function QuickNotesWidget({
                       </div>
 
                       <div className="flex flex-wrap items-center gap-1.5">
-                        <select
+                        <AnimatedSelect
                           aria-label="Note category"
                           value={activeNote.category}
                           onChange={(e) => {
@@ -1730,7 +1731,7 @@ export function QuickNotesWidget({
                               {cat.label}
                             </option>
                           ))}
-                        </select>
+                        </AnimatedSelect>
 
                         <div className="flex items-center gap-1 px-2 py-1 rounded-full bg-[#F4F5F6] dark:bg-[#17191D]">
                           {NOTE_COLOR_OPTIONS.map((opt) => (

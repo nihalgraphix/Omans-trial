@@ -23,6 +23,7 @@ import {
   type BannerDimensionAnalysis,
 } from '../../utils/heroSlides';
 import { ConfirmDeleteModal } from '../ui/ConfirmDeleteModal';
+import { AnimatedSelect } from '../ui/AnimatedSelect';
 
 interface HeroSlideManagerProps {
   slides: HeroSlide[];
@@ -126,7 +127,7 @@ export function HeroSlideManager({
           {slides.length > 1 && (
             <label className="inline-flex items-center gap-2 text-xs text-[#858B95]">
               <span>Auto-slide</span>
-              <select
+              <AnimatedSelect
                 aria-label="Hero slider autoplay interval"
                 value={autoplaySeconds}
                 onChange={(e) => onChangeAutoplaySeconds(Number(e.target.value))}
@@ -137,7 +138,7 @@ export function HeroSlideManager({
                 <option value={6}>Every 6s</option>
                 <option value={8}>Every 8s</option>
                 <option value={12}>Every 12s</option>
-              </select>
+              </AnimatedSelect>
             </label>
           )}
 
@@ -402,7 +403,7 @@ export function HeroSlideManager({
 
                   <div>
                     <label className="block text-[11px] font-medium text-[#858B95] mb-1">Button Action</label>
-                    <select
+                    <AnimatedSelect
                       value={slide.ctaAction || 'catalog'}
                       onChange={(e) => updateSlide(index, { ctaAction: e.target.value as HeroSlideCtaAction })}
                       className="w-full px-3 py-2 text-xs rounded-xl border border-[#E9EBEF] dark:border-[#30333A] bg-white dark:bg-[#191B20]"
@@ -411,7 +412,7 @@ export function HeroSlideManager({
                       <option value="categories">Open Categories</option>
                       <option value="cart">Open Shopping Cart</option>
                       <option value="sign-in">Open Sign In Portal</option>
-                    </select>
+                    </AnimatedSelect>
                   </div>
 
                   <div className="sm:col-span-2">

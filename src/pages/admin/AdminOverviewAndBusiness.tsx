@@ -91,6 +91,7 @@ import {
   SemiCircleGauge,
   SplitAmount,
 } from '../../components/ui/LiquidBento';
+import { AnimatedSelect } from '../../components/ui/AnimatedSelect';
 
 const EXPENSE_CATEGORIES: ExpenseCategory[] = [
   'Fuel',
@@ -2126,7 +2127,7 @@ export function OfflineBusinessView() {
                           >
                             Select Product
                           </label>
-                          <select
+                          <AnimatedSelect
                             id={`off-prod-${line.rowId}`}
                             value={line.productId}
                             onChange={(e) => handleProductChange(line.rowId, e.target.value)}
@@ -2137,7 +2138,7 @@ export function OfflineBusinessView() {
                                 {p.name} ({p.availableStock} {p.unitType} · {formatCurrency(p.wholesalePrice, sym)})
                               </option>
                             ))}
-                          </select>
+                          </AnimatedSelect>
                         </div>
 
                         <div className="sm:col-span-2">
@@ -2323,9 +2324,9 @@ export function OfflineBusinessView() {
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <div>
               <label className="block text-xs font-medium mb-1" htmlFor="exp-cat">Category</label>
-              <select id="exp-cat" value={expCategory} onChange={(e) => setExpCategory(e.target.value)} className="w-full px-3.5 py-2 text-sm rounded-xl border border-[#E9EBEF] dark:border-[#30333A] bg-white dark:bg-[#191B20]">
+              <AnimatedSelect id="exp-cat" value={expCategory} onChange={(e) => setExpCategory(e.target.value)} className="w-full px-3.5 py-2 text-sm rounded-xl border border-[#E9EBEF] dark:border-[#30333A] bg-white dark:bg-[#191B20]">
                 {EXPENSE_CATEGORIES.map((c) => <option key={c} value={c}>{c}</option>)}
-              </select>
+              </AnimatedSelect>
             </div>
             <div>
               <label className="block text-xs font-medium mb-1" htmlFor="exp-amt">Amount ({sym}) *</label>
@@ -2334,11 +2335,11 @@ export function OfflineBusinessView() {
           </div>
           <div>
             <label className="block text-xs font-medium mb-1" htmlFor="exp-src">Accounting Bucket</label>
-            <select id="exp-src" value={expSource} onChange={(e) => setExpSource(e.target.value as 'online' | 'offline' | 'shared')} className="w-full px-3.5 py-2 text-sm rounded-xl border border-[#E9EBEF] dark:border-[#30333A] bg-white dark:bg-[#191B20]">
+            <AnimatedSelect id="exp-src" value={expSource} onChange={(e) => setExpSource(e.target.value as 'online' | 'offline' | 'shared')} className="w-full px-3.5 py-2 text-sm rounded-xl border border-[#E9EBEF] dark:border-[#30333A] bg-white dark:bg-[#191B20]">
               <option value="offline">Offline Business</option>
               <option value="online">Online Delivery</option>
               <option value="shared">Shared Overhead</option>
-            </select>
+            </AnimatedSelect>
           </div>
           <div>
             <label className="block text-xs font-medium mb-1" htmlFor="exp-desc">Description *</label>
