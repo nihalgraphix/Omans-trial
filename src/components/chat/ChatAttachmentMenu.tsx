@@ -37,8 +37,10 @@ import {
   type StickerAttachmentPayload,
 } from '../../utils/chatUtils';
 import { getCustomStickersStorageKey } from '../../utils/userPersistence';
+import { MAX_MULTI_IMAGES_PER_SEND } from '../../utils/chatActions';
 
 export interface PendingChatAttachment {
+  id?: string;
   name: string;
   type: ChatAttachmentType;
   url?: string;
@@ -321,29 +323,101 @@ export function ChatAttachmentPopup({
 
 export function PendingAttachmentPreviewBar({
   attachment,
+  attachments,
   onClear,
+  onRemoveAt,
+  onAddMore,
 }: {
-  attachment: PendingChatAttachment;
+  attachment?: PendingChatAttachment;
+  attachments?: PendingChatAttachment[];
   onClear: () => void;
+  onRemoveAt?: (index: number) => void;
+  onAddMore?: () => void;
 }) {
+  const list = attachments && attachments.length > 0 ? attachments : attachment ? [attachment] : [];
+  if (list.length === 0) return null;
+
+  const isMultiImage =
+    list.length > 1 &&
+    list.every(
+      (item) => (item.type === 'image' || item.type === 'camera') && item.url?.startsWith('data:image/')
+    );
+
+  if (isMultiImage) {
+    return (
+      <div className="px-3 py-2.5 rounded-2xl bg-white dark:bg-[#191B20] border border-[#E9EBEF] dark:border-[#30333A] space-y-2">
+        <div className="flex items-center justify-between gap-2">
+          <span className="text-xs font-semibold text-[#17191C] dark:text-[#F5F6F8]">
+            {list.length} photos ready to send
+          </span>
+          <div className="flex items-center gap-2">
+            {onAddMore && list.length < MAX_MULTI_IMAGES_PER_SEND && (
+              <button
+                type="button"
+                onClick={onAddMore}
+                className="inline-flex items-center gap-1 text-[11px] font-medium text-[var(--accent)] hover:underline"
+              >
+                <Plus className="w-3 h-3" />
+                <span>Add more</span>
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={onClear}
+              className="text-[11px] font-medium text-[#858B95] hover:text-red-500 transition-colors"
+            >
+              Clear all
+            </button>
+          </div>
+        </div>
+        <div className="flex items-center gap-2 overflow-x-auto pb-0.5 landscape-scroll-rail">
+          {list.map((item, idx) => (
+            <div
+              key={item.id || `${item.name}-${idx}`}
+              className="relative w-14 h-14 rounded-xl overflow-hidden border border-[#E9EBEF] dark:border-[#30333A] shrink-0"
+            >
+              <img
+                src={item.url}
+                alt={item.name}
+                className="w-full h-full object-cover"
+              />
+              <button
+                type="button"
+                onClick={() => (onRemoveAt ? onRemoveAt(idx) : onClear())}
+                aria-label={`Remove ${item.name}`}
+                className="absolute top-0.5 right-0.5 w-4.5 h-4.5 rounded-full bg-black/70 text-white flex items-center justify-center hover:bg-red-600 transition-colors"
+              >
+                <X className="w-2.5 h-2.5" />
+              </button>
+            </div>
+          ))}
+        </div>
+      </div>
+    );
+  }
+
+  const single = list[0];
+  const canAddMoreImages =
+    Boolean(onAddMore) && (single.type === 'image' || single.type === 'camera');
+
   return (
     <div className="flex items-center justify-between gap-3 px-3 py-2 rounded-2xl bg-white dark:bg-[#191B20] border border-[#E9EBEF] dark:border-[#30333A]">
       <div className="flex items-center gap-2.5 min-w-0">
-        {attachment.url &&
-        (attachment.type === 'image' || attachment.type === 'camera') &&
-        attachment.url.startsWith('data:image/') ? (
+        {single.url &&
+        (single.type === 'image' || single.type === 'camera') &&
+        single.url.startsWith('data:image/') ? (
           <img
-            src={attachment.url}
-            alt={attachment.name}
+            src={single.url}
+            alt={single.name}
             className="w-10 h-10 rounded-lg object-cover border border-[#E9EBEF] dark:border-[#30333A] shrink-0"
           />
         ) : (
           <div className="w-9 h-9 rounded-lg bg-[var(--accent-soft)] text-[var(--accent)] flex items-center justify-center shrink-0">
-            {attachment.type === 'video' ? (
+            {single.type === 'video' ? (
               <Film className="w-4 h-4" />
-            ) : attachment.type === 'audio' ? (
+            ) : single.type === 'audio' ? (
               <FileAudio className="w-4 h-4" />
-            ) : attachment.type === 'image' || attachment.type === 'camera' ? (
+            ) : single.type === 'image' || single.type === 'camera' ? (
               <ImageIcon className="w-4 h-4" />
             ) : (
               <FileText className="w-4 h-4" />
@@ -351,28 +425,41 @@ export function PendingAttachmentPreviewBar({
           </div>
         )}
         <div className="min-w-0">
-          <div className="text-xs font-medium truncate">{attachment.name}</div>
+          <div className="text-xs font-medium truncate">{single.name}</div>
           <div className="text-[11px] text-[#858B95]">
-            {attachment.type === 'camera'
+            {single.type === 'camera'
               ? 'Captured photo ready to send'
-              : attachment.type === 'image'
+              : single.type === 'image'
               ? 'Image ready to send'
-              : attachment.type === 'video'
-              ? `Video ready${attachment.sizeBytes ? ` · ${formatBytesSize(attachment.sizeBytes)}` : ''}`
-              : attachment.type === 'audio'
-              ? `Audio ready${attachment.sizeBytes ? ` · ${formatBytesSize(attachment.sizeBytes)}` : ''}`
-              : `Document ready${attachment.sizeBytes ? ` · ${formatBytesSize(attachment.sizeBytes)}` : ''}`}
+              : single.type === 'video'
+              ? `Video ready${single.sizeBytes ? ` · ${formatBytesSize(single.sizeBytes)}` : ''}`
+              : single.type === 'audio'
+              ? `Audio ready${single.sizeBytes ? ` · ${formatBytesSize(single.sizeBytes)}` : ''}`
+              : `Document ready${single.sizeBytes ? ` · ${formatBytesSize(single.sizeBytes)}` : ''}`}
           </div>
         </div>
       </div>
-      <button
-        type="button"
-        onClick={onClear}
-        aria-label="Remove attachment"
-        className="p-1.5 rounded-lg text-[#858B95] hover:text-red-500"
-      >
-        <X className="w-3.5 h-3.5" />
-      </button>
+      <div className="flex items-center gap-1.5 shrink-0">
+        {canAddMoreImages && (
+          <button
+            type="button"
+            onClick={onAddMore}
+            aria-label="Add more photos"
+            className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-[var(--accent-soft)] text-[var(--accent)] text-[11px] font-medium hover:opacity-85 transition-opacity"
+          >
+            <Plus className="w-3 h-3" />
+            <span className="hidden sm:inline">Add</span>
+          </button>
+        )}
+        <button
+          type="button"
+          onClick={onClear}
+          aria-label="Remove attachment"
+          className="p-1.5 rounded-lg text-[#858B95] hover:text-red-500"
+        >
+          <X className="w-3.5 h-3.5" />
+        </button>
+      </div>
     </div>
   );
 }
@@ -381,22 +468,26 @@ export function ChatAttachmentModalsAndPickers({
   menuOpen,
   onCloseMenu,
   onStageAttachment,
+  onStageAttachments,
   onSendImmediate,
   onAttachmentError,
   availableContacts,
   defaultEventLocation,
   userUid,
   notifyToast,
+  mediaPickerTriggerRef,
 }: {
   menuOpen: boolean;
   onCloseMenu: () => void;
   onStageAttachment: (att: PendingChatAttachment) => void;
+  onStageAttachments?: (atts: PendingChatAttachment[]) => void;
   onSendImmediate: (params: SendRichAttachmentParams) => Promise<void>;
   onAttachmentError: (msg: string | null) => void;
   availableContacts: { id: string; name: string; org?: string; phone: string; email?: string }[];
   defaultEventLocation?: string;
   userUid?: string | null;
   notifyToast: (type: 'success' | 'error' | 'info', message: string) => void;
+  mediaPickerTriggerRef?: React.MutableRefObject<(() => void) | null>;
 }) {
   const docInputRef = useRef<HTMLInputElement | null>(null);
   const mediaInputRef = useRef<HTMLInputElement | null>(null);
@@ -607,23 +698,36 @@ export function ChatAttachmentModalsAndPickers({
     }
   };
 
+  useEffect(() => {
+    if (mediaPickerTriggerRef) {
+      mediaPickerTriggerRef.current = () => mediaInputRef.current?.click();
+      return () => {
+        mediaPickerTriggerRef.current = null;
+      };
+    }
+    return undefined;
+  }, [mediaPickerTriggerRef]);
+
   const handlePhotoOrVideoPick = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
+    const files = Array.from(e.target.files ?? []);
     e.target.value = '';
-    if (!file) return;
+    if (files.length === 0) return;
     onAttachmentError(null);
-    if (file.type.startsWith('video/')) {
+
+    const firstFile = files[0];
+    if (firstFile.type.startsWith('video/')) {
       try {
-        const { posterUrl, durationSec } = await extractVideoPoster(file);
-        if (file.size <= 120_000) {
-          const dataUrl = await readFileAsDataUrl(file);
+        const { posterUrl, durationSec } = await extractVideoPoster(firstFile);
+        if (firstFile.size <= 120_000) {
+          const dataUrl = await readFileAsDataUrl(firstFile);
           if (dataUrl.length <= MAX_CHAT_MEDIA_DATA_URL_CHARS) {
             onStageAttachment({
-              name: file.name,
+              id: `att-${Date.now()}-0`,
+              name: firstFile.name,
               type: 'video',
               url: dataUrl,
-              sizeBytes: file.size,
-              mime: file.type,
+              sizeBytes: firstFile.size,
+              mime: firstFile.type,
             });
             return;
           }
@@ -631,18 +735,19 @@ export function ChatAttachmentModalsAndPickers({
         const metaUrl = serializeChatAttachmentPayload({
           kind: 'filemeta',
           mediaType: 'video',
-          name: file.name,
-          sizeBytes: file.size,
-          mime: file.type,
+          name: firstFile.name,
+          sizeBytes: firstFile.size,
+          mime: firstFile.type,
           durationSec,
           posterUrl,
         });
         onStageAttachment({
-          name: file.name,
+          id: `att-${Date.now()}-0`,
+          name: firstFile.name,
           type: 'video',
           url: metaUrl,
-          sizeBytes: file.size,
-          mime: file.type,
+          sizeBytes: firstFile.size,
+          mime: firstFile.type,
         });
       } catch (err) {
         onAttachmentError(err instanceof Error ? err.message : 'Unable to attach video.');
@@ -650,17 +755,40 @@ export function ChatAttachmentModalsAndPickers({
       return;
     }
 
-    try {
-      const dataUrl = await compressChatImageFile(file);
-      onStageAttachment({
-        name: file.name,
-        type: 'image',
-        url: dataUrl,
-        sizeBytes: file.size,
-        mime: file.type,
-      });
-    } catch (err) {
-      onAttachmentError(err instanceof Error ? err.message : 'Unable to attach image.');
+    const imageFiles = files.filter((f) => f.type.startsWith('image/')).slice(0, MAX_MULTI_IMAGES_PER_SEND);
+    if (imageFiles.length === 0) {
+      onAttachmentError('Please select valid image or video files.');
+      return;
+    }
+    if (files.length > MAX_MULTI_IMAGES_PER_SEND) {
+      onAttachmentError(`Up to ${MAX_MULTI_IMAGES_PER_SEND} photos can be sent at once.`);
+    }
+
+    const staged: PendingChatAttachment[] = [];
+    for (let i = 0; i < imageFiles.length; i++) {
+      const file = imageFiles[i];
+      try {
+        const dataUrl = await compressChatImageFile(file);
+        staged.push({
+          id: `att-${Date.now()}-${i}-${Math.random().toString(36).slice(2, 6)}`,
+          name: file.name,
+          type: 'image',
+          url: dataUrl,
+          sizeBytes: file.size,
+          mime: file.type,
+        });
+      } catch (err) {
+        onAttachmentError(
+          err instanceof Error ? err.message : `Unable to attach "${file.name}".`
+        );
+      }
+    }
+
+    if (staged.length === 0) return;
+    if (onStageAttachments) {
+      onStageAttachments(staged);
+    } else {
+      onStageAttachment(staged[0]);
     }
   };
 
@@ -962,6 +1090,7 @@ export function ChatAttachmentModalsAndPickers({
         ref={mediaInputRef}
         type="file"
         accept="image/*,video/*"
+        multiple
         onChange={(e) => void handlePhotoOrVideoPick(e)}
         className="hidden"
       />

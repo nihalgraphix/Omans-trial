@@ -66,11 +66,54 @@ function addFooter(doc: jsPDF, settings: SiteSettings) {
   }
 }
 
+export function printPdfBlobUrl(blobUrl: string): boolean {
+  if (typeof document === 'undefined') return false;
+  try {
+    const iframe = document.createElement('iframe');
+    iframe.style.position = 'fixed';
+    iframe.style.right = '0';
+    iframe.style.bottom = '0';
+    iframe.style.width = '0';
+    iframe.style.height = '0';
+    iframe.style.border = '0';
+    iframe.setAttribute('aria-hidden', 'true');
+    iframe.src = blobUrl;
+
+    const cleanup = () => {
+      try {
+        if (iframe.parentNode) iframe.parentNode.removeChild(iframe);
+      } catch {
+        // Ignore cleanup errors
+      }
+      try {
+        if (blobUrl.startsWith('blob:')) URL.revokeObjectURL(blobUrl);
+      } catch {
+        // Ignore revoke errors
+      }
+    };
+
+    iframe.onload = () => {
+      try {
+        iframe.contentWindow?.focus();
+        iframe.contentWindow?.print();
+      } catch {
+        // Browser may restrict embedded PDF printing; fallback timeout cleans up
+      }
+      window.setTimeout(cleanup, 60000);
+    };
+
+    document.body.appendChild(iframe);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 export function generateOrderInvoicePdf(
   order: Order,
   settings: SiteSettings,
   shop?: UserProfile | null,
-  mode: 'download' | 'preview' | 'challan' = 'download'
+  mode: 'download' | 'preview' | 'challan' | 'print' = 'download'
 ): string | void {
   const doc = new jsPDF();
   const isChallan = mode === 'challan';
@@ -160,6 +203,15 @@ export function generateOrderInvoicePdf(
 
   if (mode === 'preview') {
     return doc.output('bloburl').toString();
+  }
+  if (mode === 'print') {
+    doc.autoPrint();
+    const blobUrl = doc.output('bloburl').toString();
+    const started = printPdfBlobUrl(blobUrl);
+    if (!started) {
+      doc.save(`Bill-${order.orderNumber}.pdf`);
+    }
+    return;
   }
   doc.save(`${isChallan ? 'Challan' : 'Invoice'}-${order.orderNumber}.pdf`);
 }

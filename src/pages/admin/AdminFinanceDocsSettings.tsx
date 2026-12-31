@@ -25,6 +25,8 @@ import {
   Eye,
   FileSpreadsheet,
   FileText,
+  Folder,
+  FolderOpen,
   MapPin,
   Package,
   Palette,
@@ -77,7 +79,9 @@ import {
   generateOrderInvoicePdf,
   generatePaymentCollectionStatementPdf,
   generateShopLedgerPdf,
+  printPdfBlobUrl,
 } from '../../utils/pdf';
+import { groupPaymentsIntoOrderFolders } from '../../utils/paymentFolders';
 import {
   buildCustomerStatementFromLedger,
   preparePaymentCollectionStatementData,
@@ -208,6 +212,7 @@ export function AdminPaymentsView({
   const [historyTab, setHistoryTab] = useState<'records' | 'orders'>('records');
   const [recordStatusFilter, setRecordStatusFilter] = useState<'All' | PaymentCollectionStatus>('All');
   const [recordSearch, setRecordSearch] = useState('');
+  const [expandedFolderKeys, setExpandedFolderKeys] = useState<Record<string, boolean>>({});
   const [expandedRecordIds, setExpandedRecordIds] = useState<Record<string, boolean>>({});
   const [expandedOrderIds, setExpandedOrderIds] = useState<Record<string, boolean>>({});
 
@@ -452,6 +457,25 @@ export function AdminPaymentsView({
       );
     });
   }, [enrichedPayments, recordStatusFilter, recordSearch]);
+
+  const groupedPaymentFolders = useMemo(
+    () => groupPaymentsIntoOrderFolders(filteredPayments),
+    [filteredPayments]
+  );
+
+  const allFoldersExpanded =
+    groupedPaymentFolders.length > 0 &&
+    groupedPaymentFolders.every((f) => Boolean(expandedFolderKeys[f.key]));
+
+  const toggleAllFolders = () => {
+    if (allFoldersExpanded) {
+      setExpandedFolderKeys({});
+    } else {
+      const next: Record<string, boolean> = {};
+      for (const f of groupedPaymentFolders) next[f.key] = true;
+      setExpandedFolderKeys(next);
+    }
+  };
 
   const filteredAllOrders = useMemo(() => {
     const q = recordSearch.trim().toLowerCase();
@@ -876,6 +900,26 @@ export function AdminPaymentsView({
                             <Download className="w-3 h-3" />
                             Statement PDF
                           </button>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              generateOrderInvoicePdf(selectedQueueOrder, settings, selectedQueueShop, 'print')
+                            }
+                            className="inline-flex items-center gap-1 text-[11px] font-medium text-[#5B606A] dark:text-[#C4C8D0] hover:text-[var(--accent)] hover:underline"
+                          >
+                            <Printer className="w-3 h-3" />
+                            Print Bill
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              generateOrderInvoicePdf(selectedQueueOrder, settings, selectedQueueShop, 'download')
+                            }
+                            className="inline-flex items-center gap-1 text-[11px] font-medium text-[var(--accent)] hover:underline"
+                          >
+                            <FileText className="w-3 h-3" />
+                            Download Bill
+                          </button>
                         </div>
                       </div>
                     </div>
@@ -1169,7 +1213,7 @@ export function AdminPaymentsView({
                 size="sm"
                 ariaLabel="Payment ledger view"
                 options={[
-                  { id: 'records', label: `Saved Payment Records (${payments.length})` },
+                  { id: 'records', label: `Order RCP Folders (${groupedPaymentFolders.length})` },
                   { id: 'orders', label: `All Orders Payment Tracker (${activeOrders.length})` },
                 ]}
               />
@@ -1191,69 +1235,155 @@ export function AdminPaymentsView({
             </div>
           </div>
 
-          <div className="relative w-full lg:w-64">
-            <Search className="w-4 h-4 text-[#858B95] absolute left-3 top-1/2 -translate-y-1/2" />
-            <input
-              value={recordSearch}
-              onChange={(e) => setRecordSearch(e.target.value)}
-              placeholder="Search receipt, order code, product..."
-              aria-label="Search payment records"
-              className="w-full pl-9 pr-3 py-2 text-xs rounded-xl border border-[#E9EBEF] dark:border-[#30333A] bg-white dark:bg-[#101114]"
-            />
+          <div className="flex items-center gap-2 w-full lg:w-auto">
+            {historyTab === 'records' && groupedPaymentFolders.length > 0 && (
+              <button
+                type="button"
+                onClick={toggleAllFolders}
+                className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium rounded-xl border border-[#E9EBEF] dark:border-[#30333A] bg-white dark:bg-[#101114] hover:border-[var(--accent)] whitespace-nowrap shrink-0"
+              >
+                {allFoldersExpanded ? (
+                  <>
+                    <Folder className="w-3.5 h-3.5 text-amber-500" />
+                    <span>Collapse Folders</span>
+                  </>
+                ) : (
+                  <>
+                    <FolderOpen className="w-3.5 h-3.5 text-amber-500" />
+                    <span>Expand All</span>
+                  </>
+                )}
+              </button>
+            )}
+            <div className="relative flex-1 lg:w-64">
+              <Search className="w-4 h-4 text-[#858B95] absolute left-3 top-1/2 -translate-y-1/2" />
+              <input
+                value={recordSearch}
+                onChange={(e) => setRecordSearch(e.target.value)}
+                placeholder="Search receipt, order code, product..."
+                aria-label="Search payment records"
+                className="w-full pl-9 pr-3 py-2 text-xs rounded-xl border border-[#E9EBEF] dark:border-[#30333A] bg-white dark:bg-[#101114]"
+              />
+            </div>
           </div>
         </div>
 
         {historyTab === 'records' ? (
-          filteredPayments.length === 0 ? (
+          groupedPaymentFolders.length === 0 ? (
             <EmptyState
-              title="No matching payment records"
-              description="Confirmed cash collections will appear here with their order code, ordered products, quantities, and payment status."
+              title="No matching payment folders"
+              description="Confirmed RCP receipts for each order are grouped automatically inside a single folder with bill print and download controls."
             />
           ) : (
             <>
-              <div className="md:hidden divide-y divide-[#E9EBEF] dark:divide-[#30333A]">
-                {filteredPayments.map((row) => {
-                  const p = row.payment;
-                  const payShop = users.find((u) => u.uid === p.shopId);
+              {/* Mobile Folder List */}
+              <div className="md:hidden space-y-2.5">
+                {groupedPaymentFolders.map((folder) => {
+                  const isFolderOpen = Boolean(expandedFolderKeys[folder.key]);
+                  const payShop = users.find((u) => u.uid === folder.shopId);
                   return (
-                    <div key={p.id} className="py-3.5 first:pt-0 last:pb-0 space-y-2.5">
-                      <div className="flex items-start justify-between gap-2">
-                        <div className="flex items-center gap-2.5 min-w-0">
-                          <UserAvatar
-                            src={resolveEffectiveAvatarUrl(payShop)}
-                            name={p.shopName}
-                            fallbackName={payShop?.fullName}
-                            size="sm"
-                          />
-                          <div className="min-w-0">
-                            <div className="font-semibold text-sm truncate">{p.shopName}</div>
-                            <div className="text-[11px] font-mono-num text-[#858B95] truncate">
-                              {p.receiptNumber} · {p.orderNumber || 'Account Credit'}
+                    <div
+                      key={folder.key}
+                      className="rounded-2xl border border-[#E9EBEF] dark:border-[#30333A] bg-white dark:bg-[#15171C] overflow-hidden"
+                    >
+                      <div className="p-3.5 space-y-2.5">
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setExpandedFolderKeys((prev) => ({
+                              ...prev,
+                              [folder.key]: !prev[folder.key],
+                            }))
+                          }
+                          aria-expanded={isFolderOpen}
+                          className="w-full flex items-start justify-between gap-2 text-left"
+                        >
+                          <div className="flex items-start gap-2.5 min-w-0">
+                            <span
+                              className={`mt-0.5 w-8 h-8 rounded-xl flex items-center justify-center shrink-0 ${
+                                isFolderOpen
+                                  ? 'bg-amber-500/15 text-amber-600 dark:text-amber-400'
+                                  : 'bg-[#F3F4F6] dark:bg-[#23262E] text-amber-600 dark:text-amber-400'
+                              }`}
+                            >
+                              {isFolderOpen ? (
+                                <FolderOpen className="w-4 h-4" />
+                              ) : (
+                                <Folder className="w-4 h-4" />
+                              )}
+                            </span>
+                            <div className="min-w-0">
+                              <div className="flex items-center gap-1.5 flex-wrap">
+                                <span className="font-mono-num font-bold text-xs text-[var(--accent)]">
+                                  {folder.orderNumber}
+                                </span>
+                                <span className="text-[11px] font-mono-num text-[#858B95]">
+                                  · {folder.receiptCount} RCP{folder.receiptCount === 1 ? '' : 's'}
+                                </span>
+                              </div>
+                              <div className="font-semibold text-sm truncate mt-0.5">
+                                {folder.shopName}
+                              </div>
+                              <div className="text-[11px] text-[#858B95] mt-0.5">
+                                Updated {new Date(folder.latestCreatedAt).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' })}
+                              </div>
                             </div>
                           </div>
+                          <div className="flex flex-col items-end shrink-0 gap-1">
+                            <span className="font-mono-num font-bold text-sm text-emerald-600 dark:text-emerald-400">
+                              {formatCurrency(folder.totalConfirmedInFolder, sym)}
+                            </span>
+                            {isFolderOpen ? (
+                              <ChevronUp className="w-4 h-4 text-[#858B95]" />
+                            ) : (
+                              <ChevronDown className="w-4 h-4 text-[#858B95]" />
+                            )}
+                          </div>
+                        </button>
+
+                        <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                          <PaymentCollectionBadge status={folder.status} />
+                          <span className="text-[#858B95] font-mono-num">
+                            {folder.isOrderFolder ? `Order ${formatCurrency(folder.orderTotal, sym)}` : 'Account Credit'}
+                            {folder.remainingBalance > 0.01 ? ` · Due ${formatCurrency(folder.remainingBalance, sym)}` : ''}
+                          </span>
                         </div>
-                        <span className="font-mono-num font-bold text-sm text-emerald-600 dark:text-emerald-400 shrink-0">
-                          +{formatCurrency(p.amount, sym)}
-                        </span>
-                      </div>
-                      <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
-                        <PaymentCollectionBadge status={row.status} />
-                        <span className="text-[#858B95] font-mono-num">
-                          Order {formatCurrency(row.orderTotal, sym)}
-                          {row.remainingBalance > 0.01 ? ` · Due ${formatCurrency(row.remainingBalance, sym)}` : ''}
-                        </span>
-                      </div>
-                      <div className="flex items-center justify-between gap-2 text-[11px] text-[#858B95]">
-                        <span className="truncate">{p.method} · {new Date(p.createdAt).toLocaleDateString('en-IN')}</span>
-                        <div className="flex items-center gap-1 shrink-0">
+
+                        <div className="flex flex-wrap items-center justify-end gap-1.5 pt-1 border-t border-[#E9EBEF] dark:border-[#30333A]">
+                          {folder.linkedOrder && (
+                            <>
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  generateOrderInvoicePdf(folder.linkedOrder!, settings, payShop, 'print')
+                                }
+                                aria-label={`Print bill ${folder.orderNumber}`}
+                                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-[11px] font-semibold border border-[#E9EBEF] dark:border-[#30333A]"
+                              >
+                                <Printer className="w-3 h-3" />
+                                Print Bill
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  generateOrderInvoicePdf(folder.linkedOrder!, settings, payShop, 'download')
+                                }
+                                aria-label={`Download bill ${folder.orderNumber}`}
+                                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-[11px] font-semibold bg-[var(--accent)] text-[var(--accent-foreground)]"
+                              >
+                                <Download className="w-3 h-3" />
+                                Bill PDF
+                              </button>
+                            </>
+                          )}
                           <button
                             type="button"
                             onClick={() => {
                               const { periodPreset, customStart, customEnd } =
                                 toLedgerPeriodArgs(calendarFilter);
                               const stmt = buildCustomerStatementFromLedger({
-                                shopId: p.shopId,
-                                fallbackShopName: p.shopName,
+                                shopId: folder.shopId,
+                                fallbackShopName: folder.shopName,
                                 shop: payShop,
                                 shopLedgers,
                                 orders,
@@ -1263,247 +1393,406 @@ export function AdminPaymentsView({
                               });
                               generateCustomerTradeStatementPdf(stmt, settings);
                             }}
-                            aria-label={`Download trade statement PDF for ${p.shopName}`}
-                            className="p-2 rounded-lg border border-[#E9EBEF] dark:border-[#30333A] text-[var(--accent)]"
+                            aria-label={`Download trade statement PDF for ${folder.shopName}`}
+                            className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-[11px] font-medium border border-[#E9EBEF] dark:border-[#30333A] text-[var(--accent)]"
                           >
-                            <FileText className="w-3.5 h-3.5" />
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setEditingPayment(p);
-                              setEditPayAmount(String(p.amount));
-                              setEditPayMethod(p.method);
-                              setEditPayCollectedBy(p.collectedBy || '');
-                              setEditPayNotes(p.notes || '');
-                            }}
-                            aria-label={`Edit payment ${p.receiptNumber}`}
-                            className="p-2 rounded-lg border border-[#E9EBEF] dark:border-[#30333A]"
-                          >
-                            <Edit3 className="w-3.5 h-3.5" />
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => setDeletePayTarget(p)}
-                            aria-label={`Delete payment ${p.receiptNumber}`}
-                            className="p-2 rounded-lg border border-[#E9EBEF] dark:border-[#30333A] text-red-600"
-                          >
-                            <Trash2 className="w-3.5 h-3.5" />
+                            <FileText className="w-3 h-3" />
+                            Statement
                           </button>
                         </div>
                       </div>
+
+                      {isFolderOpen && (
+                        <div className="bg-[#F7F8FA] dark:bg-[#101114] border-t border-[#E9EBEF] dark:border-[#30333A] px-3 py-2.5 space-y-2">
+                          <div className="pl-2.5 border-l-2 border-amber-500/40 space-y-2">
+                            {folder.receipts.map((row) => {
+                              const p = row.payment;
+                              return (
+                                <div
+                                  key={p.id}
+                                  className="rounded-xl border border-[#E9EBEF] dark:border-[#30333A] bg-white dark:bg-[#191B20] p-2.5 space-y-1.5"
+                                >
+                                  <div className="flex items-center justify-between gap-2">
+                                    <span className="font-mono-num text-xs font-bold text-[#17191C] dark:text-[#F5F5F5]">
+                                      {p.receiptNumber}
+                                    </span>
+                                    <span className="font-mono-num text-xs font-bold text-emerald-600 dark:text-emerald-400">
+                                      +{formatCurrency(p.amount, sym)}
+                                    </span>
+                                  </div>
+                                  <div className="text-[11px] text-[#858B95]">
+                                    {new Date(p.createdAt).toLocaleString('en-IN', {
+                                      day: '2-digit',
+                                      month: 'short',
+                                      year: 'numeric',
+                                      hour: '2-digit',
+                                      minute: '2-digit',
+                                    })}{' '}
+                                    · {p.method} · {p.collectedBy || 'Admin Desk'}
+                                  </div>
+                                  {p.notes && (
+                                    <div className="text-[11px] text-[#5B606A] dark:text-[#C4C8D0]">
+                                      {p.notes}
+                                    </div>
+                                  )}
+                                  <div className="flex items-center justify-end gap-1.5 pt-1">
+                                    <button
+                                      type="button"
+                                      onClick={() => {
+                                        setEditingPayment(p);
+                                        setEditPayAmount(String(p.amount));
+                                        setEditPayMethod(p.method);
+                                        setEditPayCollectedBy(p.collectedBy || '');
+                                        setEditPayNotes(p.notes || '');
+                                      }}
+                                      aria-label={`Edit payment ${p.receiptNumber}`}
+                                      className="inline-flex items-center gap-1 px-2 py-1 rounded-lg text-[11px] border border-[#E9EBEF] dark:border-[#30333A]"
+                                    >
+                                      <Edit3 className="w-3 h-3" />
+                                      Edit
+                                    </button>
+                                    <button
+                                      type="button"
+                                      onClick={() => setDeletePayTarget(p)}
+                                      aria-label={`Delete payment ${p.receiptNumber}`}
+                                      className="inline-flex items-center gap-1 px-2 py-1 rounded-lg text-[11px] border border-[#E9EBEF] dark:border-[#30333A] text-red-600"
+                                    >
+                                      <Trash2 className="w-3 h-3" />
+                                      Delete
+                                    </button>
+                                  </div>
+                                </div>
+                              );
+                            })}
+                          </div>
+                        </div>
+                      )}
                     </div>
                   );
                 })}
               </div>
-              <div className="hidden md:block overflow-x-auto">
-              <table className="w-full text-sm">
-                <thead>
-                  <tr className="border-b border-[#E9EBEF] dark:border-[#30333A] text-left text-xs text-[#858B95]">
-                    <th className="pb-3 pr-3 font-medium">Receipt &amp; Date</th>
-                    <th className="pb-3 pr-3 font-medium">Shop</th>
-                    <th className="pb-3 pr-3 font-medium">Order Code</th>
-                    <th className="pb-3 pr-3 font-medium">Ordered Products &amp; Qty</th>
-                    <th className="pb-3 pr-3 font-medium">Status</th>
-                    <th className="pb-3 pr-3 font-medium text-right">Order Amt</th>
-                    <th className="pb-3 pr-3 font-medium text-right">Confirmed Paid</th>
-                    <th className="pb-3 font-medium text-right">Actions</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-[#E9EBEF] dark:divide-[#30333A] finance-tbody-stagger">
-                  {filteredPayments.map((row) => {
-                    const p = row.payment;
-                    const payShop = users.find((u) => u.uid === p.shopId);
-                    const isExpanded = Boolean(expandedRecordIds[p.id]);
-                    const totalQty = row.items.reduce((s, it) => s + it.quantity, 0);
 
-                    return (
-                      <React.Fragment key={p.id}>
-                        <tr className="hover:bg-[#F7F8FA]/60 dark:hover:bg-[#22252B]/30">
-                          <td className="py-3.5 pr-3 align-top whitespace-nowrap">
-                            <div className="font-mono-num font-semibold text-xs">{p.receiptNumber}</div>
-                            <div className="text-[11px] text-[#858B95] mt-0.5">
-                              {new Date(p.createdAt).toLocaleString('en-IN', {
-                                day: '2-digit',
-                                month: 'short',
-                                year: 'numeric',
-                                hour: '2-digit',
-                                minute: '2-digit',
-                              })}
+              {/* Desktop Folder Table */}
+              <div className="hidden md:block space-y-2.5">
+                {groupedPaymentFolders.map((folder) => {
+                  const isFolderOpen = Boolean(expandedFolderKeys[folder.key]);
+                  const payShop = users.find((u) => u.uid === folder.shopId);
+                  const totalQty = folder.items.reduce((s, it) => s + it.quantity, 0);
+                  const isProductsExpanded = Boolean(expandedRecordIds[folder.key]);
+
+                  return (
+                    <div
+                      key={folder.key}
+                      className={`rounded-2xl border transition-colors overflow-hidden ${
+                        isFolderOpen
+                          ? 'border-amber-400/50 dark:border-amber-500/40 bg-white dark:bg-[#191B20]'
+                          : 'border-[#E9EBEF] dark:border-[#30333A] bg-white dark:bg-[#191B20] hover:border-[var(--accent)]/40'
+                      }`}
+                    >
+                      {/* Folder Header Row */}
+                      <div className="p-3.5 sm:px-4 flex items-center justify-between gap-4">
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setExpandedFolderKeys((prev) => ({
+                              ...prev,
+                              [folder.key]: !prev[folder.key],
+                            }))
+                          }
+                          aria-expanded={isFolderOpen}
+                          className="flex items-center gap-3 min-w-0 flex-1 text-left group"
+                        >
+                          <span
+                            className={`w-10 h-10 rounded-xl flex items-center justify-center shrink-0 transition-colors ${
+                              isFolderOpen
+                                ? 'bg-amber-500/15 text-amber-600 dark:text-amber-400'
+                                : 'bg-[#F7F8FA] dark:bg-[#23262E] text-amber-600 dark:text-amber-400 group-hover:bg-amber-500/15'
+                            }`}
+                          >
+                            {isFolderOpen ? (
+                              <FolderOpen className="w-5 h-5" />
+                            ) : (
+                              <Folder className="w-5 h-5" />
+                            )}
+                          </span>
+                          <div className="min-w-0 flex-1">
+                            <div className="flex flex-wrap items-center gap-2">
+                              <span className="font-mono-num font-bold text-sm text-[var(--accent)]">
+                                {folder.orderNumber}
+                              </span>
+                              <span className="text-xs font-medium text-[#5B606A] dark:text-[#C4C8D0] px-2 py-0.5 rounded-md bg-[#F3F4F6] dark:bg-[#252830] font-mono-num">
+                                {folder.receiptCount} RCP{folder.receiptCount === 1 ? '' : 's'}
+                              </span>
+                              <PaymentCollectionBadge status={folder.status} />
                             </div>
-                          </td>
-                          <td className="py-3.5 pr-3 align-top">
-                            <div className="flex items-center gap-2">
+                            <div className="flex items-center gap-2 mt-1 min-w-0">
                               <UserAvatar
                                 src={resolveEffectiveAvatarUrl(payShop)}
-                                name={p.shopName}
+                                name={folder.shopName}
                                 fallbackName={payShop?.fullName}
                                 size="xs"
                               />
-                              <div className="min-w-0">
-                                <span className="font-medium text-xs truncate block max-w-full">
-                                  {p.shopName}
+                              <span className="text-xs font-medium truncate">
+                                {folder.shopName}
+                              </span>
+                              <span className="text-[11px] text-[#858B95] whitespace-nowrap">
+                                · Latest {new Date(folder.latestCreatedAt).toLocaleDateString('en-IN', {
+                                  day: '2-digit',
+                                  month: 'short',
+                                  year: 'numeric',
+                                })}
+                              </span>
+                              {folder.items.length > 0 && (
+                                <span className="text-[11px] text-[#858B95] whitespace-nowrap hidden xl:inline">
+                                  · {folder.items.length} item{folder.items.length === 1 ? '' : 's'} ({totalQty} qty)
                                 </span>
-                                <div className="text-[11px] text-[#858B95] truncate">
-                                  {p.method} · {p.collectedBy || 'Admin Desk'}
-                                </div>
+                              )}
+                            </div>
+                          </div>
+                        </button>
+
+                        <div className="flex items-center gap-5 shrink-0">
+                          <div className="text-right font-mono-num whitespace-nowrap">
+                            <div className="text-[10.5px] uppercase tracking-wide text-[#858B95]">
+                              {folder.isOrderFolder ? 'Order Total' : 'Total Credits'}
+                            </div>
+                            <div className="text-xs font-semibold">
+                              {formatCurrency(folder.orderTotal, sym)}
+                            </div>
+                          </div>
+                          <div className="text-right font-mono-num whitespace-nowrap">
+                            <div className="text-[10.5px] uppercase tracking-wide text-[#858B95]">
+                              RCP Paid
+                            </div>
+                            <div className="text-xs font-bold text-emerald-600 dark:text-emerald-400">
+                              +{formatCurrency(folder.totalConfirmedInFolder, sym)}
+                            </div>
+                          </div>
+                          {folder.isOrderFolder && (
+                            <div className="text-right font-mono-num whitespace-nowrap min-w-[78px]">
+                              <div className="text-[10.5px] uppercase tracking-wide text-[#858B95]">
+                                Remaining
+                              </div>
+                              <div
+                                className={`text-xs font-semibold ${
+                                  folder.remainingBalance > 0.01
+                                    ? 'text-amber-600 dark:text-amber-400'
+                                    : 'text-emerald-600 dark:text-emerald-400'
+                                }`}
+                              >
+                                {formatCurrency(folder.remainingBalance, sym)}
                               </div>
                             </div>
-                          </td>
-                          <td className="py-3.5 pr-3 align-top whitespace-nowrap">
-                            <span className="font-mono-num text-xs font-semibold text-[var(--accent)]">
-                              {p.orderNumber || 'Account Credit'}
-                            </span>
-                          </td>
-                          <td className="py-3.5 pr-3 align-top">
-                            {row.items.length === 0 ? (
-                              <span className="text-xs text-[#858B95]">General account settlement</span>
-                            ) : (
-                              <div className="space-y-1 max-w-xs">
-                                <div className="text-xs text-[#17191C] dark:text-[#F5F5F5] line-clamp-2">
-                                  {row.items
-                                    .slice(0, 2)
-                                    .map((it) => `${it.productName} × ${it.quantity} ${it.unitType}`)
-                                    .join(', ')}
-                                  {row.items.length > 2 ? ` +${row.items.length - 2} more` : ''}
-                                </div>
+                          )}
+
+                          <div className="flex items-center gap-1.5 pl-2 border-l border-[#E9EBEF] dark:border-[#30333A]">
+                            {folder.linkedOrder && (
+                              <>
                                 <button
                                   type="button"
                                   onClick={() =>
-                                    setExpandedRecordIds((prev) => ({ ...prev, [p.id]: !prev[p.id] }))
+                                    generateOrderInvoicePdf(folder.linkedOrder!, settings, payShop, 'print')
                                   }
-                                  className="inline-flex items-center gap-1 text-[11px] font-semibold text-[var(--accent)] hover:underline"
+                                  aria-label={`Print bill ${folder.orderNumber}`}
+                                  title={`Print ${folder.orderNumber} Bill`}
+                                  className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-[11px] font-semibold border border-[#E9EBEF] dark:border-[#30333A] hover:border-[var(--accent)]"
                                 >
-                                  <span>
-                                    {isExpanded
-                                      ? 'Hide product breakdown'
-                                      : `View ${row.items.length} product${row.items.length === 1 ? '' : 's'} (${totalQty} qty)`}
-                                  </span>
-                                  {isExpanded ? (
-                                    <ChevronUp className="w-3 h-3" />
-                                  ) : (
-                                    <ChevronDown className="w-3 h-3" />
-                                  )}
+                                  <Printer className="w-3.5 h-3.5" />
+                                  <span>Print</span>
                                 </button>
-                              </div>
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    generateOrderInvoicePdf(folder.linkedOrder!, settings, payShop, 'download')
+                                  }
+                                  aria-label={`Download bill ${folder.orderNumber}`}
+                                  title={`Download ${folder.orderNumber} Bill PDF`}
+                                  className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-[11px] font-semibold bg-[var(--accent)] text-[var(--accent-foreground)] hover:opacity-95"
+                                >
+                                  <Download className="w-3.5 h-3.5" />
+                                  <span>Bill</span>
+                                </button>
+                              </>
                             )}
-                          </td>
-                          <td className="py-3.5 pr-3 align-top">
-                            <PaymentCollectionBadge status={row.status} />
-                            {row.remainingBalance > 0.01 && (
-                              <div className="text-[11px] font-mono-num text-amber-600 dark:text-amber-400 mt-1">
-                                Due: {formatCurrency(row.remainingBalance, sym)}
-                              </div>
-                            )}
-                          </td>
-                          <td className="py-3.5 pr-3 align-top text-right font-mono-num text-xs whitespace-nowrap">
-                            <div>{formatCurrency(row.orderTotal, sym)}</div>
-                            <div className="text-[11px] text-[#858B95]">
-                              Total Paid: {formatCurrency(row.cumulativeReceived, sym)}
-                            </div>
-                          </td>
-                          <td className="py-3.5 pr-3 align-top text-right font-mono-num font-semibold text-emerald-600 dark:text-emerald-400 whitespace-nowrap">
-                            +{formatCurrency(p.amount, sym)}
-                          </td>
-                          <td className="py-3.5 align-top text-right whitespace-nowrap">
-                            <div className="inline-flex items-center gap-1">
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  const { periodPreset, customStart, customEnd } =
-                                    toLedgerPeriodArgs(calendarFilter);
-                                  const stmt = buildCustomerStatementFromLedger({
-                                    shopId: p.shopId,
-                                    fallbackShopName: p.shopName,
-                                    shop: payShop,
-                                    shopLedgers,
-                                    orders,
-                                    periodPreset,
-                                    customStart,
-                                    customEnd,
-                                  });
-                                  generateCustomerTradeStatementPdf(stmt, settings);
-                                }}
-                                aria-label={`Download trade statement PDF for ${p.shopName}`}
-                                title={`Download ${p.shopName} Trade Statement PDF`}
-                                className="p-1.5 rounded-lg border border-[#E9EBEF] dark:border-[#30333A] hover:border-[var(--accent)] text-[var(--accent)]"
-                              >
-                                <FileText className="w-3.5 h-3.5" />
-                              </button>
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  setEditingPayment(p);
-                                  setEditPayAmount(String(p.amount));
-                                  setEditPayMethod(p.method);
-                                  setEditPayCollectedBy(p.collectedBy || '');
-                                  setEditPayNotes(p.notes || '');
-                                }}
-                                aria-label={`Edit payment ${p.receiptNumber}`}
-                                title="Edit Payment"
-                                className="p-1.5 rounded-lg border border-[#E9EBEF] dark:border-[#30333A] hover:border-[var(--accent)]"
-                              >
-                                <Edit3 className="w-3.5 h-3.5" />
-                              </button>
-                              <button
-                                type="button"
-                                onClick={() => setDeletePayTarget(p)}
-                                aria-label={`Delete payment ${p.receiptNumber}`}
-                                title="Delete Payment"
-                                className="p-1.5 rounded-lg border border-[#E9EBEF] dark:border-[#30333A] hover:border-red-500 text-red-600"
-                              >
-                                <Trash2 className="w-3.5 h-3.5" />
-                              </button>
-                            </div>
-                          </td>
-                        </tr>
-                        {isExpanded && row.items.length > 0 && (
-                          <tr className="bg-[#F7F8FA]/80 dark:bg-[#101114]/70">
-                            <td colSpan={8} className="p-3.5">
-                              <div className="rounded-xl border border-[#E9EBEF] dark:border-[#30333A] bg-white dark:bg-[#191B20] overflow-hidden">
-                                <table className="w-full text-xs">
-                                  <thead>
-                                    <tr className="bg-[#F7F8FA] dark:bg-[#22252B] text-[#858B95] text-left">
-                                      <th className="py-2 px-3 font-medium">Product</th>
-                                      <th className="py-2 px-3 font-medium">SKU</th>
-                                      <th className="py-2 px-3 font-medium text-right">Quantity</th>
-                                      <th className="py-2 px-3 font-medium text-right">Unit Price</th>
-                                      <th className="py-2 px-3 font-medium text-right">Line Amount</th>
-                                    </tr>
-                                  </thead>
-                                  <tbody className="divide-y divide-[#E9EBEF] dark:divide-[#30333A]">
-                                    {row.items.map((it) => (
-                                      <tr key={`${p.id}-${it.productId}`}>
-                                        <td className="py-2 px-3 font-medium">{it.productName}</td>
-                                        <td className="py-2 px-3 font-mono-num text-[#858B95]">{it.sku}</td>
-                                        <td className="py-2 px-3 text-right font-mono-num font-semibold">
-                                          {it.quantity} {it.unitType}
-                                        </td>
-                                        <td className="py-2 px-3 text-right font-mono-num">
-                                          {formatCurrency(it.unitPrice, sym)}
-                                        </td>
-                                        <td className="py-2 px-3 text-right font-mono-num font-semibold">
-                                          {formatCurrency(it.lineTotal, sym)}
-                                        </td>
-                                      </tr>
-                                    ))}
-                                  </tbody>
-                                </table>
-                              </div>
-                              {p.notes && (
-                                <p className="text-[11px] text-[#858B95] mt-2">
-                                  <strong>Note:</strong> {p.notes}
-                                </p>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                const { periodPreset, customStart, customEnd } =
+                                  toLedgerPeriodArgs(calendarFilter);
+                                const stmt = buildCustomerStatementFromLedger({
+                                  shopId: folder.shopId,
+                                  fallbackShopName: folder.shopName,
+                                  shop: payShop,
+                                  shopLedgers,
+                                  orders,
+                                  periodPreset,
+                                  customStart,
+                                  customEnd,
+                                });
+                                generateCustomerTradeStatementPdf(stmt, settings);
+                              }}
+                              aria-label={`Download trade statement PDF for ${folder.shopName}`}
+                              title={`Download ${folder.shopName} Trade Statement PDF`}
+                              className="p-1.5 rounded-lg border border-[#E9EBEF] dark:border-[#30333A] hover:border-[var(--accent)] text-[var(--accent)]"
+                            >
+                              <FileText className="w-3.5 h-3.5" />
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setExpandedFolderKeys((prev) => ({
+                                  ...prev,
+                                  [folder.key]: !prev[folder.key],
+                                }))
+                              }
+                              aria-label={`${isFolderOpen ? 'Collapse' : 'Expand'} RCP folder ${folder.orderNumber}`}
+                              className="p-1.5 rounded-lg hover:bg-[#F3F4F6] dark:hover:bg-[#252830] text-[#858B95]"
+                            >
+                              {isFolderOpen ? (
+                                <ChevronUp className="w-4 h-4" />
+                              ) : (
+                                <ChevronDown className="w-4 h-4" />
                               )}
-                            </td>
-                          </tr>
-                        )}
-                      </React.Fragment>
-                    );
-                  })}
-                </tbody>
-              </table>
-            </div>
+                            </button>
+                          </div>
+                        </div>
+                      </div>
+
+                      {/* Expanded Folder Contents: Individual RCP Receipts */}
+                      {isFolderOpen && (
+                        <div className="bg-[#F7F8FA]/85 dark:bg-[#101114]/80 border-t border-[#E9EBEF] dark:border-[#30333A] px-5 py-3.5 space-y-3">
+                          <div className="pl-4 border-l-2 border-amber-500/40 space-y-2">
+                            {folder.receipts.map((row) => {
+                              const p = row.payment;
+                              return (
+                                <div
+                                  key={p.id}
+                                  className="rounded-xl border border-[#E9EBEF] dark:border-[#30333A] bg-white dark:bg-[#191B20] px-4 py-2.5 flex items-center justify-between gap-4"
+                                >
+                                  <div className="min-w-0 flex-1">
+                                    <div className="flex flex-wrap items-center gap-2">
+                                      <span className="font-mono-num font-bold text-xs text-[#17191C] dark:text-[#F5F5F5]">
+                                        {p.receiptNumber}
+                                      </span>
+                                      <span className="text-[11px] text-[#858B95]">
+                                        {new Date(p.createdAt).toLocaleString('en-IN', {
+                                          day: '2-digit',
+                                          month: 'short',
+                                          year: 'numeric',
+                                          hour: '2-digit',
+                                          minute: '2-digit',
+                                        })}
+                                      </span>
+                                      <span className="text-[11px] text-[#5B606A] dark:text-[#C4C8D0]">
+                                        · {p.method} · {p.collectedBy || 'Admin Desk'}
+                                      </span>
+                                    </div>
+                                    {p.notes && (
+                                      <div className="text-[11px] text-[#858B95] mt-0.5 truncate">
+                                        {p.notes}
+                                      </div>
+                                    )}
+                                  </div>
+                                  <div className="flex items-center gap-3 shrink-0">
+                                    <span className="font-mono-num font-bold text-xs text-emerald-600 dark:text-emerald-400">
+                                      +{formatCurrency(p.amount, sym)}
+                                    </span>
+                                    <div className="inline-flex items-center gap-1">
+                                      <button
+                                        type="button"
+                                        onClick={() => {
+                                          setEditingPayment(p);
+                                          setEditPayAmount(String(p.amount));
+                                          setEditPayMethod(p.method);
+                                          setEditPayCollectedBy(p.collectedBy || '');
+                                          setEditPayNotes(p.notes || '');
+                                        }}
+                                        aria-label={`Edit payment ${p.receiptNumber}`}
+                                        title="Edit Receipt"
+                                        className="p-1.5 rounded-lg border border-[#E9EBEF] dark:border-[#30333A] hover:border-[var(--accent)]"
+                                      >
+                                        <Edit3 className="w-3.5 h-3.5" />
+                                      </button>
+                                      <button
+                                        type="button"
+                                        onClick={() => setDeletePayTarget(p)}
+                                        aria-label={`Delete payment ${p.receiptNumber}`}
+                                        title="Delete Receipt"
+                                        className="p-1.5 rounded-lg border border-[#E9EBEF] dark:border-[#30333A] hover:border-red-500 text-red-600"
+                                      >
+                                        <Trash2 className="w-3.5 h-3.5" />
+                                      </button>
+                                    </div>
+                                  </div>
+                                </div>
+                              );
+                            })}
+                          </div>
+
+                          {folder.items.length > 0 && (
+                            <div className="pl-4">
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  setExpandedRecordIds((prev) => ({
+                                    ...prev,
+                                    [folder.key]: !prev[folder.key],
+                                  }))
+                                }
+                                className="inline-flex items-center gap-1 text-[11px] font-semibold text-[var(--accent)] hover:underline"
+                              >
+                                <Package className="w-3 h-3" />
+                                <span>
+                                  {isProductsExpanded
+                                    ? 'Hide ordered products'
+                                    : `Show ${folder.items.length} ordered product${folder.items.length === 1 ? '' : 's'} (${totalQty} qty)`}
+                                </span>
+                                {isProductsExpanded ? (
+                                  <ChevronUp className="w-3 h-3" />
+                                ) : (
+                                  <ChevronDown className="w-3 h-3" />
+                                )}
+                              </button>
+                              {isProductsExpanded && (
+                                <div className="mt-2 rounded-xl border border-[#E9EBEF] dark:border-[#30333A] bg-white dark:bg-[#191B20] overflow-hidden">
+                                  <table className="w-full text-xs">
+                                    <thead>
+                                      <tr className="bg-[#F7F8FA] dark:bg-[#22252B] text-[#858B95] text-left">
+                                        <th className="py-2 px-3 font-medium">Product</th>
+                                        <th className="py-2 px-3 font-medium">SKU</th>
+                                        <th className="py-2 px-3 font-medium text-right">Quantity</th>
+                                        <th className="py-2 px-3 font-medium text-right">Unit Price</th>
+                                        <th className="py-2 px-3 font-medium text-right">Line Amount</th>
+                                      </tr>
+                                    </thead>
+                                    <tbody className="divide-y divide-[#E9EBEF] dark:divide-[#30333A]">
+                                      {folder.items.map((it) => (
+                                        <tr key={`${folder.key}-${it.productId}`}>
+                                          <td className="py-2 px-3 font-medium">{it.productName}</td>
+                                          <td className="py-2 px-3 font-mono-num text-[#858B95]">{it.sku}</td>
+                                          <td className="py-2 px-3 text-right font-mono-num font-semibold">
+                                            {it.quantity} {it.unitType}
+                                          </td>
+                                          <td className="py-2 px-3 text-right font-mono-num">
+                                            {formatCurrency(it.unitPrice, sym)}
+                                          </td>
+                                          <td className="py-2 px-3 text-right font-mono-num font-semibold">
+                                            {formatCurrency(it.lineTotal, sym)}
+                                          </td>
+                                        </tr>
+                                      ))}
+                                    </tbody>
+                                  </table>
+                                </div>
+                              )}
+                            </div>
+                          )}
+                        </div>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
             </>
           )
         ) : filteredAllOrders.length === 0 ? (
@@ -1554,42 +1843,38 @@ export function AdminPaymentsView({
                         </div>
                       </div>
                     </div>
-                    <div className="flex items-center justify-end gap-2">
+                    <div className="flex flex-wrap items-center justify-end gap-1.5">
                       {st.remaining > 0.01 && (
                         <button
                           type="button"
                           onClick={() => {
                             setQueueFilter('all');
                             setSelectedQueueOrderId(ord.id);
-                            setConfirmAmount(String(st.remaining));
+                            setConfirmAmount(String(st.received));
                             window.scrollTo({ top: 0, behavior: 'smooth' });
                           }}
                           className="px-3 py-1.5 rounded-lg text-xs font-semibold bg-[var(--accent)] text-[var(--accent-foreground)]"
                         >
-                          Confirm Cash
+                          Update Due
                         </button>
                       )}
                       <button
                         type="button"
-                        onClick={() => {
-                          const { periodPreset, customStart, customEnd } =
-                            toLedgerPeriodArgs(calendarFilter);
-                          const stmt = buildCustomerStatementFromLedger({
-                            shopId: ord.shopId,
-                            fallbackShopName: ord.shopName,
-                            shop: ordShop,
-                            shopLedgers,
-                            orders,
-                            periodPreset,
-                            customStart,
-                            customEnd,
-                          });
-                          generateCustomerTradeStatementPdf(stmt, settings);
-                        }}
+                        onClick={() => generateOrderInvoicePdf(ord, settings, ordShop, 'print')}
+                        aria-label={`Print bill ${ord.orderNumber}`}
+                        className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-semibold border border-[#E9EBEF] dark:border-[#30333A]"
+                      >
+                        <Printer className="w-3.5 h-3.5" />
+                        <span>Print</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => generateOrderInvoicePdf(ord, settings, ordShop, 'download')}
+                        aria-label={`Download bill ${ord.orderNumber}`}
                         className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-semibold border border-[#E9EBEF] dark:border-[#30333A] text-[var(--accent)]"
                       >
                         <Download className="w-3.5 h-3.5" />
-                        <span>PDF</span>
+                        <span>Bill</span>
                       </button>
                     </div>
                   </div>
@@ -1674,7 +1959,7 @@ export function AdminPaymentsView({
                               onClick={() => {
                                 setQueueFilter('all');
                                 setSelectedQueueOrderId(ord.id);
-                                setConfirmAmount(String(st.remaining));
+                                setConfirmAmount(String(st.received));
                                 window.scrollTo({ top: 0, behavior: 'smooth' });
                               }}
                               className="text-amber-600 dark:text-amber-400 hover:underline"
@@ -1687,30 +1972,50 @@ export function AdminPaymentsView({
                           )}
                         </td>
                         <td className="py-3.5 align-top text-right whitespace-nowrap">
-                          <button
-                            type="button"
-                            onClick={() => {
-                              const { periodPreset, customStart, customEnd } =
-                                toLedgerPeriodArgs(calendarFilter);
-                              const stmt = buildCustomerStatementFromLedger({
-                                shopId: ord.shopId,
-                                fallbackShopName: ord.shopName,
-                                shop: ordShop,
-                                shopLedgers,
-                                orders,
-                                periodPreset,
-                                customStart,
-                                customEnd,
-                              });
-                              generateCustomerTradeStatementPdf(stmt, settings);
-                            }}
-                            aria-label={`Download trade statement PDF for ${ord.shopName}`}
-                            title={`Download ${ord.shopName} Trade Statement PDF`}
-                            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-semibold border border-[#E9EBEF] dark:border-[#30333A] bg-white dark:bg-[#191B20] hover:border-[var(--accent)] text-[var(--accent)]"
-                          >
-                            <Download className="w-3 h-3" />
-                            <span>PDF</span>
-                          </button>
+                          <div className="inline-flex items-center gap-1">
+                            <button
+                              type="button"
+                              onClick={() => generateOrderInvoicePdf(ord, settings, ordShop, 'print')}
+                              aria-label={`Print bill ${ord.orderNumber}`}
+                              title={`Print ${ord.orderNumber} Bill`}
+                              className="p-1.5 rounded-lg border border-[#E9EBEF] dark:border-[#30333A] bg-white dark:bg-[#191B20] hover:border-[var(--accent)]"
+                            >
+                              <Printer className="w-3.5 h-3.5" />
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => generateOrderInvoicePdf(ord, settings, ordShop, 'download')}
+                              aria-label={`Download bill ${ord.orderNumber}`}
+                              title={`Download ${ord.orderNumber} Bill PDF`}
+                              className="p-1.5 rounded-lg border border-[#E9EBEF] dark:border-[#30333A] bg-white dark:bg-[#191B20] hover:border-[var(--accent)] text-[var(--accent)]"
+                            >
+                              <Download className="w-3.5 h-3.5" />
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                const { periodPreset, customStart, customEnd } =
+                                  toLedgerPeriodArgs(calendarFilter);
+                                const stmt = buildCustomerStatementFromLedger({
+                                  shopId: ord.shopId,
+                                  fallbackShopName: ord.shopName,
+                                  shop: ordShop,
+                                  shopLedgers,
+                                  orders,
+                                  periodPreset,
+                                  customStart,
+                                  customEnd,
+                                });
+                                generateCustomerTradeStatementPdf(stmt, settings);
+                              }}
+                              aria-label={`Download trade statement PDF for ${ord.shopName}`}
+                              title={`Download ${ord.shopName} Trade Statement PDF`}
+                              className="inline-flex items-center gap-1 px-2 py-1 rounded-lg text-[11px] font-semibold border border-[#E9EBEF] dark:border-[#30333A] bg-white dark:bg-[#191B20] hover:border-[var(--accent)] text-[var(--accent)]"
+                            >
+                              <FileText className="w-3 h-3" />
+                              <span>Stmt</span>
+                            </button>
+                          </div>
                         </td>
                       </tr>
                       {isExp && (
@@ -3000,6 +3305,14 @@ export function AdminInvoicesView() {
                     </button>
                     <button
                       type="button"
+                      onClick={() => generateOrderInvoicePdf(ord, settings, shop, 'print')}
+                      className="inline-flex items-center gap-1 px-3 py-1.5 text-xs font-medium rounded-xl border border-[#E9EBEF] dark:border-[#30333A]"
+                    >
+                      <Printer className="w-3.5 h-3.5" />
+                      Print Bill
+                    </button>
+                    <button
+                      type="button"
                       onClick={() => generateOrderInvoicePdf(ord, settings, shop, 'download')}
                       className="inline-flex items-center gap-1 px-3 py-1.5 text-xs font-semibold rounded-xl bg-[var(--accent)] text-[var(--accent-foreground)]"
                     >
@@ -3011,7 +3324,7 @@ export function AdminInvoicesView() {
                       onClick={() => generateOrderInvoicePdf(ord, settings, shop, 'challan')}
                       className="inline-flex items-center gap-1 px-3 py-1.5 text-xs font-medium rounded-xl border border-[#E9EBEF] dark:border-[#30333A]"
                     >
-                      <Printer className="w-3.5 h-3.5" />
+                      <FileText className="w-3.5 h-3.5" />
                       Challan
                     </button>
                   </>
@@ -3071,6 +3384,14 @@ export function AdminInvoicesView() {
                         </button>
                         <button
                           type="button"
+                          onClick={() => generateOrderInvoicePdf(ord, settings, shop, 'print')}
+                          className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs rounded-xl border border-[#E9EBEF] dark:border-[#30333A]"
+                        >
+                          <Printer className="w-3.5 h-3.5" />
+                          Print Bill
+                        </button>
+                        <button
+                          type="button"
                           onClick={() => generateOrderInvoicePdf(ord, settings, shop, 'download')}
                           className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs rounded-xl bg-[var(--accent)] text-[var(--accent-foreground)]"
                         >
@@ -3082,7 +3403,7 @@ export function AdminInvoicesView() {
                           onClick={() => generateOrderInvoicePdf(ord, settings, shop, 'challan')}
                           className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs rounded-xl border border-[#E9EBEF] dark:border-[#30333A]"
                         >
-                          <Printer className="w-3.5 h-3.5" />
+                          <FileText className="w-3.5 h-3.5" />
                           Challan
                         </button>
                       </div>
@@ -3097,7 +3418,27 @@ export function AdminInvoicesView() {
 
       <Modal open={Boolean(previewUrl)} onClose={() => setPreviewUrl(null)} title={previewTitle} maxWidth="max-w-4xl">
         {previewUrl && (
-          <iframe src={previewUrl} title={previewTitle} className="w-full h-[68vh] rounded-2xl border border-[#E9EBEF] dark:border-[#30333A]" />
+          <div className="space-y-3">
+            <div className="flex items-center justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => printPdfBlobUrl(previewUrl)}
+                className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl text-xs font-semibold border border-[#E9EBEF] dark:border-[#30333A] hover:border-[var(--accent)]"
+              >
+                <Printer className="w-3.5 h-3.5" />
+                Print
+              </button>
+              <a
+                href={previewUrl}
+                download={`${previewTitle.replace(/\s+/g, '-') || 'Order-Bill'}.pdf`}
+                className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl text-xs font-semibold bg-[var(--accent)] text-[var(--accent-foreground)]"
+              >
+                <Download className="w-3.5 h-3.5" />
+                Download PDF
+              </a>
+            </div>
+            <iframe src={previewUrl} title={previewTitle} className="w-full h-[64vh] rounded-2xl border border-[#E9EBEF] dark:border-[#30333A]" />
+          </div>
         )}
       </Modal>
     </div>

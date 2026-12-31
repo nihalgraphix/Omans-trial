@@ -52,6 +52,11 @@ import { validateProductImageUrl } from '../utils/productImage';
 import { filterCustomHeroSlides } from '../utils/heroSlides';
 import { togglePollVoteMap, toggleReactionMap } from '../utils/chatUtils';
 import {
+  computeBroadcastShopChunkSize,
+  computeOutgoingChatPayloads,
+  type ChatAttachmentInput,
+} from '../utils/chatActions';
+import {
   applyOfflineDueCollection,
   setOfflineSaleCashReceived,
   validateAndBuildOfflineSaleItems,
@@ -542,7 +547,11 @@ export interface AppContextValue {
     optionIndex: number,
     allowMultiple: boolean
   ) => Promise<void>;
-  broadcastChatMessage: (params: { shopIds: string[]; text: string }) => Promise<number>;
+  broadcastChatMessage: (params: {
+    shopIds: string[];
+    text: string;
+    attachments?: ChatAttachmentInput[];
+  }) => Promise<number>;
   markConversationRead: (shopId: string) => Promise<void>;
   updateConversationMeta: (
     shopId: string,
@@ -4253,13 +4262,18 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         createdAt: now,
       });
 
+      const isImageMsg = msg.attachmentType === 'image' || msg.attachmentType === 'camera';
+      const lastMsgPreview =
+        isImageMsg && msg.text.startsWith('Photo')
+          ? `📷 ${msg.attachmentName || 'Photo'}`
+          : msg.text;
       const existingConv = conversations.find((c) => c.id === targetShopId);
       const nextConv: Conversation = stripUndefined({
         ...(existingConv ?? {}),
         id: targetShopId,
         shopId: targetShopId,
         shopName: params.shopName || existingConv?.shopName || currentUser.shopName || 'Shop',
-        lastMessage: msg.text.slice(0, 180),
+        lastMessage: lastMsgPreview.slice(0, 180),
         unreadByAdmin: isSuperAdmin ? 0 : (existingConv?.unreadByAdmin ?? 0) + 1,
         unreadByShop: isSuperAdmin ? (existingConv?.unreadByShop ?? 0) + 1 : 0,
         ...(isSuperAdmin ? { status: existingConv?.status === 'closed' ? 'open' : existingConv?.status } : {}),
@@ -6223,69 +6237,95 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   );
 
   const broadcastChatMessage = useCallback(
-    async (params: { shopIds: string[]; text: string }): Promise<number> => {
+    async (params: {
+      shopIds: string[];
+      text: string;
+      attachments?: ChatAttachmentInput[];
+    }): Promise<number> => {
       if (!currentUser || !isSuperAdmin) return 0;
-      const clean = params.text.trim().slice(0, 2000);
-      if (!clean || params.shopIds.length === 0) return 0;
+      const { payloads, lastMessagePreview } = computeOutgoingChatPayloads({
+        text: params.text,
+        attachments: params.attachments,
+      });
+      if (payloads.length === 0 || params.shopIds.length === 0) return 0;
 
       const uniqueIds = Array.from(new Set(params.shopIds));
-      const now = new Date().toISOString();
+      const baseNowMs = Date.now();
       let sentCount = 0;
+      // Each shop writes: 1 conversation doc + N message docs + 1 notification doc
+      const writesPerShop = payloads.length + 2;
+      const shopChunkSize = computeBroadcastShopChunkSize(writesPerShop, 400);
 
       try {
-        // Chunk in groups of 100 shops (3 writes each = 300 ops, well under Firestore's 500 batch limit)
-        for (let i = 0; i < uniqueIds.length; i += 100) {
-          const chunk = uniqueIds.slice(i, i + 100);
+        for (let i = 0; i < uniqueIds.length; i += shopChunkSize) {
+          const chunk = uniqueIds.slice(i, i + shopChunkSize);
           const batch = writeBatch(db);
           for (const sid of chunk) {
             const shop = users.find((u) => u.uid === sid);
             const existingConv = conversationsRef.current.find((c) => c.id === sid);
-            const msgId = makeId('msg');
             const notifId = makeId('notif');
-            const msg: ChatMessage = {
-              id: msgId,
-              senderUid: currentUser.uid,
-              senderRole: 'super_admin',
-              senderName: currentUser.fullName,
-              text: clean,
-              pinned: false,
-              read: false,
-              createdAt: now,
-            };
+            const convUpdatedAt = new Date(baseNowMs + payloads.length).toISOString();
+
+            payloads.forEach((p, idx) => {
+              const msgId = makeId('msg');
+              const msg: ChatMessage = stripUndefined({
+                id: msgId,
+                senderUid: currentUser.uid,
+                senderRole: 'super_admin' as ChatMessage['senderRole'],
+                senderName: currentUser.fullName,
+                text: p.text,
+                attachmentName: p.attachmentName || undefined,
+                attachmentType: p.attachmentType,
+                attachmentUrl: p.attachmentUrl || undefined,
+                pinned: false,
+                read: false,
+                // Slight ms offset preserves exact image send ordering
+                createdAt: new Date(baseNowMs + idx).toISOString(),
+              });
+              batch.set(doc(db, 'users', sid, 'messages', msgId), msg);
+            });
+
             const nextConv: Conversation = stripUndefined({
               ...(existingConv ?? {}),
               id: sid,
               shopId: sid,
               shopName: shop?.shopName || existingConv?.shopName || shop?.fullName || 'Shop',
-              lastMessage: clean.slice(0, 180),
+              lastMessage: lastMessagePreview.slice(0, 180),
               unreadByAdmin: 0,
-              unreadByShop: (existingConv?.unreadByShop ?? 0) + 1,
-              updatedAt: now,
+              unreadByShop: (existingConv?.unreadByShop ?? 0) + payloads.length,
+              updatedAt: convUpdatedAt,
             });
             const notif: AppNotification = {
               id: notifId,
               recipientUid: sid,
               recipientRole: 'shop',
               title: `Broadcast from ${currentUser.fullName}`,
-              body: clean.slice(0, 140),
+              body: lastMessagePreview.slice(0, 140),
               category: 'chat',
               referenceId: sid,
               read: false,
-              createdAt: now,
+              createdAt: convUpdatedAt,
             };
             batch.set(doc(db, 'users', sid, 'conversations', sid), nextConv);
-            batch.set(doc(db, 'users', sid, 'messages', msgId), msg);
             batch.set(doc(db, 'users', sid, 'notifications', notifId), notif);
             sentCount++;
           }
           await batch.commit();
         }
+        const imageCount = (params.attachments ?? []).length;
         await appendAudit(
           'CHAT_BROADCAST_SENT',
           'Chat',
-          `Broadcast sent to ${sentCount} shop${sentCount === 1 ? '' : 's'}`
+          `Broadcast sent to ${sentCount} shop${sentCount === 1 ? '' : 's'}${
+            imageCount > 0 ? ` (${imageCount} image${imageCount === 1 ? '' : 's'})` : ''
+          }`
         );
-        notifyToast('success', `Broadcast sent to ${sentCount} shop${sentCount === 1 ? '' : 's'}.`);
+        notifyToast(
+          'success',
+          `Broadcast sent to ${sentCount} shop${sentCount === 1 ? '' : 's'}${
+            imageCount > 0 ? ` with ${imageCount} image${imageCount === 1 ? '' : 's'}` : ''
+          }.`
+        );
         return sentCount;
       } catch (err) {
         handleFirestoreError(err, OperationType.WRITE, 'users/broadcast/messages');

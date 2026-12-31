@@ -21,6 +21,7 @@ import {
   MapPin,
   Package,
   Plus,
+  Printer,
   Search,
   SlidersHorizontal,
   Trash2,
@@ -763,11 +764,21 @@ export function AdminOrdersView() {
                         <div className="flex items-center gap-1.5">
                           <button
                             type="button"
-                            onClick={() => generateOrderInvoicePdf(o, settings, shop, 'download')}
-                            aria-label={`Download invoice ${o.orderNumber}`}
+                            onClick={() => generateOrderInvoicePdf(o, settings, shop, 'print')}
+                            aria-label={`Print bill ${o.orderNumber}`}
+                            title="Print Order Bill"
                             className="p-2 min-h-[38px] min-w-[38px] rounded-xl border border-[#E9EBEF] dark:border-[#30333A] flex items-center justify-center"
                           >
-                            <FileText className="w-4 h-4" />
+                            <Printer className="w-4 h-4" />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => generateOrderInvoicePdf(o, settings, shop, 'download')}
+                            aria-label={`Download bill ${o.orderNumber}`}
+                            title="Download Order Bill"
+                            className="p-2 min-h-[38px] min-w-[38px] rounded-xl border border-[#E9EBEF] dark:border-[#30333A] flex items-center justify-center"
+                          >
+                            <Download className="w-4 h-4" />
                           </button>
                           <button
                             type="button"
@@ -966,12 +977,21 @@ export function AdminOrdersView() {
                             )}
                             <button
                               type="button"
-                              onClick={() => generateOrderInvoicePdf(o, settings, shop, 'download')}
-                              aria-label={`Download invoice ${o.orderNumber}`}
+                              onClick={() => generateOrderInvoicePdf(o, settings, shop, 'print')}
+                              aria-label={`Print bill ${o.orderNumber}`}
                               className="p-1.5 rounded-lg border border-[#E9EBEF] dark:border-[#30333A] hover:border-[var(--accent)]"
-                              title="Download Invoice PDF"
+                              title="Print Order Bill"
                             >
-                              <FileText className="w-4 h-4" />
+                              <Printer className="w-4 h-4" />
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => generateOrderInvoicePdf(o, settings, shop, 'download')}
+                              aria-label={`Download bill ${o.orderNumber}`}
+                              className="p-1.5 rounded-lg border border-[#E9EBEF] dark:border-[#30333A] hover:border-[var(--accent)]"
+                              title="Download Order Bill"
+                            >
+                              <Download className="w-4 h-4" />
                             </button>
                             <button
                               type="button"
@@ -1239,13 +1259,28 @@ export function AdminOrdersView() {
                       liveSelected,
                       settings,
                       users.find((u) => u.uid === liveSelected.shopId),
+                      'print'
+                    )
+                  }
+                  className="px-3.5 py-2 rounded-xl text-xs font-semibold border border-[#E9EBEF] dark:border-[#30333A] hover:border-[var(--accent)] inline-flex items-center gap-1.5"
+                >
+                  <Printer className="w-3.5 h-3.5" />
+                  <span>Print Bill</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() =>
+                    generateOrderInvoicePdf(
+                      liveSelected,
+                      settings,
+                      users.find((u) => u.uid === liveSelected.shopId),
                       'download'
                     )
                   }
-                  className="px-3.5 py-2 rounded-xl text-xs font-semibold border border-[#E9EBEF] dark:border-[#30333A] inline-flex items-center gap-1.5"
+                  className="px-3.5 py-2 rounded-xl text-xs font-semibold bg-[var(--accent)] text-[var(--accent-foreground)] inline-flex items-center gap-1.5"
                 >
-                  <FileText className="w-3.5 h-3.5" />
-                  <span>Invoice PDF</span>
+                  <Download className="w-3.5 h-3.5" />
+                  <span>Download Bill</span>
                 </button>
                 <button
                   type="button"

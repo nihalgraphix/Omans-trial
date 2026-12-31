@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { ArrowUp, Loader2, Pause, Play, Square, Trash2 } from 'lucide-react';
+import { AnimatePresence, motion } from 'motion/react';
+import { ArrowUp, Loader2, Mic, Pause, Play, Square, Trash2 } from 'lucide-react';
 import {
   MAX_CHAT_VOICE_DATA_URL_CHARS,
   MAX_VOICE_NOTE_SECONDS,
@@ -9,6 +10,7 @@ import {
   formatDurationSeconds,
   pickSupportedAudioMimeType,
 } from '../../utils/chatUtils';
+import { computeAnimatedWaveHeights } from '../../utils/chatActions';
 
 export interface VoiceNotePayload {
   text: string;
@@ -268,7 +270,8 @@ export function InlineVoiceRecorderBar({
           }
         }, 250);
 
-        // Start live microphone waveform metering (graceful fallback if blocked)
+        // Start live microphone equalizer metering (smooth animated fallback wave if blocked/quiet)
+        const freqDataRef: { arr: Uint8Array<ArrayBuffer> | null } = { arr: null };
         try {
           const AudioCtx =
             window.AudioContext ||
@@ -278,32 +281,50 @@ export function InlineVoiceRecorderBar({
             const source = ctx.createMediaStreamSource(stream);
             const analyser = ctx.createAnalyser();
             analyser.fftSize = 64;
+            analyser.smoothingTimeConstant = 0.72;
             source.connect(analyser);
             audioCtxRef.current = ctx;
             analyserRef.current = analyser;
-            const data = new Uint8Array(analyser.frequencyBinCount);
-            let lastUpdate = 0;
-            const tick = (now: number) => {
-              if (cancelled || !analyserRef.current) return;
-              if (now - lastUpdate >= 70) {
-                lastUpdate = now;
-                analyserRef.current.getByteTimeDomainData(data);
-                let sumSq = 0;
-                for (let i = 0; i < data.length; i++) {
-                  const v = (data[i] - 128) / 128;
-                  sumSq += v * v;
-                }
-                const rms = Math.sqrt(sumSq / data.length);
-                const level = Math.max(0.14, Math.min(1, rms * 3.8 + 0.08));
-                setLevels((prev) => [...prev.slice(1), level]);
-              }
-              rafRef.current = window.requestAnimationFrame(tick);
-            };
-            rafRef.current = window.requestAnimationFrame(tick);
+            freqDataRef.arr = new Uint8Array(analyser.frequencyBinCount);
           }
         } catch {
-          // Graceful fallback with static pulse bars
+          // Graceful fallback to animated sine wave
         }
+
+        let lastUpdate = 0;
+        let phaseRad = 0;
+        const tick = (now: number) => {
+          if (cancelled) return;
+          if (now - lastUpdate >= 60) {
+            lastUpdate = now;
+            phaseRad += 0.34;
+            const analyser = analyserRef.current;
+            const freqData = freqDataRef.arr;
+            if (analyser && freqData) {
+              analyser.getByteFrequencyData(freqData);
+              let energySum = 0;
+              const nextBars: number[] = [];
+              const binCount = freqData.length;
+              for (let i = 0; i < LIVE_BAR_COUNT; i++) {
+                // Mirror/spread frequency bins smoothly across bars
+                const binIdx = Math.min(binCount - 1, Math.floor((i / LIVE_BAR_COUNT) * (binCount * 0.75)));
+                const raw = freqData[binIdx] / 255;
+                energySum += raw;
+                const ambient = (Math.sin(phaseRad + i * 0.5) * 0.5 + 0.5) * 0.16;
+                nextBars.push(Math.max(0.16, Math.min(1, raw * 1.15 + ambient + 0.12)));
+              }
+              if (energySum / LIVE_BAR_COUNT < 0.04) {
+                setLevels(computeAnimatedWaveHeights(LIVE_BAR_COUNT, phaseRad, 0.42));
+              } else {
+                setLevels(nextBars);
+              }
+            } else {
+              setLevels(computeAnimatedWaveHeights(LIVE_BAR_COUNT, phaseRad, 0.5));
+            }
+          }
+          rafRef.current = window.requestAnimationFrame(tick);
+        };
+        rafRef.current = window.requestAnimationFrame(tick);
       } catch {
         if (!cancelled) {
           onErrorRef.current?.(
@@ -377,16 +398,23 @@ export function InlineVoiceRecorderBar({
     setPreviewCurrentSec(el.currentTime);
   };
 
+  const recordingProgressPct = Math.min(100, (elapsedSec / MAX_VOICE_NOTE_SECONDS) * 100);
+
   return (
-    <div
+    <motion.div
       data-testid="inline-voice-recorder"
       role="region"
       aria-label="Voice message recorder"
+      initial={{ opacity: 0, y: 8, scale: 0.98 }}
+      animate={{ opacity: 1, y: 0, scale: 1 }}
+      exit={{ opacity: 0, y: 6, scale: 0.98 }}
+      transition={{ type: 'spring', stiffness: 460, damping: 32 }}
       className="flex items-center gap-2 w-full"
     >
       {/* Discard button */}
-      <button
+      <motion.button
         type="button"
+        whileTap={{ scale: 0.9 }}
         onClick={handleDiscard}
         disabled={sending}
         aria-label="Discard voice recording"
@@ -394,144 +422,209 @@ export function InlineVoiceRecorderBar({
         className="w-11 h-11 rounded-full border border-[#E9EBEF] dark:border-[#30333A] bg-white dark:bg-[#191B20] text-[#6B7280] hover:text-red-500 hover:border-red-300 dark:hover:border-red-800 flex items-center justify-center shrink-0 transition-colors disabled:opacity-40"
       >
         <Trash2 className="w-4 h-4" />
-      </button>
+      </motion.button>
 
       {/* Center recording / preview capsule */}
-      <div className="flex-1 min-w-0 flex items-center gap-2.5 rounded-full border border-red-200 dark:border-red-900/50 bg-white dark:bg-[#191B20] px-3.5 h-[44px]">
-        {phase === 'starting' && (
-          <div className="flex items-center gap-2 text-xs text-[#6B7280] dark:text-[#A1A5AE]">
-            <Loader2 className="w-4 h-4 animate-spin text-red-500" />
-            <span>Starting microphone...</span>
-          </div>
-        )}
-
-        {phase === 'processing' && (
-          <div className="flex items-center gap-2 text-xs text-[#6B7280] dark:text-[#A1A5AE]">
-            <Loader2 className="w-4 h-4 animate-spin text-[var(--accent)]" />
-            <span>{sending ? 'Sending voice note...' : 'Preparing voice note...'}</span>
-          </div>
-        )}
-
+      <div
+        className={`relative overflow-hidden flex-1 min-w-0 flex items-center gap-2.5 rounded-full border px-3.5 h-[44px] transition-colors ${
+          phase === 'recording'
+            ? 'border-red-400/70 dark:border-red-500/50 bg-red-50/40 dark:bg-red-950/20'
+            : 'border-[#E9EBEF] dark:border-[#30333A] bg-white dark:bg-[#191B20]'
+        }`}
+      >
+        {/* Recording progress line along bottom edge */}
         {phase === 'recording' && (
-          <>
-            <span
-              aria-hidden="true"
-              className="w-2.5 h-2.5 rounded-full bg-red-500 animate-pulse shrink-0"
-            />
-            <span className="text-xs font-semibold font-mono-num text-red-600 dark:text-red-400 shrink-0 tabular-nums">
-              {formatDurationSeconds(elapsedSec)}
-            </span>
-
-            {/* Live Waveform Bars */}
-            <div
-              aria-hidden="true"
-              className="flex-1 min-w-0 flex items-center justify-between gap-[2px] h-6 overflow-hidden"
-            >
-              {levels.map((lvl, idx) => (
-                <span
-                  key={idx}
-                  className="w-[3px] rounded-full bg-red-500/80 dark:bg-red-400/85 transition-[height] duration-75 shrink-0"
-                  style={{ height: `${Math.max(18, Math.round(lvl * 100))}%` }}
-                />
-              ))}
-            </div>
-
-            <span className="hidden sm:inline text-[10.5px] font-mono-num text-[#858B95] shrink-0">
-              / {formatDurationSeconds(MAX_VOICE_NOTE_SECONDS)}
-            </span>
-
-            <button
-              type="button"
-              onClick={handleStopToPreview}
-              aria-label="Stop and preview voice recording"
-              title="Stop & preview"
-              className="w-8 h-8 rounded-full bg-[#F4F5F7] dark:bg-[#262932] hover:bg-[#E8EAEE] dark:hover:bg-[#323642] text-[#17191C] dark:text-[#F5F5F5] flex items-center justify-center shrink-0 transition-colors"
-            >
-              <Square className="w-3.5 h-3.5 fill-current" />
-            </button>
-          </>
+          <motion.div
+            aria-hidden="true"
+            className="absolute bottom-0 left-0 h-[2px] bg-gradient-to-r from-red-500 to-rose-400"
+            initial={{ width: 0 }}
+            animate={{ width: `${recordingProgressPct}%` }}
+            transition={{ duration: 0.25, ease: 'linear' }}
+          />
         )}
 
-        {phase === 'preview' && audioDataUrl && (
-          <>
-            <audio
-              ref={previewAudioRef}
-              src={audioDataUrl}
-              preload="metadata"
-              onLoadedMetadata={(e) => {
-                const dur = e.currentTarget.duration;
-                if (Number.isFinite(dur) && dur > 0) {
-                  setRecordedDuration(Math.max(1, Math.round(dur)));
-                }
-              }}
-              onTimeUpdate={(e) => {
-                const el = e.currentTarget;
-                if (Number.isFinite(el.duration) && el.duration > 0) {
-                  setPreviewProgress(Math.min(1, el.currentTime / el.duration));
-                  setPreviewCurrentSec(el.currentTime);
-                }
-              }}
-              onPlay={() => setPreviewPlaying(true)}
-              onPause={() => setPreviewPlaying(false)}
-              onEnded={() => {
-                setPreviewPlaying(false);
-                setPreviewProgress(0);
-                setPreviewCurrentSec(0);
-              }}
-              className="hidden"
-            />
-
-            <button
-              type="button"
-              onClick={togglePreviewPlay}
-              aria-label={previewPlaying ? 'Pause voice preview' : 'Play voice preview'}
-              className="w-8 h-8 rounded-full bg-[var(--accent)] text-[var(--accent-foreground)] flex items-center justify-center shrink-0 hover:opacity-90 transition-opacity"
+        <AnimatePresence mode="wait" initial={false}>
+          {phase === 'starting' && (
+            <motion.div
+              key="starting"
+              initial={{ opacity: 0, x: -6 }}
+              animate={{ opacity: 1, x: 0 }}
+              exit={{ opacity: 0, x: 6 }}
+              className="flex items-center gap-2 text-xs text-[#6B7280] dark:text-[#A1A5AE]"
             >
-              {previewPlaying ? (
-                <Pause className="w-3.5 h-3.5 fill-current" />
-              ) : (
-                <Play className="w-3.5 h-3.5 fill-current ml-0.5" />
-              )}
-            </button>
+              <Loader2 className="w-4 h-4 animate-spin text-red-500" />
+              <span>Starting microphone...</span>
+            </motion.div>
+          )}
 
-            <div
-              onClick={seekPreview}
-              role="slider"
-              aria-label="Voice preview seek bar"
-              aria-valuemin={0}
-              aria-valuemax={recordedDuration}
-              aria-valuenow={Math.round(previewCurrentSec)}
-              tabIndex={0}
-              className="flex-1 min-w-0 flex items-center gap-[2.5px] h-6 cursor-pointer overflow-hidden"
+          {phase === 'processing' && (
+            <motion.div
+              key="processing"
+              initial={{ opacity: 0, x: -6 }}
+              animate={{ opacity: 1, x: 0 }}
+              exit={{ opacity: 0, x: 6 }}
+              className="flex items-center gap-2 text-xs text-[#6B7280] dark:text-[#A1A5AE]"
             >
-              {levels.map((lvl, idx) => {
-                const active = idx / levels.length <= previewProgress && previewProgress > 0;
-                return (
+              <Loader2 className="w-4 h-4 animate-spin text-[var(--accent)]" />
+              <span>{sending ? 'Sending voice note...' : 'Preparing voice note...'}</span>
+            </motion.div>
+          )}
+
+          {phase === 'recording' && (
+            <motion.div
+              key="recording"
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+              exit={{ opacity: 0 }}
+              className="flex items-center gap-2.5 w-full min-w-0"
+            >
+              {/* Dual-ring pulsing recording mic indicator */}
+              <div className="relative w-6 h-6 flex items-center justify-center shrink-0" aria-hidden="true">
+                <motion.span
+                  className="absolute inset-0 rounded-full bg-red-500/30"
+                  animate={{ scale: [1, 1.75, 1], opacity: [0.65, 0, 0.65] }}
+                  transition={{ duration: 1.5, repeat: Infinity, ease: 'easeInOut' }}
+                />
+                <motion.span
+                  className="absolute inset-0.5 rounded-full bg-red-500/20"
+                  animate={{ scale: [1, 1.4, 1], opacity: [0.8, 0.15, 0.8] }}
+                  transition={{ duration: 1.5, repeat: Infinity, ease: 'easeInOut', delay: 0.25 }}
+                />
+                <span className="relative w-4 h-4 rounded-full bg-red-500 text-white flex items-center justify-center shadow-xs">
+                  <Mic className="w-2.5 h-2.5" />
+                </span>
+              </div>
+
+              <span className="text-xs font-semibold font-mono-num text-red-600 dark:text-red-400 shrink-0 tabular-nums">
+                {formatDurationSeconds(elapsedSec)}
+              </span>
+
+              {/* Live Animated Equalizer Waveform Bars */}
+              <div
+                aria-hidden="true"
+                className="flex-1 min-w-0 flex items-center justify-between gap-[2px] h-7 overflow-hidden"
+              >
+                {levels.map((lvl, idx) => (
                   <span
                     key={idx}
-                    className={`flex-1 max-w-[4px] min-w-[2px] rounded-full transition-colors ${
-                      active
-                        ? 'bg-[var(--accent)]'
-                        : 'bg-[#CBD2DC] dark:bg-[#3A3F4B]'
-                    }`}
-                    style={{ height: `${Math.max(22, Math.round(lvl * 100))}%` }}
+                    className="flex-1 max-w-[3.5px] min-w-[2px] rounded-full bg-gradient-to-t from-red-500 to-rose-400 dark:from-red-500 dark:to-rose-300 transition-[height] duration-75 ease-out"
+                    style={{
+                      height: `${Math.max(18, Math.round(lvl * 100))}%`,
+                      opacity: Math.max(0.55, Math.min(1, lvl + 0.3)),
+                    }}
                   />
-                );
-              })}
-            </div>
+                ))}
+              </div>
 
-            <span className="text-xs font-medium font-mono-num text-[#374151] dark:text-[#D1D5DB] shrink-0 tabular-nums">
-              {previewPlaying
-                ? formatDurationSeconds(previewCurrentSec)
-                : formatDurationSeconds(recordedDuration)}
-            </span>
-          </>
-        )}
+              <span className="hidden sm:inline text-[10.5px] font-mono-num text-[#858B95] shrink-0">
+                / {formatDurationSeconds(MAX_VOICE_NOTE_SECONDS)}
+              </span>
+
+              <motion.button
+                type="button"
+                whileTap={{ scale: 0.9 }}
+                onClick={handleStopToPreview}
+                aria-label="Stop and preview voice recording"
+                title="Stop & preview"
+                className="w-8 h-8 rounded-full bg-red-500/15 hover:bg-red-500/25 text-red-600 dark:text-red-400 flex items-center justify-center shrink-0 transition-colors"
+              >
+                <Square className="w-3.5 h-3.5 fill-current" />
+              </motion.button>
+            </motion.div>
+          )}
+
+          {phase === 'preview' && audioDataUrl && (
+            <motion.div
+              key="preview"
+              initial={{ opacity: 0, x: 8 }}
+              animate={{ opacity: 1, x: 0 }}
+              exit={{ opacity: 0, x: -8 }}
+              className="flex items-center gap-2.5 w-full min-w-0"
+            >
+              <audio
+                ref={previewAudioRef}
+                src={audioDataUrl}
+                preload="metadata"
+                onLoadedMetadata={(e) => {
+                  const dur = e.currentTarget.duration;
+                  if (Number.isFinite(dur) && dur > 0) {
+                    setRecordedDuration(Math.max(1, Math.round(dur)));
+                  }
+                }}
+                onTimeUpdate={(e) => {
+                  const el = e.currentTarget;
+                  if (Number.isFinite(el.duration) && el.duration > 0) {
+                    setPreviewProgress(Math.min(1, el.currentTime / el.duration));
+                    setPreviewCurrentSec(el.currentTime);
+                  }
+                }}
+                onPlay={() => setPreviewPlaying(true)}
+                onPause={() => setPreviewPlaying(false)}
+                onEnded={() => {
+                  setPreviewPlaying(false);
+                  setPreviewProgress(0);
+                  setPreviewCurrentSec(0);
+                }}
+                className="hidden"
+              />
+
+              <motion.button
+                type="button"
+                whileTap={{ scale: 0.9 }}
+                onClick={togglePreviewPlay}
+                aria-label={previewPlaying ? 'Pause voice preview' : 'Play voice preview'}
+                className="w-8 h-8 rounded-full bg-[var(--accent)] text-[var(--accent-foreground)] flex items-center justify-center shrink-0 hover:opacity-90 transition-opacity"
+              >
+                {previewPlaying ? (
+                  <Pause className="w-3.5 h-3.5 fill-current" />
+                ) : (
+                  <Play className="w-3.5 h-3.5 fill-current ml-0.5" />
+                )}
+              </motion.button>
+
+              <div
+                onClick={seekPreview}
+                role="slider"
+                aria-label="Voice preview seek bar"
+                aria-valuemin={0}
+                aria-valuemax={recordedDuration}
+                aria-valuenow={Math.round(previewCurrentSec)}
+                tabIndex={0}
+                className="flex-1 min-w-0 flex items-center gap-[2.5px] h-6 cursor-pointer overflow-hidden"
+              >
+                {levels.map((lvl, idx) => {
+                  const active = idx / levels.length <= previewProgress && previewProgress > 0;
+                  return (
+                    <span
+                      key={idx}
+                      className={`flex-1 max-w-[4px] min-w-[2px] rounded-full transition-all duration-150 ${
+                        active
+                          ? 'bg-[var(--accent)]'
+                          : 'bg-[#CBD2DC] dark:bg-[#3A3F4B]'
+                      }`}
+                      style={{
+                        height: `${Math.max(22, Math.round(lvl * 100))}%`,
+                        transform: previewPlaying && active ? 'scaleY(1.12)' : 'scaleY(1)',
+                      }}
+                    />
+                  );
+                })}
+              </div>
+
+              <span className="text-xs font-medium font-mono-num text-[#374151] dark:text-[#D1D5DB] shrink-0 tabular-nums">
+                {previewPlaying
+                  ? formatDurationSeconds(previewCurrentSec)
+                  : formatDurationSeconds(recordedDuration)}
+              </span>
+            </motion.div>
+          )}
+        </AnimatePresence>
       </div>
 
       {/* Send Voice Note Button */}
-      <button
+      <motion.button
         type="button"
+        whileTap={{ scale: 0.92 }}
         onClick={handleSendClick}
         disabled={disabled || sending || phase === 'starting' || phase === 'processing'}
         aria-label="Send voice message"
@@ -543,7 +636,7 @@ export function InlineVoiceRecorderBar({
         ) : (
           <ArrowUp className="w-[18px] h-[18px]" strokeWidth={2.4} />
         )}
-      </button>
-    </div>
+      </motion.button>
+    </motion.div>
   );
 }

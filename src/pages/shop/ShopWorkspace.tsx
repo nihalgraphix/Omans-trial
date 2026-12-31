@@ -29,6 +29,7 @@ import {
   Minus,
   Package,
   Plus,
+  Printer,
   RefreshCw,
   ShoppingCart,
   Trash2,
@@ -1887,11 +1888,19 @@ export function ShopOrdersView({
                     </button>
                     <button
                       type="button"
+                      onClick={() => generateOrderInvoicePdf(ord, settings, currentUser, 'print')}
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-xl border border-[#E9EBEF] dark:border-[#30333A]"
+                    >
+                      <Printer className="w-3.5 h-3.5" />
+                      Print Bill
+                    </button>
+                    <button
+                      type="button"
                       onClick={() => generateOrderInvoicePdf(ord, settings, currentUser, 'download')}
                       className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-xl bg-[var(--accent)] text-[var(--accent-foreground)]"
                     >
                       <Download className="w-3.5 h-3.5" />
-                      Invoice PDF
+                      Download Bill
                     </button>
                   </div>
                 </div>

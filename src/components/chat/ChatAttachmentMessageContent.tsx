@@ -153,7 +153,7 @@ function VoiceNotePlayer({
             return (
               <span
                 key={idx}
-                className={`flex-1 max-w-[4px] min-w-[2px] rounded-full transition-colors ${
+                className={`flex-1 max-w-[4px] min-w-[2px] rounded-full transition-all duration-150 ${
                   passed
                     ? isMineBubble
                       ? 'bg-white'
@@ -161,8 +161,11 @@ function VoiceNotePlayer({
                     : isMineBubble
                     ? 'bg-white/35'
                     : 'bg-[#CBD2DC] dark:bg-[#3A3F4B]'
-                }`}
-                style={{ height: `${Math.round(h * 100)}%` }}
+                } ${playing && !passed ? 'animate-pulse' : ''}`}
+                style={{
+                  height: `${Math.round(h * 100)}%`,
+                  animationDelay: `${(idx % 6) * 90}ms`,
+                }}
               />
             );
           })}

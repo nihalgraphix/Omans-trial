@@ -9,11 +9,14 @@ import {
   Bell,
   Check,
   CheckCheck,
+  CheckSquare,
   ChevronDown,
   Copy,
+  Download,
   Edit3,
   MessageSquare,
   Mic,
+  MoreHorizontal,
   Package,
   Pin,
   PinOff,
@@ -73,6 +76,19 @@ import {
   InlineVoiceRecorderBar,
   type VoiceNotePayload,
 } from '../../components/chat/InlineVoiceRecorder';
+import { HoldableMessageWrapper } from '../../components/chat/HoldableMessageWrapper';
+import { MessageActionPanel } from '../../components/chat/MessageActionPanel';
+import { MultiSelectActionBar } from '../../components/chat/MultiSelectActionBar';
+import {
+  buildMultiMessageCopyText,
+  collectDownloadableMedia,
+  computeOutgoingChatPayloads,
+  getChatDownloadFilename,
+  getDeletableSelectedMessages,
+  MAX_MULTI_IMAGES_PER_SEND,
+  toggleMessageSelection,
+  triggerMediaDownload,
+} from '../../utils/chatActions';
 import { resolveEffectiveAvatarUrl } from '../../utils/profileUtils';
 
 export function MessagesView({
@@ -180,7 +196,7 @@ function ShopMessagesViewInner({ onBack }: { onBack?: () => void }) {
 
   // Composer state
   const [draft, setDraft] = useState('');
-  const [attachment, setAttachment] = useState<PendingChatAttachment | null>(null);
+  const [attachments, setAttachments] = useState<PendingChatAttachment[]>([]);
   const [attachmentError, setAttachmentError] = useState<string | null>(null);
   const [replyingTo, setReplyingTo] = useState<ChatMessage | null>(null);
   const [attachMenuOpen, setAttachMenuOpen] = useState(false);
@@ -189,6 +205,10 @@ function ShopMessagesViewInner({ onBack }: { onBack?: () => void }) {
 
   // Message interactions
   const [reactionPickerMsgId, setReactionPickerMsgId] = useState<string | null>(null);
+  const [actionPanelMsg, setActionPanelMsg] = useState<ChatMessage | null>(null);
+  const [selectMode, setSelectMode] = useState(false);
+  const [selectedMsgIds, setSelectedMsgIds] = useState<Set<string>>(() => new Set());
+  const [bulkDeleteConfirmOpen, setBulkDeleteConfirmOpen] = useState(false);
   const [highlightedMsgId, setHighlightedMsgId] = useState<string | null>(null);
   const [showPinnedList, setShowPinnedList] = useState(false);
   const [lightboxImage, setLightboxImage] = useState<{ url: string; name: string } | null>(null);
@@ -199,10 +219,15 @@ function ShopMessagesViewInner({ onBack }: { onBack?: () => void }) {
 
   const streamEndRef = useRef<HTMLDivElement | null>(null);
   const composerRef = useRef<HTMLTextAreaElement | null>(null);
+  const mediaPickerTriggerRef = useRef<(() => void) | null>(null);
 
   useEffect(() => {
     setReplyingTo(null);
     setReactionPickerMsgId(null);
+    setActionPanelMsg(null);
+    setSelectMode(false);
+    setSelectedMsgIds(new Set());
+    setAttachments([]);
     setShowPinnedList(false);
     setAttachMenuOpen(false);
     setVoiceRecorderOpen(false);
@@ -313,27 +338,91 @@ function ShopMessagesViewInner({ onBack }: { onBack?: () => void }) {
     }, 60);
   };
 
+  const selectedMessages = useMemo(
+    () => rawMessages.filter((m) => selectedMsgIds.has(m.id)),
+    [rawMessages, selectedMsgIds]
+  );
+
+  const deletableSelectedMessages = useMemo(
+    () =>
+      getDeletableSelectedMessages(selectedMessages, {
+        isSuperAdmin: false,
+        currentUid: currentUser?.uid,
+      }),
+    [selectedMessages, currentUser?.uid]
+  );
+
+  const exitSelectMode = () => {
+    setSelectMode(false);
+    setSelectedMsgIds(new Set());
+  };
+
+  const enterSelectModeWith = (msgId: string) => {
+    setSelectMode(true);
+    setSelectedMsgIds(new Set([msgId]));
+  };
+
+  const handleToggleSelectAllVisible = () => {
+    const visibleIds = filteredMessages.map((m) => m.id);
+    if (visibleIds.length > 0 && selectedMessages.length >= visibleIds.length) {
+      setSelectedMsgIds(new Set());
+    } else {
+      setSelectedMsgIds(new Set(visibleIds));
+    }
+  };
+
+  const handleCopySelectedMessages = async () => {
+    if (selectedMessages.length === 0) return;
+    const text = buildMultiMessageCopyText(selectedMessages, (m) =>
+      m.senderRole === 'super_admin' ? adminDisplayName : shopDisplayName
+    );
+    await handleCopyText(text);
+  };
+
+  const handleDownloadSelectedMedia = () => {
+    const media = collectDownloadableMedia(selectedMessages);
+    if (media.length === 0) return;
+    media.forEach((item, idx) => {
+      window.setTimeout(() => {
+        triggerMediaDownload(item.url, item.filename);
+      }, idx * 180);
+    });
+    notifyToast(
+      'info',
+      `Downloading ${media.length} file${media.length === 1 ? '' : 's'}.`
+    );
+  };
+
   const submitMessage = async () => {
-    if ((!draft.trim() && !attachment) || !activeShopId || sending) return;
+    if ((!draft.trim() && attachments.length === 0) || !activeShopId || sending) return;
+    const { payloads } = computeOutgoingChatPayloads({
+      text: draft,
+      attachments: attachments.map((a) => ({ name: a.name, type: a.type, url: a.url })),
+    });
+    if (payloads.length === 0) return;
     setSending(true);
     try {
-      await sendChatMessage({
-        shopId: activeShopId,
-        shopName: currentUser?.shopName || 'Wholesale Shop',
-        text: draft.trim() || `Shared attachment: ${attachment?.name}`,
-        attachmentName: attachment?.name,
-        attachmentType: attachment?.type,
-        attachmentUrl: attachment?.url,
-        replyToId: replyingTo?.id,
-        replyToSender: replyingTo
-          ? replyingTo.senderRole === 'super_admin'
-            ? adminDisplayName
-            : shopDisplayName
-          : undefined,
-        replyToText: replyingTo?.text,
-      });
+      for (let i = 0; i < payloads.length; i++) {
+        const p = payloads[i];
+        await sendChatMessage({
+          shopId: activeShopId,
+          shopName: currentUser?.shopName || 'Wholesale Shop',
+          text: p.text,
+          attachmentName: p.attachmentName,
+          attachmentType: p.attachmentType,
+          attachmentUrl: p.attachmentUrl,
+          replyToId: i === 0 ? replyingTo?.id : undefined,
+          replyToSender:
+            i === 0 && replyingTo
+              ? replyingTo.senderRole === 'super_admin'
+                ? adminDisplayName
+                : shopDisplayName
+              : undefined,
+          replyToText: i === 0 ? replyingTo?.text : undefined,
+        });
+      }
       setDraft('');
-      setAttachment(null);
+      setAttachments([]);
       setAttachmentError(null);
       setReplyingTo(null);
       setAttachMenuOpen(false);
@@ -704,12 +793,17 @@ function ShopMessagesViewInner({ onBack }: { onBack?: () => void }) {
                   const bubbleTime = formatChatBubbleTimestamp(msg.createdAt);
 
                   return (
-                    <div
+                    <HoldableMessageWrapper
                       id={`chat-msg-${msg.id}`}
                       key={msg.id}
-                      className={`flex flex-col transition-colors ${
-                        isMine ? 'items-end' : 'items-start'
-                      } ${isHighlighted ? 'bg-[var(--accent-soft)] p-2 -mx-2 rounded-2xl' : ''}`}
+                      align={isMine ? 'right' : 'left'}
+                      selectMode={selectMode}
+                      selected={selectedMsgIds.has(msg.id)}
+                      highlighted={isHighlighted}
+                      onLongPress={() => setActionPanelMsg(msg)}
+                      onToggleSelect={() =>
+                        setSelectedMsgIds((prev) => toggleMessageSelection(prev, msg.id))
+                      }
                     >
                       <div
                         className={`max-w-[85%] sm:max-w-[72%] rounded-[20px] px-4 py-3 text-[14px] space-y-2 ${
@@ -766,7 +860,13 @@ function ShopMessagesViewInner({ onBack }: { onBack?: () => void }) {
                           msg={msg}
                           isMineBubble={isMine}
                           currentUid={currentUser?.uid}
-                          onOpenLightbox={setLightboxImage}
+                          onOpenLightbox={(img) => {
+                            if (selectMode) {
+                              setSelectedMsgIds((prev) => toggleMessageSelection(prev, msg.id));
+                            } else {
+                              setLightboxImage(img);
+                            }
+                          }}
                           onVotePoll={(optionIndex, allowMultiple) =>
                             void votePollOption(activeShopId, msg.id, optionIndex, allowMultiple)
                           }
@@ -908,6 +1008,24 @@ function ShopMessagesViewInner({ onBack }: { onBack?: () => void }) {
                             <Edit3 className="w-3 h-3" />
                           </button>
                         )}
+                        <button
+                          type="button"
+                          onClick={() => enterSelectModeWith(msg.id)}
+                          aria-label="Select messages"
+                          title="Select"
+                          className="p-1 rounded hover:text-[var(--accent)] transition-colors"
+                        >
+                          <CheckSquare className="w-3 h-3" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setActionPanelMsg(msg)}
+                          aria-label="More options"
+                          title="More options"
+                          className="p-1 rounded hover:text-[var(--accent)] transition-colors"
+                        >
+                          <MoreHorizontal className="w-3 h-3" />
+                        </button>
                         {isMine && (
                           <button
                             type="button"
@@ -920,7 +1038,7 @@ function ShopMessagesViewInner({ onBack }: { onBack?: () => void }) {
                           </button>
                         )}
                       </div>
-                    </div>
+                    </HoldableMessageWrapper>
                   );
                 })}
               </div>
@@ -930,154 +1048,193 @@ function ShopMessagesViewInner({ onBack }: { onBack?: () => void }) {
         </div>
       </div>
 
-      {/* Bottom Floating Composer matching reference image (accessible, clear of bottom nav) */}
-      <form
-        onSubmit={handleSend}
-        className="shrink-0 px-2.5 sm:px-5 pt-1.5 pb-[max(0.625rem,env(safe-area-inset-bottom,0px))] sm:pb-3.5 bg-gradient-to-t from-[#F7F8FA] via-[#F7F8FA] to-[#F7F8FA]/80 dark:from-[#101114] dark:via-[#101114] dark:to-[#101114]/80"
-      >
-        <div className="max-w-3xl mx-auto w-full space-y-2">
-          {/* Active Reply Preview Bar */}
-          {replyingTo && (
-            <div className="flex items-center justify-between gap-2 px-3.5 py-2 rounded-2xl bg-white dark:bg-[#191B20] border border-[#E9EBEF] dark:border-[#30333A] text-xs shadow-xs">
-              <div className="min-w-0">
-                <div className="font-semibold text-[var(--accent)] flex items-center gap-1">
-                  <Reply className="w-3.5 h-3.5 shrink-0" />
-                  <span>
-                    Replying to{' '}
-                    {replyingTo.senderRole === 'super_admin' ? adminDisplayName : shopDisplayName}
-                  </span>
+      {/* Bottom Floating Composer OR Multi-Select Action Bar */}
+      {selectMode ? (
+        <div className="shrink-0 px-2.5 sm:px-5 pt-1.5 pb-[max(0.625rem,env(safe-area-inset-bottom,0px))] sm:pb-3.5 bg-[#F7F8FA] dark:bg-[#101114]">
+          <div className="max-w-3xl mx-auto w-full">
+            <MultiSelectActionBar
+              selectedMessages={selectedMessages}
+              totalVisibleCount={filteredMessages.length}
+              deletableCount={deletableSelectedMessages.length}
+              onCancel={exitSelectMode}
+              onToggleSelectAll={handleToggleSelectAllVisible}
+              onCopySelected={() => void handleCopySelectedMessages()}
+              onDownloadSelected={handleDownloadSelectedMedia}
+              onDeleteSelected={() => setBulkDeleteConfirmOpen(true)}
+            />
+          </div>
+        </div>
+      ) : (
+        <form
+          onSubmit={handleSend}
+          className="shrink-0 px-2.5 sm:px-5 pt-1.5 pb-[max(0.625rem,env(safe-area-inset-bottom,0px))] sm:pb-3.5 bg-gradient-to-t from-[#F7F8FA] via-[#F7F8FA] to-[#F7F8FA]/80 dark:from-[#101114] dark:via-[#101114] dark:to-[#101114]/80"
+        >
+          <div className="max-w-3xl mx-auto w-full space-y-2">
+            {/* Active Reply Preview Bar */}
+            {replyingTo && (
+              <div className="flex items-center justify-between gap-2 px-3.5 py-2 rounded-2xl bg-white dark:bg-[#191B20] border border-[#E9EBEF] dark:border-[#30333A] text-xs shadow-xs">
+                <div className="min-w-0">
+                  <div className="font-semibold text-[var(--accent)] flex items-center gap-1">
+                    <Reply className="w-3.5 h-3.5 shrink-0" />
+                    <span>
+                      Replying to{' '}
+                      {replyingTo.senderRole === 'super_admin' ? adminDisplayName : shopDisplayName}
+                    </span>
+                  </div>
+                  <p className="text-[#858B95] truncate mt-0.5">{replyingTo.text}</p>
                 </div>
-                <p className="text-[#858B95] truncate mt-0.5">{replyingTo.text}</p>
-              </div>
-              <button
-                type="button"
-                onClick={() => setReplyingTo(null)}
-                aria-label="Cancel reply"
-                className="p-1 rounded-lg text-[#858B95] hover:text-[#17191C] dark:hover:text-white shrink-0"
-              >
-                <X className="w-3.5 h-3.5" />
-              </button>
-            </div>
-          )}
-
-          {/* Pending Attachment Preview */}
-          {attachment && (
-            <PendingAttachmentPreviewBar
-              attachment={attachment}
-              onClear={() => setAttachment(null)}
-            />
-          )}
-
-          {attachmentError && (
-            <div
-              role="alert"
-              className="px-3 py-2 rounded-xl bg-red-50 dark:bg-red-950/30 border border-red-200 dark:border-red-900/50 text-xs text-red-700 dark:text-red-300"
-            >
-              {attachmentError}
-            </div>
-          )}
-
-          {/* Reference Chat Input Bar: [ (+) ]  [ Message... (Mic) ]  [ (Send) ] */}
-          <div className="flex items-end gap-2 relative">
-            <ChatAttachmentModalsAndPickers
-              menuOpen={attachMenuOpen}
-              onCloseMenu={() => setAttachMenuOpen(false)}
-              onStageAttachment={(att) => setAttachment(att)}
-              onSendImmediate={handleSendImmediateAttachment}
-              onAttachmentError={setAttachmentError}
-              availableContacts={shopDirectoryContacts}
-              defaultEventLocation={currentUser?.deliveryAddress || settings.businessAddress}
-              userUid={currentUser?.uid}
-              notifyToast={notifyToast}
-            />
-
-            {voiceRecorderOpen ? (
-              <InlineVoiceRecorderBar
-                resetKey={activeShopId}
-                disabled={sending}
-                onCancel={() => setVoiceRecorderOpen(false)}
-                onSend={handleSendVoiceNote}
-                onError={(msg) => setAttachmentError(msg)}
-              />
-            ) : (
-              <>
                 <button
                   type="button"
-                  data-testid="chat-attach-button"
-                  onClick={() => {
-                    setAttachMenuOpen((v) => !v);
-                  }}
-                  aria-label="Attach document, photo, camera, audio, contact, poll, event, or sticker"
-                  aria-expanded={attachMenuOpen}
-                  title="Attach files & media"
-                  className={`w-11 h-11 rounded-full flex items-center justify-center shrink-0 transition-all ${
-                    attachMenuOpen || attachment
-                      ? 'bg-[var(--accent-soft)] border border-[var(--accent)] text-[var(--accent)]'
-                      : 'border border-[#E9EBEF] dark:border-[#30333A] bg-white dark:bg-[#191B20] text-[#17191C] dark:text-[#F5F5F5] hover:border-[var(--accent)]'
-                  }`}
+                  onClick={() => setReplyingTo(null)}
+                  aria-label="Cancel reply"
+                  className="p-1 rounded-lg text-[#858B95] hover:text-[#17191C] dark:hover:text-white shrink-0"
                 >
-                  <Plus
-                    className={`w-5 h-5 transition-transform duration-200 ${
-                      attachMenuOpen ? 'rotate-45' : 'rotate-0'
-                    }`}
-                    strokeWidth={2}
-                  />
+                  <X className="w-3.5 h-3.5" />
                 </button>
+              </div>
+            )}
 
-                <div className="flex-1 min-w-0 flex items-center gap-0.5 rounded-full border border-[#E9EBEF] dark:border-[#30333A] bg-white dark:bg-[#191B20] pl-4 pr-1.5 py-0.5 min-h-[44px] focus-within:border-[var(--accent)] transition-colors">
-                  <div className="flex-1 min-w-0 relative flex items-center">
-                    <textarea
-                      ref={composerRef}
-                      rows={1}
-                      value={draft}
-                      onChange={(e) => setDraft(e.target.value.slice(0, 2000))}
-                      onKeyDown={(e) => {
-                        if (e.key === 'Enter' && !e.shiftKey) {
-                          e.preventDefault();
-                          void submitMessage();
-                        }
-                      }}
-                      placeholder="Message..."
-                      aria-label="Message text"
-                      className="w-full bg-transparent border-0 py-2 text-base sm:text-sm text-[#17191C] dark:text-[#F5F5F5] placeholder:text-[#8E939E] resize-none min-h-[40px] max-h-24 focus:outline-none leading-snug"
+            {/* Pending Attachment Preview */}
+            {attachments.length > 0 && (
+              <PendingAttachmentPreviewBar
+                attachments={attachments}
+                onClear={() => setAttachments([])}
+                onRemoveAt={(idx) =>
+                  setAttachments((prev) => prev.filter((_, i) => i !== idx))
+                }
+                onAddMore={() => mediaPickerTriggerRef.current?.()}
+              />
+            )}
+
+            {attachmentError && (
+              <div
+                role="alert"
+                className="px-3 py-2 rounded-xl bg-red-50 dark:bg-red-950/30 border border-red-200 dark:border-red-900/50 text-xs text-red-700 dark:text-red-300"
+              >
+                {attachmentError}
+              </div>
+            )}
+
+            {/* Reference Chat Input Bar: [ (+) ]  [ Message... (Mic) ]  [ (Send) ] */}
+            <div className="flex items-end gap-2 relative">
+              <ChatAttachmentModalsAndPickers
+                menuOpen={attachMenuOpen}
+                onCloseMenu={() => setAttachMenuOpen(false)}
+                onStageAttachment={(att) =>
+                  setAttachments((prev) =>
+                    att.type === 'image' || att.type === 'camera'
+                      ? [...prev.filter((a) => a.type === 'image' || a.type === 'camera'), att].slice(
+                          0,
+                          MAX_MULTI_IMAGES_PER_SEND
+                        )
+                      : [att]
+                  )
+                }
+                onStageAttachments={(atts) =>
+                  setAttachments((prev) => {
+                    const existingImages = prev.filter(
+                      (a) => a.type === 'image' || a.type === 'camera'
+                    );
+                    return [...existingImages, ...atts].slice(0, MAX_MULTI_IMAGES_PER_SEND);
+                  })
+                }
+                onSendImmediate={handleSendImmediateAttachment}
+                onAttachmentError={setAttachmentError}
+                availableContacts={shopDirectoryContacts}
+                defaultEventLocation={currentUser?.deliveryAddress || settings.businessAddress}
+                userUid={currentUser?.uid}
+                notifyToast={notifyToast}
+                mediaPickerTriggerRef={mediaPickerTriggerRef}
+              />
+
+              {voiceRecorderOpen ? (
+                <InlineVoiceRecorderBar
+                  resetKey={activeShopId}
+                  disabled={sending}
+                  onCancel={() => setVoiceRecorderOpen(false)}
+                  onSend={handleSendVoiceNote}
+                  onError={(msg) => setAttachmentError(msg)}
+                />
+              ) : (
+                <>
+                  <button
+                    type="button"
+                    data-testid="chat-attach-button"
+                    onClick={() => {
+                      setAttachMenuOpen((v) => !v);
+                    }}
+                    aria-label="Attach document, photo, camera, audio, contact, poll, event, or sticker"
+                    aria-expanded={attachMenuOpen}
+                    title="Attach files & media"
+                    className={`w-11 h-11 rounded-full flex items-center justify-center shrink-0 transition-all ${
+                      attachMenuOpen || attachments.length > 0
+                        ? 'bg-[var(--accent-soft)] border border-[var(--accent)] text-[var(--accent)]'
+                        : 'border border-[#E9EBEF] dark:border-[#30333A] bg-white dark:bg-[#191B20] text-[#17191C] dark:text-[#F5F5F5] hover:border-[var(--accent)]'
+                    }`}
+                  >
+                    <Plus
+                      className={`w-5 h-5 transition-transform duration-200 ${
+                        attachMenuOpen ? 'rotate-45' : 'rotate-0'
+                      }`}
+                      strokeWidth={2}
                     />
-                    {draft.length > 1600 && (
-                      <span className="absolute right-1 bottom-0.5 text-[10px] font-mono-num text-[#858B95]">
-                        {draft.length}/2000
-                      </span>
-                    )}
+                  </button>
+
+                  <div className="flex-1 min-w-0 flex items-center gap-0.5 rounded-full border border-[#E9EBEF] dark:border-[#30333A] bg-white dark:bg-[#191B20] pl-4 pr-1.5 py-0.5 min-h-[44px] focus-within:border-[var(--accent)] transition-colors">
+                    <div className="flex-1 min-w-0 relative flex items-center">
+                      <textarea
+                        ref={composerRef}
+                        rows={1}
+                        value={draft}
+                        onChange={(e) => setDraft(e.target.value.slice(0, 2000))}
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter' && !e.shiftKey) {
+                            e.preventDefault();
+                            void submitMessage();
+                          }
+                        }}
+                        placeholder="Message..."
+                        aria-label="Message text"
+                        className="w-full bg-transparent border-0 py-2 text-base sm:text-sm text-[#17191C] dark:text-[#F5F5F5] placeholder:text-[#8E939E] resize-none min-h-[40px] max-h-24 focus:outline-none leading-snug"
+                      />
+                      {draft.length > 1600 && (
+                        <span className="absolute right-1 bottom-0.5 text-[10px] font-mono-num text-[#858B95]">
+                          {draft.length}/2000
+                        </span>
+                      )}
+                    </div>
+
+                    <button
+                      type="button"
+                      data-testid="chat-voice-record-button"
+                      onClick={() => {
+                        setAttachMenuOpen(false);
+                        setAttachmentError(null);
+                        setVoiceRecorderOpen(true);
+                      }}
+                      aria-label="Record voice message"
+                      title="Record voice message"
+                      className="w-9 h-9 rounded-full flex items-center justify-center shrink-0 transition-colors text-[#374151] dark:text-[#C5CAD3] hover:text-red-500 hover:bg-red-50 dark:hover:bg-red-950/40"
+                    >
+                      <Mic className="w-[18px] h-[18px]" />
+                    </button>
                   </div>
 
                   <button
-                    type="button"
-                    data-testid="chat-voice-record-button"
-                    onClick={() => {
-                      setAttachMenuOpen(false);
-                      setAttachmentError(null);
-                      setVoiceRecorderOpen(true);
-                    }}
-                    aria-label="Record voice message"
-                    title="Record voice message"
-                    className="w-9 h-9 rounded-full flex items-center justify-center shrink-0 transition-colors text-[#374151] dark:text-[#C5CAD3] hover:text-red-500 hover:bg-red-50 dark:hover:bg-red-950/40"
+                    type="submit"
+                    aria-label="Send message"
+                    title="Send message"
+                    disabled={sending || (!draft.trim() && attachments.length === 0)}
+                    className="h-11 min-w-[54px] px-4 rounded-full bg-[#17191C] dark:bg-[var(--accent)] text-white dark:text-[var(--accent-foreground)] hover:opacity-90 disabled:opacity-45 flex items-center justify-center shrink-0 transition-opacity shadow-xs"
                   >
-                    <Mic className="w-[18px] h-[18px]" />
+                    <ArrowUp className="w-[18px] h-[18px]" strokeWidth={2.4} />
                   </button>
-                </div>
-
-                <button
-                  type="submit"
-                  aria-label="Send message"
-                  title="Send message"
-                  disabled={sending || (!draft.trim() && !attachment)}
-                  className="h-11 min-w-[54px] px-4 rounded-full bg-[#17191C] dark:bg-[var(--accent)] text-white dark:text-[var(--accent-foreground)] hover:opacity-90 disabled:opacity-45 flex items-center justify-center shrink-0 transition-opacity shadow-xs"
-                >
-                  <ArrowUp className="w-[18px] h-[18px]" strokeWidth={2.4} />
-                </button>
-              </>
-            )}
+                </>
+              )}
+            </div>
           </div>
-        </div>
-      </form>
+        </form>
+      )}
 
       {/* Image Preview Lightbox */}
       <Modal
@@ -1092,8 +1249,16 @@ function ShopMessagesViewInner({ onBack }: { onBack?: () => void }) {
               src={lightboxImage.url}
               alt={lightboxImage.name}
               referrerPolicy="no-referrer"
-              className="max-h-[70vh] w-auto rounded-xl object-contain border border-[#E9EBEF] dark:border-[#30333A]"
+              className="max-h-[68vh] w-auto rounded-xl object-contain border border-[#E9EBEF] dark:border-[#30333A]"
             />
+            <button
+              type="button"
+              onClick={() => triggerMediaDownload(lightboxImage.url, lightboxImage.name || 'image.jpg')}
+              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[var(--accent)] text-[var(--accent-foreground)] text-xs font-semibold hover:opacity-90 transition-opacity"
+            >
+              <Download className="w-3.5 h-3.5" />
+              <span>Download Image</span>
+            </button>
           </div>
         )}
       </Modal>
@@ -1136,6 +1301,67 @@ function ShopMessagesViewInner({ onBack }: { onBack?: () => void }) {
         )}
       </Modal>
 
+      {/* Hold / Context Menu Action Panel */}
+      <MessageActionPanel
+        message={actionPanelMsg}
+        senderLabel={
+          actionPanelMsg?.senderRole === 'super_admin' ? adminDisplayName : shopDisplayName
+        }
+        currentUid={currentUser?.uid}
+        canEdit={Boolean(actionPanelMsg && actionPanelMsg.senderUid === currentUser?.uid)}
+        canDelete={Boolean(actionPanelMsg && actionPanelMsg.senderUid === currentUser?.uid)}
+        canPin
+        onClose={() => setActionPanelMsg(null)}
+        onReact={(emoji) => {
+          if (actionPanelMsg && activeShopId) {
+            void toggleReactChatMessage(activeShopId, actionPanelMsg.id, emoji);
+          }
+        }}
+        onReply={() => {
+          if (actionPanelMsg) {
+            setReplyingTo(actionPanelMsg);
+            composerRef.current?.focus();
+          }
+        }}
+        onCopy={() => {
+          if (actionPanelMsg) {
+            void handleCopyText(actionPanelMsg.text);
+          }
+        }}
+        onDownload={() => {
+          if (actionPanelMsg?.attachmentUrl) {
+            triggerMediaDownload(
+              actionPanelMsg.attachmentUrl,
+              getChatDownloadFilename(actionPanelMsg)
+            );
+          }
+        }}
+        onTogglePin={() => {
+          if (actionPanelMsg && activeShopId) {
+            void togglePinChatMessage(
+              activeShopId,
+              actionPanelMsg.id,
+              !actionPanelMsg.pinned
+            );
+          }
+        }}
+        onSelect={() => {
+          if (actionPanelMsg) {
+            enterSelectModeWith(actionPanelMsg.id);
+          }
+        }}
+        onEdit={() => {
+          if (actionPanelMsg) {
+            openEditMessage(actionPanelMsg);
+          }
+        }}
+        onDelete={() => {
+          if (actionPanelMsg) {
+            setDeletingMsg(actionPanelMsg);
+          }
+        }}
+      />
+
       {/* Delete Message Confirmation */}
       <ConfirmDeleteModal
         open={Boolean(deletingMsg)}
@@ -1148,6 +1374,25 @@ function ShopMessagesViewInner({ onBack }: { onBack?: () => void }) {
           if (deletingMsg && activeShopId) {
             await deleteChatMessage(activeShopId, deletingMsg.id);
           }
+        }}
+      />
+
+      {/* Bulk Delete Selected Messages Confirmation */}
+      <ConfirmDeleteModal
+        open={bulkDeleteConfirmOpen}
+        title={`Delete ${deletableSelectedMessages.length} Message${
+          deletableSelectedMessages.length === 1 ? '' : 's'
+        }`}
+        description="This permanently removes your selected messages (text, voice notes, and images) from this conversation."
+        confirmLabel="Delete Selected"
+        onCancel={() => setBulkDeleteConfirmOpen(false)}
+        onConfirm={async () => {
+          if (!activeShopId) return;
+          for (const msg of deletableSelectedMessages) {
+            await deleteChatMessage(activeShopId, msg.id);
+          }
+          setBulkDeleteConfirmOpen(false);
+          exitSelectMode();
         }}
       />
     </div>

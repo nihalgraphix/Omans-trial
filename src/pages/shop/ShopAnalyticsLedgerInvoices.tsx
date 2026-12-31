@@ -11,7 +11,7 @@ import {
   XAxis,
   YAxis,
 } from 'recharts';
-import { CheckCircle2, Clock, Download, Eye, FileText, Plus, Wallet } from 'lucide-react';
+import { CheckCircle2, Clock, Download, Eye, FileText, Plus, Printer, Wallet } from 'lucide-react';
 import { useApp } from '../../contexts/AppContext';
 import { formatCurrency } from '../../utils/accounting';
 import { generateOrderInvoicePdf } from '../../utils/pdf';
@@ -398,11 +398,19 @@ export function ShopDuesView({ onNavigate }: { onNavigate?: (tab: string) => voi
                   </button>
                   <button
                     type="button"
+                    onClick={() => generateOrderInvoicePdf(ord, settings, currentUser, 'print')}
+                    className="inline-flex items-center gap-1.5 px-3 py-2 min-h-[38px] text-xs font-medium rounded-xl border border-[#E9EBEF] dark:border-[#30333A]"
+                  >
+                    <Printer className="w-3.5 h-3.5" />
+                    <span>Print Bill</span>
+                  </button>
+                  <button
+                    type="button"
                     onClick={() => generateOrderInvoicePdf(ord, settings, currentUser, 'download')}
                     className="inline-flex items-center gap-1.5 px-3.5 py-2 min-h-[38px] text-xs font-semibold rounded-xl bg-[var(--accent)] text-[var(--accent-foreground)]"
                   >
                     <Download className="w-3.5 h-3.5" />
-                    <span>Invoice PDF</span>
+                    <span>Download Bill</span>
                   </button>
                 </div>
               </article>
@@ -466,6 +474,14 @@ export function ShopInvoicesView() {
                     </button>
                     <button
                       type="button"
+                      onClick={() => generateOrderInvoicePdf(ord, settings, currentUser, 'print')}
+                      className="inline-flex items-center gap-1.5 px-3.5 py-2 min-h-[36px] text-xs font-semibold rounded-full bg-[#F4F5F6] dark:bg-[#2A2E37] text-[#0B0B0D] dark:text-white"
+                    >
+                      <Printer className="w-3.5 h-3.5" />
+                      Print
+                    </button>
+                    <button
+                      type="button"
                       onClick={() => generateOrderInvoicePdf(ord, settings, currentUser, 'download')}
                       className="inline-flex items-center gap-1.5 px-4 py-2 min-h-[36px] text-xs font-semibold rounded-full bg-[var(--accent)] text-[var(--accent-foreground)] hover:opacity-90 transition-opacity"
                     >
@@ -514,6 +530,14 @@ export function ShopInvoicesView() {
                           >
                             <Eye className="w-3.5 h-3.5" />
                             Preview
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => generateOrderInvoicePdf(ord, settings, currentUser, 'print')}
+                            className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs rounded-xl border border-[#E9EBEF] dark:border-[#30333A]"
+                          >
+                            <Printer className="w-3.5 h-3.5" />
+                            Print
                           </button>
                           <button
                             type="button"
