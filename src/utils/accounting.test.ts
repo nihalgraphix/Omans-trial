@@ -10,6 +10,7 @@ import {
   getOrderPaymentCollectionState,
   getUnconfirmedCollectionOrders,
   hasDuplicateIdempotencyKey,
+  setOrderCashReceived,
 } from './accounting';
 import type { Expense, OfflineSale, Order, PaymentRecord, ShopLedgerEntry } from '../types';
 
@@ -206,3 +207,33 @@ test('classifies order payment collection into Not Completed, Pending Payment, a
   assert.equal(snapshot[0].quantity, 4);
   assert.equal(snapshot[0].lineTotal, 5000);
 });
+
+test('setOrderCashReceived replaces total cash received instead of adding onto previous amount', () => {
+  const increased = setOrderCashReceived({ grandTotal: 10000, cashReceived: 4000 }, 7500);
+  assert.equal(increased.cashReceived, 7500);
+  assert.equal(increased.outstandingBalance, 2500);
+  assert.equal(increased.paymentStatus, 'Partial');
+  assert.equal(increased.delta, 3500);
+
+  const reduced = setOrderCashReceived({ grandTotal: 10000, cashReceived: 7500 }, 3000);
+  assert.equal(reduced.cashReceived, 3000);
+  assert.equal(reduced.outstandingBalance, 7000);
+  assert.equal(reduced.paymentStatus, 'Partial');
+  assert.equal(reduced.delta, -4500);
+
+  const full = setOrderCashReceived({ grandTotal: 10000, cashReceived: 3000 }, 10000);
+  assert.equal(full.cashReceived, 10000);
+  assert.equal(full.outstandingBalance, 0);
+  assert.equal(full.paymentStatus, 'Paid');
+  assert.equal(full.delta, 7000);
+
+  const cleared = setOrderCashReceived({ grandTotal: 10000, cashReceived: 3000 }, 0);
+  assert.equal(cleared.cashReceived, 0);
+  assert.equal(cleared.outstandingBalance, 10000);
+  assert.equal(cleared.paymentStatus, 'Unpaid');
+  assert.equal(cleared.delta, -3000);
+
+  assert.throws(() => setOrderCashReceived({ grandTotal: 10000, cashReceived: 4000 }, 10500));
+  assert.throws(() => setOrderCashReceived({ grandTotal: 10000, cashReceived: 4000 }, -10));
+});
+

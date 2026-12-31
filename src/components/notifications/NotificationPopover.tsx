@@ -101,6 +101,19 @@ export function NotificationPopover({
     [notifications]
   );
 
+  useEffect(() => {
+    const syncPermission = () => {
+      setOsNotifPermission(getBrowserNotificationPermission());
+    };
+    if (open) syncPermission();
+    window.addEventListener('focus', syncPermission);
+    document.addEventListener('visibilitychange', syncPermission);
+    return () => {
+      window.removeEventListener('focus', syncPermission);
+      document.removeEventListener('visibilitychange', syncPermission);
+    };
+  }, [open]);
+
   // Trigger smooth bounce animation when a real-time order notification arrives
   useEffect(() => {
     if (!notificationsHydrated) {

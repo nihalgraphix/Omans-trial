@@ -53,6 +53,7 @@ import { filterCustomHeroSlides } from '../utils/heroSlides';
 import { togglePollVoteMap, toggleReactionMap } from '../utils/chatUtils';
 import {
   applyOfflineDueCollection,
+  setOfflineSaleCashReceived,
   validateAndBuildOfflineSaleItems,
 } from '../utils/offlineSales';
 import {
@@ -104,13 +105,17 @@ import {
   primeAudioContext,
 } from '../utils/soundFeedback';
 import {
+  collectNewlyArrivedMessageAlerts,
   collectNewlyArrivedNotifications,
   computeUnreadBadgeCount,
   evaluateNotificationDelivery,
   shouldSurfaceNotificationToUser,
+  shouldTriggerOsAlertForToast,
+  showPwaOsAlert,
   showPwaOsNotification,
   syncNavigatorAppBadge,
 } from '../utils/pwaNotifications';
+import { buildExecutiveLowStockDigest } from '../utils/lowStockAlerts';
 import {
   resolveNotificationDestination,
   resolveNotificationToastType,
@@ -175,6 +180,7 @@ import {
   getOrderPaymentCollectionState,
   hasDuplicateIdempotencyKey,
   roundMoney,
+  setOrderCashReceived,
 } from '../utils/accounting';
 import {
   applyReturnToStock,
@@ -376,6 +382,15 @@ export interface AppContextValue {
     notes?: string;
     idempotencyKey?: string;
   }) => Promise<boolean>;
+  updateOrderCashReceived: (params: {
+    shopId: string;
+    orderId: string;
+    totalCashReceived: number;
+    method: PaymentMethod;
+    collectedBy?: string;
+    notes?: string;
+    idempotencyKey?: string;
+  }) => Promise<boolean>;
   updatePaymentRecord: (
     paymentId: string,
     shopId: string,
@@ -438,6 +453,13 @@ export interface AppContextValue {
   recordOfflineSaleCollection: (params: {
     saleId: string;
     amount: number;
+    method?: string;
+    collectedBy?: string;
+    notes?: string;
+  }) => Promise<boolean>;
+  updateOfflineSaleCashReceived: (params: {
+    saleId: string;
+    totalCashReceived: number;
     method?: string;
     collectedBy?: string;
     notes?: string;
@@ -579,6 +601,8 @@ export interface AppContextValue {
       title?: string;
       durationMs?: number;
       notificationId?: string;
+      bounce?: boolean;
+      osAlert?: boolean;
       onClick?: () => void;
     }
   ) => void;
@@ -642,6 +666,13 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const [notificationsHydrated, setNotificationsHydrated] = useState(false);
   const knownNotifIdsRef = useRef<Set<string>>(new Set());
   const notifBaselineReadyRef = useRef(false);
+  const prevConvUnreadRef = useRef<Record<string, number>>({});
+  const convBaselineReadyRef = useRef(false);
+  const baseDocumentTitleRef = useRef<string>(
+    typeof document !== 'undefined' && document.title
+      ? document.title.replace(/^\(\d+\+?\)\s+/, '').trim()
+      : "Oman's — Foods & Beverages & Business Management"
+  );
   const [auditLogs, setAuditLogs] = useState<AuditLog[]>([]);
   const [activeConvSub, setActiveConvSub] = useState<string | null>(null);
   const suppressNextBrandCacheRef = useRef(false);
@@ -679,6 +710,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         durationMs?: number;
         notificationId?: string;
         bounce?: boolean;
+        osAlert?: boolean;
         onClick?: () => void;
       }
     ) => {
@@ -704,6 +736,24 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
           },
         ];
       });
+
+      if (
+        typeof document !== 'undefined' &&
+        shouldTriggerOsAlertForToast({
+          type,
+          hasNotificationId: Boolean(options?.notificationId),
+          explicitOsAlert: options?.osAlert,
+          isDocumentHidden: document.visibilityState === 'hidden',
+        })
+      ) {
+        void showPwaOsAlert({
+          id,
+          title: options?.title || "Oman's Foods & Beverages",
+          body: message,
+          tag: `omans-toast-${type}-${id}`,
+          urgent: type === 'error' || type === 'warning',
+        });
+      }
     },
     []
   );
@@ -733,7 +783,9 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     setNotificationsHydrated(false);
     knownNotifIdsRef.current = new Set();
     notifBaselineReadyRef.current = false;
-    void syncNavigatorAppBadge(0);
+    prevConvUnreadRef.current = {};
+    convBaselineReadyRef.current = false;
+    void syncNavigatorAppBadge(0, baseDocumentTitleRef.current);
     setAuditLogs([]);
     setCart([]);
     setActiveConvSub(null);
@@ -1835,10 +1887,10 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     auditLogs,
   ]);
 
-  // Sync PWA App Badge Bubble + Dispatch Real-Time OS Notifications
+  // Sync PWA App Badge Bubble + Tab Title + Dispatch Real-Time OS Notifications & Alerts
   useEffect(() => {
     if (!authReady || !firebaseUid || !currentUser || pendingVerificationEmail) {
-      void syncNavigatorAppBadge(0);
+      void syncNavigatorAppBadge(0, baseDocumentTitleRef.current);
       return;
     }
 
@@ -1847,65 +1899,125 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       ? conversations.reduce((sum, c) => sum + (Number(c.unreadByAdmin) || 0), 0)
       : conversations.reduce((sum, c) => sum + (Number(c.unreadByShop) || 0), 0);
 
-    const totalBadge = computeUnreadBadgeCount({ unreadNotifications, unreadMessages });
-    void syncNavigatorAppBadge(totalBadge);
+    const activeAlerts =
+      isSuperAdmin &&
+      isStorefrontStockEnforced(settings) &&
+      settings.notificationSettings?.inventory !== false
+        ? buildExecutiveLowStockDigest(products, settings.lowStockConfig, 8).totalAlertItems
+        : 0;
 
-    if (!notificationsHydrated) return;
+    const totalBadge = computeUnreadBadgeCount({
+      unreadNotifications,
+      unreadMessages,
+      activeAlerts,
+    });
+    void syncNavigatorAppBadge(totalBadge, baseDocumentTitleRef.current);
 
-    const { newUnread, nextKnownIds } = collectNewlyArrivedNotifications(
-      knownNotifIdsRef.current,
-      notifications,
-      notifBaselineReadyRef.current,
-      { maxAgeMs: 10 * 60 * 1000 }
-    );
-    knownNotifIdsRef.current = nextKnownIds;
+    const handleResyncBadge = () => {
+      void syncNavigatorAppBadge(totalBadge, baseDocumentTitleRef.current);
+    };
+    window.addEventListener('focus', handleResyncBadge);
+    document.addEventListener('visibilitychange', handleResyncBadge);
 
-    if (!notifBaselineReadyRef.current) {
-      notifBaselineReadyRef.current = true;
-      return;
+    // Real-time OS alert when unread chat message counters increase
+    if (conversations.length > 0 || convBaselineReadyRef.current) {
+      const { alerts: messageAlerts, nextCounts } = collectNewlyArrivedMessageAlerts(
+        prevConvUnreadRef.current,
+        conversations,
+        isSuperAdmin,
+        convBaselineReadyRef.current
+      );
+      prevConvUnreadRef.current = nextCounts;
+      if (!convBaselineReadyRef.current) {
+        convBaselineReadyRef.current = true;
+      } else {
+        const chatAllowed = isSuperAdmin
+          ? settings.notificationSettings?.chat !== false &&
+            settings.notificationSettings?.osPushEnabled !== false
+          : currentUser.notifyChat !== false;
+        if (chatAllowed) {
+          for (const msgAlert of messageAlerts.slice(0, 2)) {
+            void showPwaOsAlert({
+              id: `msg-${msgAlert.shopId}-${msgAlert.unreadCount}`,
+              title: `New message · ${msgAlert.shopName}`,
+              body: msgAlert.preview,
+              tag: `omans-chat-${msgAlert.shopId}`,
+              tab: 'messages',
+              chatShopId: msgAlert.shopId,
+              urgent: true,
+            });
+          }
+        }
+      }
     }
 
-    for (const notif of newUnread.slice(0, 3)) {
-      if (!shouldSurfaceNotificationToUser(notif, currentUser)) continue;
-      const delivery = isSuperAdmin
-        ? evaluateNotificationDelivery(notif, settings.notificationSettings)
-        : { showToast: true, showOsPush: true };
-      if (!delivery.showToast && !delivery.showOsPush) continue;
+    if (notificationsHydrated) {
+      const { newUnread, nextKnownIds } = collectNewlyArrivedNotifications(
+        knownNotifIdsRef.current,
+        notifications,
+        notifBaselineReadyRef.current,
+        { maxAgeMs: 60 * 60 * 1000 }
+      );
+      knownNotifIdsRef.current = nextKnownIds;
 
-      const destination = resolveNotificationDestination(notif, isSuperAdmin);
-      const toastType = resolveNotificationToastType(notif);
-      const isOrderNotif = notif.category === 'order';
-      if (isOrderNotif && typeof window !== 'undefined') {
-        window.dispatchEvent(
-          new CustomEvent('omans:order-notification-arrived', {
-            detail: { id: notif.id, orderId: notif.referenceId || null },
-          })
-        );
-      }
-      if (delivery.showToast) {
-        notifyToast(toastType, notif.body || 'New update received', {
-          title: notif.title || "Oman's Foods & Beverages",
-          durationMs: 6000,
-          notificationId: notif.id,
-          bounce: isOrderNotif,
-          onClick: () => {
-            void markNotificationReadRef.current(notif.id);
+      if (!notifBaselineReadyRef.current) {
+        notifBaselineReadyRef.current = true;
+      } else {
+        for (const notif of newUnread.slice(0, 3)) {
+          if (!shouldSurfaceNotificationToUser(notif, currentUser)) continue;
+          const delivery = isSuperAdmin
+            ? evaluateNotificationDelivery(notif, settings.notificationSettings)
+            : { showToast: true, showOsPush: true };
+          if (!delivery.showToast && !delivery.showOsPush) continue;
+
+          const destination = resolveNotificationDestination(notif, isSuperAdmin);
+          const toastType = resolveNotificationToastType(notif);
+          const isOrderNotif = notif.category === 'order';
+          if (isOrderNotif && typeof window !== 'undefined') {
             window.dispatchEvent(
-              new CustomEvent('omans:open-notification', {
-                detail: {
-                  tab: destination.tab,
-                  chatShopId: destination.chatShopId || null,
-                  notificationId: notif.id,
-                },
+              new CustomEvent('omans:order-notification-arrived', {
+                detail: { id: notif.id, orderId: notif.referenceId || null },
               })
             );
-          },
-        });
-      }
-      if (delivery.showOsPush) {
-        void showPwaOsNotification(notif, isSuperAdmin);
+          }
+          if (delivery.showToast) {
+            notifyToast(toastType, notif.body || 'New update received', {
+              title: notif.title || "Oman's Foods & Beverages",
+              durationMs: 6000,
+              notificationId: notif.id,
+              bounce: isOrderNotif,
+              onClick: () => {
+                void markNotificationReadRef.current(notif.id);
+                window.dispatchEvent(
+                  new CustomEvent('omans:open-notification', {
+                    detail: {
+                      tab: destination.tab,
+                      chatShopId: destination.chatShopId || null,
+                      notificationId: notif.id,
+                    },
+                  })
+                );
+              },
+            });
+          }
+          if (delivery.showOsPush) {
+            void showPwaOsNotification(notif, isSuperAdmin, {
+              urgent:
+                isOrderNotif ||
+                notif.category === 'inventory' ||
+                notif.category === 'payment' ||
+                toastType === 'warning' ||
+                toastType === 'error',
+            });
+          }
+        }
       }
     }
+
+    return () => {
+      window.removeEventListener('focus', handleResyncBadge);
+      document.removeEventListener('visibilitychange', handleResyncBadge);
+    };
   }, [
     authReady,
     firebaseUid,
@@ -1915,8 +2027,9 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     notifications,
     notificationsHydrated,
     conversations,
+    products,
+    settings,
     notifyToast,
-    settings.notificationSettings,
   ]);
 
   // Active Per-User Chat Messages Subcollection Listener (for Admin thread switching & explicit shop view)
@@ -3142,6 +3255,200 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     [settings.currencySymbol, appendAudit, currentUser, isSuperAdmin, notifyToast, orders, payments, users]
   );
 
+  // --- Direct-set Order Cash Received (replaces previous total instead of adding) ---
+  const updateOrderCashReceived = useCallback(
+    async (params: {
+      shopId: string;
+      orderId: string;
+      totalCashReceived: number;
+      method: PaymentMethod;
+      collectedBy?: string;
+      notes?: string;
+      idempotencyKey?: string;
+    }): Promise<boolean> => {
+      if (!isSuperAdmin || !currentUser) return false;
+      const order = orders.find((o) => o.id === params.orderId);
+      if (!order) {
+        notifyToast('error', 'Order record not found.');
+        return false;
+      }
+
+      const prevReceived = roundMoney(Math.min(order.grandTotal, Math.max(0, Number(order.cashReceived) || 0)));
+      let updatedOrderPatch: {
+        cashReceived: number;
+        outstandingBalance: number;
+        paymentStatus: 'Unpaid' | 'Partial' | 'Paid';
+        delta: number;
+      };
+      try {
+        updatedOrderPatch = setOrderCashReceived(order, params.totalCashReceived);
+      } catch (err) {
+        notifyToast('error', err instanceof Error ? err.message : 'Invalid cash received amount.');
+        return false;
+      }
+
+      if (Math.abs(updatedOrderPatch.delta) <= 0.009) {
+        notifyToast('info', 'Cash received is already set to this amount.');
+        return false;
+      }
+
+      const shop = users.find((u) => u.uid === params.shopId);
+      const now = new Date().toISOString();
+      const collectionState = getOrderPaymentCollectionState({
+        grandTotal: order.grandTotal,
+        cashReceived: updatedOrderPatch.cashReceived,
+      });
+      const receiptNumber = `RCP-${Math.floor(5100 + Math.random() * 4800)}`;
+      const nextOrderDoc: Order = stripUndefined({
+        ...order,
+        cashReceived: updatedOrderPatch.cashReceived,
+        outstandingBalance: updatedOrderPatch.outstandingBalance,
+        paymentStatus: updatedOrderPatch.paymentStatus,
+        updatedAt: now,
+      });
+
+      const autoNote = `Cash received updated from ${settings.currencySymbol}${prevReceived.toLocaleString('en-IN')} to ${settings.currencySymbol}${updatedOrderPatch.cashReceived.toLocaleString('en-IN')}`;
+      const finalNotes = params.notes?.trim() ? `${params.notes.trim()} (${autoNote})` : autoNote;
+
+      try {
+        const batch = writeBatch(db);
+        if (updatedOrderPatch.delta > 0) {
+          const idemKey = params.idempotencyKey || makeId('idem');
+          if (hasDuplicateIdempotencyKey(payments, idemKey)) {
+            notifyToast('info', 'Payment update already recorded (duplicate prevented).');
+            return false;
+          }
+          const paymentDoc: PaymentRecord = stripUndefined({
+            id: makeId('pay'),
+            receiptNumber,
+            shopId: params.shopId,
+            shopName: shop?.shopName || shop?.fullName || order.shopName || 'Shop',
+            orderId: order.id,
+            orderNumber: order.orderNumber,
+            items: buildPaymentRecordItems(order.items),
+            orderTotal: roundMoney(order.grandTotal),
+            cumulativeCashReceived: updatedOrderPatch.cashReceived,
+            remainingBalance: updatedOrderPatch.outstandingBalance,
+            collectionStatus: collectionState.status,
+            amount: updatedOrderPatch.delta,
+            method: params.method,
+            source: 'online' as const,
+            collectedBy: params.collectedBy?.trim() || currentUser.fullName,
+            notes: finalNotes,
+            idempotencyKey: idemKey,
+            createdAt: now,
+          });
+          const ledgerEntry: ShopLedgerEntry = {
+            id: makeId('led'),
+            shopId: params.shopId,
+            shopName: paymentDoc.shopName,
+            entryType: 'cash_credit',
+            referenceId: receiptNumber,
+            description: `Cash Received updated to ${settings.currencySymbol}${updatedOrderPatch.cashReceived} for ${order.orderNumber} (${collectionState.status})`,
+            debit: 0,
+            credit: updatedOrderPatch.delta,
+            createdAt: now,
+          };
+          batch.set(doc(db, 'users', params.shopId, 'payments', paymentDoc.id), paymentDoc);
+          batch.set(doc(db, 'users', params.shopId, 'ledgers', ledgerEntry.id), ledgerEntry);
+        } else {
+          // Admin lowered total cash received: trim/remove newest linked payment records so ledgers stay exact
+          let toReduce = roundMoney(Math.abs(updatedOrderPatch.delta));
+          const linkedPayments = payments
+            .filter((p) => p.orderId === order.id && p.shopId === params.shopId)
+            .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
+
+          for (const p of linkedPayments) {
+            if (toReduce <= 0.009) break;
+            const linkedLedgers = shopLedgers.filter(
+              (l) => l.shopId === params.shopId && l.entryType === 'cash_credit' && l.referenceId === p.receiptNumber
+            );
+            if (p.amount <= toReduce + 0.009) {
+              toReduce = roundMoney(Math.max(0, toReduce - p.amount));
+              batch.delete(doc(db, 'users', params.shopId, 'payments', p.id));
+              linkedLedgers.forEach((l) => batch.delete(doc(db, 'users', params.shopId, 'ledgers', l.id)));
+            } else {
+              const reducedAmt = roundMoney(p.amount - toReduce);
+              const updatedPay = stripUndefined({
+                ...p,
+                amount: reducedAmt,
+                cumulativeCashReceived: updatedOrderPatch.cashReceived,
+                remainingBalance: updatedOrderPatch.outstandingBalance,
+                collectionStatus: collectionState.status,
+                notes: p.notes ? `${p.notes} (${autoNote})` : autoNote,
+              });
+              batch.set(doc(db, 'users', params.shopId, 'payments', p.id), updatedPay);
+              if (linkedLedgers[0]) {
+                batch.set(doc(db, 'users', params.shopId, 'ledgers', linkedLedgers[0].id), {
+                  ...linkedLedgers[0],
+                  credit: reducedAmt,
+                });
+              }
+              toReduce = 0;
+            }
+          }
+
+          if (toReduce > 0.01) {
+            const adjEntry: ShopLedgerEntry = {
+              id: makeId('led'),
+              shopId: params.shopId,
+              shopName: shop?.shopName || shop?.fullName || order.shopName || 'Shop',
+              entryType: 'manual_correction',
+              referenceId: order.orderNumber,
+              description: `${autoNote} for ${order.orderNumber}`,
+              debit: toReduce,
+              credit: 0,
+              createdAt: now,
+            };
+            batch.set(doc(db, 'users', params.shopId, 'ledgers', adjEntry.id), adjEntry);
+          }
+        }
+
+        const shopNotif: AppNotification = {
+          id: makeId('notif'),
+          recipientUid: params.shopId,
+          recipientRole: 'shop',
+          title: `Payment ${collectionState.status} (${order.orderNumber})`,
+          body: collectionState.isFullyConfirmed
+            ? `Total cash received for ${order.orderNumber} updated to ${settings.currencySymbol}${updatedOrderPatch.cashReceived.toLocaleString('en-IN')}. Order is now Completed.`
+            : `Total cash received for ${order.orderNumber} updated to ${settings.currencySymbol}${updatedOrderPatch.cashReceived.toLocaleString('en-IN')}. Pending balance: ${settings.currencySymbol}${collectionState.remaining.toLocaleString('en-IN')}.`,
+          category: 'payment',
+          referenceId: order.id,
+          read: false,
+          createdAt: now,
+        };
+
+        batch.set(doc(db, 'users', params.shopId, 'notifications', shopNotif.id), shopNotif);
+        batch.update(doc(db, 'users', params.shopId, 'orders', order.id), {
+          cashReceived: updatedOrderPatch.cashReceived,
+          outstandingBalance: updatedOrderPatch.outstandingBalance,
+          paymentStatus: updatedOrderPatch.paymentStatus,
+          updatedAt: now,
+        });
+        batch.set(doc(db, 'adminOrders', order.id), nextOrderDoc);
+        await batch.commit();
+      } catch (err) {
+        handleFirestoreError(err, OperationType.WRITE, `users/${params.shopId}/orders/${order.id}`);
+        return false;
+      }
+
+      await appendAudit(
+        updatedOrderPatch.delta > 0 ? 'PAYMENT_RECORDED' : 'PAYMENT_EDITED',
+        'Payment',
+        `${order.orderNumber}: ${autoNote} [${collectionState.status}]`,
+        order.id
+      );
+      notifyToast(
+        'success',
+        collectionState.isFullyConfirmed
+          ? `${order.orderNumber} cash received set to ${settings.currencySymbol}${updatedOrderPatch.cashReceived.toLocaleString('en-IN')} — Completed.`
+          : `${order.orderNumber} cash received set to ${settings.currencySymbol}${updatedOrderPatch.cashReceived.toLocaleString('en-IN')} · Due ${settings.currencySymbol}${collectionState.remaining.toLocaleString('en-IN')}.`
+      );
+      return true;
+    },
+    [appendAudit, currentUser, isSuperAdmin, notifyToast, orders, payments, settings.currencySymbol, shopLedgers, users]
+  );
+
   const addManualLedgerAdjustment = useCallback(
     async (params: {
       shopId: string;
@@ -3643,6 +3950,68 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
           result.outstandingBalance <= 0.01
             ? `Full offline due settled for ${existing.customerName} (${result.entry.receiptNumber}).`
             : `Collected ${settings.currencySymbol}${result.entry.amount} from ${existing.customerName}. Remaining due: ${settings.currencySymbol}${result.outstandingBalance}.`
+        );
+        return true;
+      } catch (err) {
+        handleFirestoreError(err, OperationType.UPDATE, `offlineSales/${existing.id}`);
+        return false;
+      }
+    },
+    [appendAudit, currentUser?.fullName, isSuperAdmin, notifyToast, offlineSales, settings.currencySymbol]
+  );
+
+  const updateOfflineSaleCashReceived = useCallback(
+    async (params: {
+      saleId: string;
+      totalCashReceived: number;
+      method?: string;
+      collectedBy?: string;
+      notes?: string;
+    }): Promise<boolean> => {
+      if (!isSuperAdmin) return false;
+      const existing = offlineSales.find((s) => s.id === params.saleId);
+      if (!existing) {
+        notifyToast('error', 'Offline sale record not found.');
+        return false;
+      }
+
+      const now = new Date().toISOString();
+      const result = setOfflineSaleCashReceived(existing, params.totalCashReceived, {
+        id: makeId('ofc'),
+        receiptNumber: `OFC-${Math.floor(1000 + Math.random() * 8999)}`,
+        method: params.method || 'Offline Cash Collection',
+        collectedBy: params.collectedBy?.trim() || currentUser?.fullName || 'Executive Admin',
+        notes: params.notes,
+        createdAt: now,
+      });
+
+      if (!result.valid) {
+        notifyToast(result.error === 'Cash received amount is unchanged.' ? 'info' : 'error', result.error);
+        return false;
+      }
+
+      try {
+        await updateDoc(
+          doc(db, 'offlineSales', existing.id),
+          stripUndefined({
+            cashReceived: result.cashReceived,
+            outstandingBalance: result.outstandingBalance,
+            paymentStatus: result.paymentStatus,
+            collectionHistory: result.collectionHistory,
+            updatedAt: now,
+          })
+        );
+        await appendAudit(
+          'OFFLINE_DUE_UPDATED',
+          'OfflineSale',
+          `Set cash received to ${settings.currencySymbol}${result.cashReceived} (change ${result.delta >= 0 ? '+' : ''}${settings.currencySymbol}${result.delta}) on ${existing.transactionId} (${existing.customerName})`,
+          existing.id
+        );
+        notifyToast(
+          'success',
+          result.outstandingBalance <= 0.01
+            ? `Cash received set to ${settings.currencySymbol}${result.cashReceived} — ${existing.customerName} fully settled.`
+            : `Cash received set to ${settings.currencySymbol}${result.cashReceived} for ${existing.customerName}. Remaining due: ${settings.currencySymbol}${result.outstandingBalance}.`
         );
         return true;
       } catch (err) {
@@ -5975,6 +6344,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     adminEditOrder,
     adminDeleteOrder,
     recordCashPayment,
+    updateOrderCashReceived,
     updatePaymentRecord,
     deletePaymentRecord,
     addManualLedgerAdjustment,
@@ -5991,6 +6361,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     deleteCategory,
     createOfflineSale,
     recordOfflineSaleCollection,
+    updateOfflineSaleCashReceived,
     updateOfflineSale,
     reverseOfflineSale,
     deleteOfflineSale,

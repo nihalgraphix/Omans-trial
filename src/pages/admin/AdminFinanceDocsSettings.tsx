@@ -178,6 +178,7 @@ export function AdminPaymentsView({
     offlineSales,
     settings,
     recordCashPayment,
+    updateOrderCashReceived,
     updatePaymentRecord,
     deletePaymentRecord,
   } = useApp();
@@ -338,7 +339,7 @@ export function AdminPaymentsView({
       const nextOrd = filteredQueueOrders[0];
       const nextState = getOrderPaymentCollectionState(nextOrd);
       setSelectedQueueOrderId(nextOrd.id);
-      setConfirmAmount(String(nextState.remaining));
+      setConfirmAmount(String(nextState.received));
     }
   }, [filteredQueueOrders, selectedQueueOrderId]);
 
@@ -357,19 +358,27 @@ export function AdminPaymentsView({
     [selectedQueueOrder, users]
   );
 
-  // Live preview of what confirming confirmAmount will result in
-  const parsedConfirmAmount = roundMoney(Number(confirmAmount) || 0);
+  // Live preview of setting total cashReceived directly to confirmAmount (replaces previous amount)
+  const parsedConfirmAmount =
+    confirmAmount.trim() === '' ? NaN : roundMoney(Number(confirmAmount));
+  const confirmDelta =
+    selectedQueueState && Number.isFinite(parsedConfirmAmount)
+      ? roundMoney(parsedConfirmAmount - selectedQueueState.received)
+      : 0;
   const projectedState = useMemo(() => {
     if (!selectedQueueOrder || !selectedQueueState) return null;
-    if (parsedConfirmAmount <= 0) return null;
-    if (parsedConfirmAmount > selectedQueueState.remaining + 0.01) {
-      return { error: `Entered amount exceeds remaining balance of ${formatCurrency(selectedQueueState.remaining, sym)}.` };
+    if (!Number.isFinite(parsedConfirmAmount)) return null;
+    if (parsedConfirmAmount < 0) {
+      return { error: 'Cash received amount cannot be negative.' };
     }
-    const nextReceived = roundMoney(selectedQueueState.received + parsedConfirmAmount);
+    if (parsedConfirmAmount > selectedQueueState.total + 0.01) {
+      return { error: `Entered amount exceeds order total of ${formatCurrency(selectedQueueState.total, sym)}.` };
+    }
     return {
+      delta: roundMoney(parsedConfirmAmount - selectedQueueState.received),
       next: getOrderPaymentCollectionState({
         grandTotal: selectedQueueOrder.grandTotal,
-        cashReceived: nextReceived,
+        cashReceived: parsedConfirmAmount,
       }),
     };
   }, [parsedConfirmAmount, selectedQueueOrder, selectedQueueState, sym]);
@@ -464,24 +473,30 @@ export function AdminPaymentsView({
   const handleConfirmSelectedOrderPayment = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!selectedQueueOrder || !selectedQueueState) return;
-    if (parsedConfirmAmount <= 0 || parsedConfirmAmount > selectedQueueState.remaining + 0.01) return;
+    if (
+      !Number.isFinite(parsedConfirmAmount) ||
+      parsedConfirmAmount < 0 ||
+      parsedConfirmAmount > selectedQueueState.total + 0.01 ||
+      Math.abs(confirmDelta) <= 0.009
+    ) {
+      return;
+    }
 
     setConfirmingOrder(true);
     try {
-      const ok = await recordCashPayment({
+      const ok = await updateOrderCashReceived({
         shopId: selectedQueueOrder.shopId,
         orderId: selectedQueueOrder.id,
-        amount: parsedConfirmAmount,
+        totalCashReceived: parsedConfirmAmount,
         method: confirmMethod,
         collectedBy: confirmCollectedBy.trim() || undefined,
         notes: confirmNotes.trim() || undefined,
         idempotencyKey: `pay-${selectedQueueOrder.shopId}-${selectedQueueOrder.id}-${Date.now()}`,
       });
       if (ok) {
-        const remainingAfter = roundMoney(Math.max(0, selectedQueueState.remaining - parsedConfirmAmount));
         setConfirmNotes('');
-        if (remainingAfter > 0.01) {
-          setConfirmAmount(String(remainingAfter));
+        if (parsedConfirmAmount < selectedQueueState.total - 0.01) {
+          setConfirmAmount(String(parsedConfirmAmount));
         } else {
           setConfirmAmount('');
         }
@@ -497,15 +512,24 @@ export function AdminPaymentsView({
     if (!targetShopId) return;
     setSubmitting(true);
     try {
-      const ok = await recordCashPayment({
-        shopId: targetShopId,
-        orderId: orderId || undefined,
-        amount: Number(amount),
-        method,
-        collectedBy: collectedBy.trim() || undefined,
-        notes: notes.trim() || undefined,
-        idempotencyKey: `pay-${targetShopId}-${orderId || 'acct'}-${Date.now()}`,
-      });
+      const ok = orderId
+        ? await updateOrderCashReceived({
+            shopId: targetShopId,
+            orderId,
+            totalCashReceived: Number(amount),
+            method,
+            collectedBy: collectedBy.trim() || undefined,
+            notes: notes.trim() || undefined,
+            idempotencyKey: `pay-${targetShopId}-${orderId}-${Date.now()}`,
+          })
+        : await recordCashPayment({
+            shopId: targetShopId,
+            amount: Number(amount),
+            method,
+            collectedBy: collectedBy.trim() || undefined,
+            notes: notes.trim() || undefined,
+            idempotencyKey: `pay-${targetShopId}-acct-${Date.now()}`,
+          });
       if (ok) {
         setModalOpen(false);
         setAmount('');
@@ -786,7 +810,7 @@ export function AdminPaymentsView({
                   const found = filteredQueueOrders.find((o) => o.id === nextId);
                   if (found) {
                     const st = getOrderPaymentCollectionState(found);
-                    setConfirmAmount(String(st.remaining));
+                    setConfirmAmount(String(st.received));
                   }
                 }}
                 className="w-full px-4 py-3 text-sm font-medium rounded-xl border border-[#E9EBEF] dark:border-[#30333A] bg-white dark:bg-[#101114] focus:outline-none focus:border-[var(--accent)]"
@@ -982,42 +1006,42 @@ export function AdminPaymentsView({
                     <div>
                       <h3 className="text-sm font-semibold">Confirm Payment for {selectedQueueOrder.orderNumber}</h3>
                       <p className="text-xs text-[#858B95] mt-0.5">
-                        Enter the exact cash amount received. Lower amounts save as <strong>Pending Payment</strong>; matching the remaining due marks it <strong>Completed</strong>.
+                        Edit the total cash received for this order (replaces previous amount instead of adding). Matching the order total marks it <strong>Completed</strong>.
                       </p>
                     </div>
 
                     <div>
                       <div className="flex items-center justify-between mb-1">
                         <label htmlFor="confirm-amount-input" className="text-xs font-medium text-[#858B95]">
-                          Amount Received ({sym}) *
+                          Cash Received ({sym}) *
                         </label>
                         <div className="flex items-center gap-1.5">
                           <button
                             type="button"
-                            onClick={() => setConfirmAmount(String(roundMoney(selectedQueueState.remaining / 2)))}
+                            onClick={() => setConfirmAmount(String(roundMoney(selectedQueueState.total / 2)))}
                             className="px-2 py-0.5 rounded-md text-[11px] font-medium border border-[#E9EBEF] dark:border-[#30333A] text-[#858B95] hover:text-[var(--accent)]"
                           >
                             50%
                           </button>
                           <button
                             type="button"
-                            onClick={() => setConfirmAmount(String(selectedQueueState.remaining))}
+                            onClick={() => setConfirmAmount(String(selectedQueueState.total))}
                             className="px-2 py-0.5 rounded-md text-[11px] font-semibold bg-[var(--accent-soft)] text-[var(--accent)]"
                           >
-                            Full Due ({formatCurrency(selectedQueueState.remaining, sym)})
+                            Full Paid ({formatCurrency(selectedQueueState.total, sym)})
                           </button>
                         </div>
                       </div>
                       <input
                         id="confirm-amount-input"
                         type="number"
-                        min={0.01}
-                        max={selectedQueueState.remaining}
+                        min={0}
+                        max={selectedQueueState.total}
                         step="0.01"
                         required
                         value={confirmAmount}
                         onChange={(e) => setConfirmAmount(e.target.value)}
-                        placeholder={`Up to ${selectedQueueState.remaining}`}
+                        placeholder={`0 to ${selectedQueueState.total}`}
                         className="w-full px-3.5 py-2.5 text-sm font-mono-num font-semibold rounded-xl border border-[#E9EBEF] dark:border-[#30333A] bg-white dark:bg-[#101114]"
                       />
                     </div>
@@ -1027,6 +1051,8 @@ export function AdminPaymentsView({
                         className={`p-3 rounded-xl text-xs border ${
                           'error' in projectedState
                             ? 'bg-red-50 border-red-200 text-red-700 dark:bg-red-500/10 dark:border-red-500/30 dark:text-red-300'
+                            : Math.abs(projectedState.delta) <= 0.009
+                            ? 'bg-[#F7F8FA] border-[#E9EBEF] text-[#858B95] dark:bg-[#101114] dark:border-[#30333A]'
                             : projectedState.next.isFullyConfirmed
                             ? 'bg-emerald-50 border-emerald-200 text-emerald-700 dark:bg-emerald-500/10 dark:border-emerald-500/30 dark:text-emerald-300'
                             : 'bg-amber-50 border-amber-200 text-amber-800 dark:bg-amber-500/10 dark:border-amber-500/30 dark:text-amber-300'
@@ -1034,17 +1060,22 @@ export function AdminPaymentsView({
                       >
                         {'error' in projectedState ? (
                           projectedState.error
+                        ) : Math.abs(projectedState.delta) <= 0.009 ? (
+                          <>
+                            Currently set to <strong>{formatCurrency(selectedQueueState.received, sym)}</strong>. Enter a new total cash received amount to update this due.
+                          </>
                         ) : projectedState.next.isFullyConfirmed ? (
                           <>
-                            Confirming <strong>{formatCurrency(parsedConfirmAmount, sym)}</strong> will mark{' '}
+                            Setting total cash received to <strong>{formatCurrency(parsedConfirmAmount, sym)}</strong> (
+                            <span className="font-mono-num">{projectedState.delta >= 0 ? '+' : ''}{formatCurrency(projectedState.delta, sym)}</span>) will mark{' '}
                             <strong className="font-mono-num">{selectedQueueOrder.orderNumber}</strong> as{' '}
-                            <strong>Completed</strong> and save the full product record below.
+                            <strong>Completed</strong>.
                           </>
                         ) : (
                           <>
-                            Confirming <strong>{formatCurrency(parsedConfirmAmount, sym)}</strong> is lower than the order total — order will show{' '}
-                            <strong>Pending Payment</strong> with{' '}
-                            <strong className="font-mono-num">{formatCurrency(projectedState.next.remaining, sym)}</strong> remaining.
+                            Setting total cash received to <strong>{formatCurrency(parsedConfirmAmount, sym)}</strong> (
+                            <span className="font-mono-num">{projectedState.delta >= 0 ? '+' : ''}{formatCurrency(projectedState.delta, sym)}</span>) leaves{' '}
+                            <strong className="font-mono-num">{formatCurrency(projectedState.next.remaining, sym)}</strong> remaining (<strong>{projectedState.next.status}</strong>).
                           </>
                         )}
                       </div>
@@ -1098,18 +1129,22 @@ export function AdminPaymentsView({
                     type="submit"
                     disabled={
                       confirmingOrder ||
-                      parsedConfirmAmount <= 0 ||
-                      parsedConfirmAmount > selectedQueueState.remaining + 0.01
+                      !Number.isFinite(parsedConfirmAmount) ||
+                      parsedConfirmAmount < 0 ||
+                      parsedConfirmAmount > selectedQueueState.total + 0.01 ||
+                      Math.abs(confirmDelta) <= 0.009
                     }
                     className="w-full py-3 px-4 rounded-xl text-sm font-semibold text-[var(--accent-foreground)] bg-[var(--accent)] hover:opacity-95 disabled:opacity-45 inline-flex items-center justify-center gap-2"
                   >
                     <CheckCircle2 className="w-4 h-4" />
                     <span>
                       {confirmingOrder
-                        ? 'Confirming & Saving...'
+                        ? 'Saving...'
+                        : !Number.isFinite(parsedConfirmAmount)
+                        ? 'Save Cash Received'
                         : projectedState && 'next' in projectedState && projectedState.next?.isFullyConfirmed
-                        ? `Confirm Full Payment (${formatCurrency(parsedConfirmAmount, sym)})`
-                        : `Confirm Partial Payment (${formatCurrency(parsedConfirmAmount, sym)})`}
+                        ? `Save Full Cash Received (${formatCurrency(parsedConfirmAmount, sym)})`
+                        : `Save Cash Received (${formatCurrency(parsedConfirmAmount, sym)})`}
                     </span>
                   </button>
                 </form>
@@ -1760,7 +1795,7 @@ export function AdminPaymentsView({
                 setOrderId(oid);
                 const ord = unpaidOrdersForModalShop.find((o) => o.id === oid);
                 if (ord) {
-                  setAmount(String(getOrderPaymentCollectionState(ord).remaining));
+                  setAmount(String(getOrderPaymentCollectionState(ord).received));
                 }
               }}
               className="w-full px-3.5 py-2.5 text-sm rounded-xl border border-[#E9EBEF] dark:border-[#30333A] bg-white dark:bg-[#101114]"
@@ -1800,16 +1835,24 @@ export function AdminPaymentsView({
 
           <div className="grid grid-cols-2 gap-3">
             <div>
-              <label className="block text-xs font-medium text-[#858B95] mb-1">Cash Amount ({sym})</label>
+              <label className="block text-xs font-medium text-[#858B95] mb-1">
+                {modalSelectedOrder ? `Total Cash Received (${sym})` : `Cash Amount (${sym})`}
+              </label>
               <input
                 type="number"
-                min={0.01}
+                min={modalSelectedOrder ? 0 : 0.01}
+                max={modalSelectedOrder ? modalSelectedOrder.grandTotal : undefined}
                 step="0.01"
                 required
                 value={amount}
                 onChange={(e) => setAmount(e.target.value)}
                 className="w-full px-3.5 py-2.5 text-sm rounded-xl border border-[#E9EBEF] dark:border-[#30333A] bg-white dark:bg-[#101114] font-mono-num"
               />
+              {modalSelectedOrder && (
+                <p className="text-[11px] text-[#858B95] mt-1">
+                  Replaces previous {formatCurrency(modalSelectedOrder.cashReceived, sym)}.
+                </p>
+              )}
             </div>
             <div>
               <label className="block text-xs font-medium text-[#858B95] mb-1">Collection Method</label>

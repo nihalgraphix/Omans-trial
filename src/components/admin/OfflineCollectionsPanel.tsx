@@ -61,7 +61,7 @@ export function OfflineCollectionsPanel({
   calendarFilter: FinanceCalendarValue;
   embedded?: boolean;
 }) {
-  const { offlineSales, settings, recordOfflineSaleCollection } = useApp();
+  const { offlineSales, settings, updateOfflineSaleCashReceived } = useApp();
   const sym = settings.currencySymbol;
 
   const [statusFilter, setStatusFilter] = useState<'with_dues' | 'all' | 'paid'>('with_dues');
@@ -131,9 +131,8 @@ export function OfflineCollectionsPanel({
   }, [activeOfflineSales, statusFilter, search]);
 
   const openCollectModal = (sale: OfflineSale) => {
-    const due = roundMoney(Math.max(0, sale.grandTotal - sale.cashReceived));
     setCollectTarget(sale);
-    setCollectAmount(String(due));
+    setCollectAmount(String(roundMoney(Math.max(0, sale.cashReceived))));
     setCollectMethod('Offline Cash Collection');
     setCollectedBy('');
     setCollectNotes('');
@@ -142,13 +141,15 @@ export function OfflineCollectionsPanel({
   const handleConfirmCollection = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!collectTarget) return;
-    const amt = roundMoney(Number(collectAmount) || 0);
-    if (amt <= 0) return;
+    const rawVal = collectAmount.trim();
+    if (rawVal === '') return;
+    const nextTotal = roundMoney(Number(rawVal));
+    if (!Number.isFinite(nextTotal) || nextTotal < 0) return;
     setSubmitting(true);
     try {
-      const ok = await recordOfflineSaleCollection({
+      const ok = await updateOfflineSaleCashReceived({
         saleId: collectTarget.id,
-        amount: amt,
+        totalCashReceived: nextTotal,
         method: collectMethod,
         collectedBy: collectedBy.trim() || undefined,
         notes: collectNotes.trim() || undefined,
@@ -211,10 +212,24 @@ export function OfflineCollectionsPanel({
     generateOfflineCollectionStatementPdf(data, settings);
   };
 
-  const modalRemaining = collectTarget
-    ? roundMoney(Math.max(0, collectTarget.grandTotal - collectTarget.cashReceived))
+  const modalTotal = collectTarget ? roundMoney(Math.max(0, collectTarget.grandTotal)) : 0;
+  const modalPrevReceived = collectTarget
+    ? roundMoney(Math.min(modalTotal, Math.max(0, collectTarget.cashReceived)))
     : 0;
-  const parsedModalAmount = roundMoney(Number(collectAmount) || 0);
+  const modalRemaining = roundMoney(Math.max(0, modalTotal - modalPrevReceived));
+  const parsedModalAmount =
+    collectAmount.trim() === '' ? NaN : roundMoney(Number(collectAmount));
+  const modalDelta = Number.isFinite(parsedModalAmount)
+    ? roundMoney(parsedModalAmount - modalPrevReceived)
+    : 0;
+  const modalNextDue = Number.isFinite(parsedModalAmount)
+    ? roundMoney(Math.max(0, modalTotal - parsedModalAmount))
+    : modalRemaining;
+  const modalInvalid =
+    !Number.isFinite(parsedModalAmount) ||
+    parsedModalAmount < 0 ||
+    parsedModalAmount > modalTotal + 0.01 ||
+    Math.abs(modalDelta) <= 0.009;
 
   return (
     <div className="space-y-4">
@@ -398,8 +413,15 @@ export function OfflineCollectionsPanel({
                                     <span className="truncate text-[#6B7280] dark:text-[#9CA3AF]">
                                       {entry.receiptNumber} · {new Date(entry.createdAt).toLocaleDateString('en-IN', { day: '2-digit', month: 'short' })}
                                     </span>
-                                    <span className="font-mono-num font-semibold text-emerald-600 dark:text-emerald-400 shrink-0">
-                                      +{formatCurrency(entry.amount, sym)}
+                                    <span
+                                      className={`font-mono-num font-semibold shrink-0 ${
+                                        entry.amount < 0
+                                          ? 'text-amber-600 dark:text-amber-400'
+                                          : 'text-emerald-600 dark:text-emerald-400'
+                                      }`}
+                                    >
+                                      {entry.amount >= 0 ? '+' : ''}
+                                      {formatCurrency(entry.amount, sym)}
                                     </span>
                                   </div>
                                 ))}
@@ -417,7 +439,7 @@ export function OfflineCollectionsPanel({
                         className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl text-xs font-semibold bg-[var(--accent)] text-[var(--accent-foreground)]"
                       >
                         <Banknote className="w-3.5 h-3.5" />
-                        <span>Collect Cash</span>
+                        <span>Update Due</span>
                       </button>
                     ) : (
                       <span className="text-xs font-semibold text-emerald-600 dark:text-emerald-400">Settled</span>
@@ -528,7 +550,7 @@ export function OfflineCollectionsPanel({
                               className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold bg-[var(--accent)] text-[var(--accent-foreground)] hover:opacity-95"
                             >
                               <Banknote className="w-3.5 h-3.5" />
-                              <span>Collect Cash</span>
+                              <span>Update Due</span>
                             </button>
                           ) : (
                             <span className="text-xs font-medium text-emerald-600 dark:text-emerald-400">
@@ -602,8 +624,15 @@ export function OfflineCollectionsPanel({
                                           </div>
                                         )}
                                       </div>
-                                      <div className="font-mono-num font-semibold text-emerald-600 dark:text-emerald-400 shrink-0">
-                                        +{formatCurrency(entry.amount, sym)}
+                                      <div
+                                        className={`font-mono-num font-semibold shrink-0 ${
+                                          entry.amount < 0
+                                            ? 'text-amber-600 dark:text-amber-400'
+                                            : 'text-emerald-600 dark:text-emerald-400'
+                                        }`}
+                                      >
+                                        {entry.amount >= 0 ? '+' : ''}
+                                        {formatCurrency(entry.amount, sym)}
                                       </div>
                                     </div>
                                   ))}
@@ -633,7 +662,7 @@ export function OfflineCollectionsPanel({
       <Modal
         open={Boolean(collectTarget)}
         onClose={() => setCollectTarget(null)}
-        title={collectTarget ? `Collect Offline Due · ${collectTarget.transactionId}` : 'Collect Offline Due'}
+        title={collectTarget ? `Update Offline Due · ${collectTarget.transactionId}` : 'Update Offline Due'}
         subtitle={
           collectTarget
             ? `${collectTarget.customerName}${collectTarget.customerPhone ? ` · ${collectTarget.customerPhone}` : ''}`
@@ -665,24 +694,24 @@ export function OfflineCollectionsPanel({
             </div>
 
             <div>
-              <div className="flex items-center justify-between mb-1">
+              <div className="flex items-center justify-between mb-1 gap-2">
                 <label htmlFor="offline-collect-amt" className="text-xs font-medium text-[#858B95]">
-                  Cash Collected Now ({sym}) *
+                  Cash Received ({sym}) *
                 </label>
-                <div className="flex items-center gap-1.5">
+                <div className="flex items-center gap-1.5 shrink-0">
                   <button
                     type="button"
-                    onClick={() => setCollectAmount(String(roundMoney(modalRemaining / 2)))}
+                    onClick={() => setCollectAmount(String(roundMoney(modalTotal / 2)))}
                     className="px-2 py-0.5 rounded-md text-[11px] font-medium border border-[#E9EBEF] dark:border-[#30333A]"
                   >
                     50%
                   </button>
                   <button
                     type="button"
-                    onClick={() => setCollectAmount(String(modalRemaining))}
+                    onClick={() => setCollectAmount(String(modalTotal))}
                     className="px-2 py-0.5 rounded-md text-[11px] font-semibold bg-[var(--accent-soft)] text-[var(--accent)]"
                   >
-                    Full Due ({formatCurrency(modalRemaining, sym)})
+                    Full Paid ({formatCurrency(modalTotal, sym)})
                   </button>
                 </div>
               </div>
@@ -690,13 +719,33 @@ export function OfflineCollectionsPanel({
                 id="offline-collect-amt"
                 type="number"
                 required
-                min={0.01}
-                max={modalRemaining}
+                min={0}
+                max={modalTotal}
                 step="0.01"
                 value={collectAmount}
                 onChange={(e) => setCollectAmount(e.target.value)}
                 className="w-full px-3.5 py-2.5 text-sm font-mono-num font-semibold rounded-xl border border-[#E9EBEF] dark:border-[#30333A] bg-white dark:bg-[#101114]"
               />
+              <p className="text-[11px] text-[#858B95] mt-1">
+                Edit the total cash received (replaces {formatCurrency(modalPrevReceived, sym)} instead of adding to it).
+              </p>
+              {Number.isFinite(parsedModalAmount) && parsedModalAmount >= 0 && parsedModalAmount <= modalTotal + 0.01 && Math.abs(modalDelta) > 0.009 && (
+                <div className="mt-2 p-2.5 rounded-xl bg-[#F7F8FA] dark:bg-[#101114] border border-[#E9EBEF] dark:border-[#30333A] text-[11.5px] flex flex-wrap items-center justify-between gap-2">
+                  <span className="text-[#858B95]">
+                    Adjustment:{' '}
+                    <strong className={`font-mono-num ${modalDelta >= 0 ? 'text-emerald-600 dark:text-emerald-400' : 'text-amber-600 dark:text-amber-400'}`}>
+                      {modalDelta >= 0 ? '+' : ''}
+                      {formatCurrency(modalDelta, sym)}
+                    </strong>
+                  </span>
+                  <span className="text-[#858B95]">
+                    New Due:{' '}
+                    <strong className="font-mono-num text-[#17191C] dark:text-[#F5F5F5]">
+                      {formatCurrency(modalNextDue, sym)}
+                    </strong>
+                  </span>
+                </div>
+              )}
             </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
@@ -753,10 +802,14 @@ export function OfflineCollectionsPanel({
               </button>
               <button
                 type="submit"
-                disabled={submitting || parsedModalAmount <= 0 || parsedModalAmount > modalRemaining + 0.01}
+                disabled={submitting || modalInvalid}
                 className="px-5 py-2 text-xs font-semibold rounded-xl bg-[var(--accent)] text-[var(--accent-foreground)] disabled:opacity-45"
               >
-                {submitting ? 'Saving...' : `Confirm Collection (${formatCurrency(parsedModalAmount, sym)})`}
+                {submitting
+                  ? 'Saving...'
+                  : Number.isFinite(parsedModalAmount)
+                  ? `Save Cash Received (${formatCurrency(parsedModalAmount, sym)})`
+                  : 'Save Cash Received'}
               </button>
             </div>
           </form>

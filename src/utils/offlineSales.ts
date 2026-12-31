@@ -316,3 +316,87 @@ export function applyOfflineDueCollection(
     collectionHistory: [entry, ...existingHistory],
   };
 }
+
+export type OfflineCashReceivedUpdateResult =
+  | { valid: false; error: string }
+  | {
+      valid: true;
+      cashReceived: number;
+      outstandingBalance: number;
+      paymentStatus: PaymentStatus;
+      delta: number;
+      entry: OfflineSaleCollectionEntry;
+      collectionHistory: OfflineSaleCollectionEntry[];
+    };
+
+/**
+ * Replaces an offline wholesale sale's total cash received directly (editing the amount rather than adding onto it).
+ */
+export function setOfflineSaleCashReceived(
+  sale: OfflineSale,
+  rawCashReceived: number,
+  meta: {
+    id: string;
+    receiptNumber: string;
+    method?: string;
+    collectedBy?: string;
+    notes?: string;
+    createdAt: string;
+  }
+): OfflineCashReceivedUpdateResult {
+  if (sale.reversed) {
+    return { valid: false, error: 'Cannot update cash received on a reversed offline sale.' };
+  }
+  const grandTotal = roundMoney(Math.max(0, Number(sale.grandTotal) || 0));
+  const previousReceived = roundMoney(Math.min(grandTotal, Math.max(0, Number(sale.cashReceived) || 0)));
+  const parsed = Number(rawCashReceived);
+  if (!Number.isFinite(parsed) || parsed < 0) {
+    return { valid: false, error: 'Cash received cannot be negative.' };
+  }
+  const roundedNext = roundMoney(parsed);
+  if (roundedNext > grandTotal + 0.01) {
+    return {
+      valid: false,
+      error: `Cash received cannot exceed the bill total (${grandTotal.toFixed(2)}).`,
+    };
+  }
+  const nextCashReceived = roundMoney(Math.min(grandTotal, Math.max(0, roundedNext)));
+  const delta = roundMoney(nextCashReceived - previousReceived);
+  if (Math.abs(delta) <= 0.009) {
+    return { valid: false, error: 'Cash received amount is unchanged.' };
+  }
+
+  const nextOutstanding = roundMoney(Math.max(0, grandTotal - nextCashReceived));
+  const paymentStatus: PaymentStatus =
+    grandTotal > 0 && nextOutstanding <= 0.01
+      ? 'Paid'
+      : nextCashReceived > 0.01
+      ? 'Partial'
+      : 'Unpaid';
+
+  const autoNote = `Updated cash received from ${previousReceived.toFixed(2)} to ${nextCashReceived.toFixed(2)}`;
+  const customNote = meta.notes?.trim();
+
+  const entry: OfflineSaleCollectionEntry = {
+    id: meta.id,
+    receiptNumber: meta.receiptNumber,
+    amount: delta,
+    method: meta.method?.trim() || 'Offline Cash Collection',
+    ...(meta.collectedBy?.trim() ? { collectedBy: meta.collectedBy.trim() } : {}),
+    notes: customNote ? `${customNote} (${autoNote})` : autoNote,
+    createdAt: meta.createdAt,
+  };
+
+  const existingHistory = Array.isArray(sale.collectionHistory) ? sale.collectionHistory : [];
+
+  return {
+    valid: true,
+    cashReceived: nextCashReceived,
+    outstandingBalance: nextOutstanding,
+    paymentStatus,
+    delta,
+    entry,
+    collectionHistory: [entry, ...existingHistory],
+  };
+}
+

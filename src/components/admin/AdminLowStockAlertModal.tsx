@@ -1,9 +1,10 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { AlertTriangle, ArrowRight, Package, ShieldAlert } from 'lucide-react';
 import { useApp } from '../../contexts/AppContext';
 import { Modal } from '../ui/Primitives';
 import { isStorefrontStockEnforced } from '../../utils/inventory';
 import { buildExecutiveLowStockDigest } from '../../utils/lowStockAlerts';
+import { showPwaOsAlert } from '../../utils/pwaNotifications';
 
 const ADMIN_LOW_STOCK_DISMISSED_KEY = 'omans_admin_low_stock_dismissed_sig_v1';
 
@@ -18,8 +19,9 @@ export function AdminLowStockAlertModal({
   forceOpen = false,
   onForceClose,
 }: AdminLowStockAlertModalProps) {
-  const { authReady, isSuperAdmin, products, settings } = useApp();
+  const { authReady, isSuperAdmin, products, settings, notifyToast } = useApp();
   const [autoOpen, setAutoOpen] = useState(false);
+  const alertedSigRef = useRef<string>('');
 
   const stockEnforced = isStorefrontStockEnforced(settings);
   const digest = useMemo(
@@ -28,6 +30,7 @@ export function AdminLowStockAlertModal({
   );
 
   const inventoryAlertsEnabled = settings.notificationSettings?.inventory !== false;
+  const osPushEnabled = settings.notificationSettings?.osPushEnabled !== false;
 
   useEffect(() => {
     if (!authReady || !isSuperAdmin || !stockEnforced || !inventoryAlertsEnabled || !digest.shouldAlert) {
@@ -44,8 +47,41 @@ export function AdminLowStockAlertModal({
 
     if (dismissedSig !== digest.signature) {
       setAutoOpen(true);
+      if (alertedSigRef.current !== digest.signature) {
+        alertedSigRef.current = digest.signature;
+        const count = digest.totalAlertItems;
+        const summaryBody = `${count} active product${count === 1 ? '' : 's'} need replenishment (${digest.summary.out} out of stock).`;
+        notifyToast('warning', summaryBody, {
+          title: 'Low-Stock Alert',
+          durationMs: 7000,
+          onClick: () => onNavigate('inventory'),
+        });
+        if (osPushEnabled) {
+          void showPwaOsAlert({
+            id: `low-stock-${digest.signature}`,
+            title: "Oman's · Low-Stock Alert",
+            body: summaryBody,
+            tag: 'omans-low-stock-alert',
+            tab: 'inventory',
+            urgent: digest.summary.out > 0 || digest.summary.critical > 0,
+          });
+        }
+      }
     }
-  }, [authReady, isSuperAdmin, stockEnforced, inventoryAlertsEnabled, digest.shouldAlert, digest.signature]);
+  }, [
+    authReady,
+    isSuperAdmin,
+    stockEnforced,
+    inventoryAlertsEnabled,
+    osPushEnabled,
+    digest.shouldAlert,
+    digest.signature,
+    digest.totalAlertItems,
+    digest.summary.out,
+    digest.summary.critical,
+    notifyToast,
+    onNavigate,
+  ]);
 
   if (!isSuperAdmin) return null;
 

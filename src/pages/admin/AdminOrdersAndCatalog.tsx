@@ -118,7 +118,7 @@ export function AdminOrdersView() {
     adminUpdateOrderStatus,
     adminEditOrder,
     adminDeleteOrder,
-    recordCashPayment,
+    updateOrderCashReceived,
     notifyToast,
   } = useApp();
 
@@ -339,17 +339,19 @@ export function AdminOrdersView() {
 
   const handleRecordCash = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!payOrder || payAmount <= 0) return;
-    await recordCashPayment({
+    if (!payOrder || !Number.isFinite(payAmount) || payAmount < 0) return;
+    const ok = await updateOrderCashReceived({
       shopId: payOrder.shopId,
       orderId: payOrder.id,
-      amount: payAmount,
+      totalCashReceived: payAmount,
       method: 'Cash on Delivery',
-      notes: payNotes || `Cash collected against ${payOrder.orderNumber}`,
+      notes: payNotes || `Updated cash received for ${payOrder.orderNumber}`,
     });
-    setPayOrder(null);
-    setPayAmount(0);
-    setPayNotes('');
+    if (ok) {
+      setPayOrder(null);
+      setPayAmount(0);
+      setPayNotes('');
+    }
   };
 
   return (
@@ -749,7 +751,7 @@ export function AdminOrdersView() {
                               type="button"
                               onClick={() => {
                                 setPayOrder(o);
-                                setPayAmount(o.outstandingBalance);
+                                setPayAmount(o.cashReceived);
                               }}
                               aria-label={`Record cash for ${o.orderNumber}`}
                               className="p-2 min-h-[38px] min-w-[38px] rounded-xl border border-[#E9EBEF] dark:border-[#30333A] text-emerald-600 flex items-center justify-center"
@@ -953,7 +955,7 @@ export function AdminOrdersView() {
                                 type="button"
                                 onClick={() => {
                                   setPayOrder(o);
-                                  setPayAmount(o.outstandingBalance);
+                                  setPayAmount(o.cashReceived);
                                 }}
                                 aria-label={`Record cash for ${o.orderNumber}`}
                                 className="p-1.5 rounded-lg border border-[#E9EBEF] dark:border-[#30333A] hover:border-emerald-500 text-emerald-600"
@@ -1286,7 +1288,7 @@ export function AdminOrdersView() {
       <Modal
         open={Boolean(payOrder)}
         onClose={() => setPayOrder(null)}
-        title="Record Cash Collection"
+        title="Update Cash Received"
         subtitle={payOrder ? `${payOrder.orderNumber} · ${payOrder.shopName}` : ''}
         maxWidth="max-w-md"
       >
@@ -1328,20 +1330,58 @@ export function AdminOrdersView() {
               </div>
             </div>
             <div>
-              <label className="block text-xs font-medium mb-1" htmlFor="pay-cash-amt">
-                Cash Collected Now ({sym}) *
-              </label>
+              <div className="flex items-center justify-between mb-1 gap-2">
+                <label className="block text-xs font-medium" htmlFor="pay-cash-amt">
+                  Cash Received ({sym}) *
+                </label>
+                <div className="flex items-center gap-1.5 shrink-0">
+                  <button
+                    type="button"
+                    onClick={() => setPayAmount(Math.round((payOrder.grandTotal / 2) * 100) / 100)}
+                    className="px-2 py-0.5 rounded-md text-[11px] font-medium border border-[#E9EBEF] dark:border-[#30333A]"
+                  >
+                    50%
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setPayAmount(payOrder.grandTotal)}
+                    className="px-2 py-0.5 rounded-md text-[11px] font-semibold bg-[var(--accent-soft)] text-[var(--accent)]"
+                  >
+                    Full Paid ({formatCurrency(payOrder.grandTotal, sym)})
+                  </button>
+                </div>
+              </div>
               <input
                 id="pay-cash-amt"
                 type="number"
                 required
-                min={1}
-                max={payOrder.outstandingBalance}
+                min={0}
+                max={payOrder.grandTotal}
                 step="0.01"
                 value={payAmount}
                 onChange={(e) => setPayAmount(Number(e.target.value))}
                 className="w-full px-3.5 py-2.5 text-sm rounded-xl border border-[#E9EBEF] dark:border-[#30333A] bg-white dark:bg-[#191B20] font-mono-num"
               />
+              <p className="text-[11px] text-[#858B95] mt-1">
+                Edit the total cash received (replaces {formatCurrency(payOrder.cashReceived, sym)} instead of adding).
+              </p>
+              {Number.isFinite(payAmount) && payAmount >= 0 && payAmount <= payOrder.grandTotal + 0.01 && Math.abs(payAmount - payOrder.cashReceived) > 0.009 && (
+                <div className="mt-2 p-2.5 rounded-xl bg-[#F7F8FA] dark:bg-[#22252B] text-[11.5px] flex flex-wrap items-center justify-between gap-2">
+                  <span className="text-[#858B95]">
+                    Adjustment:{' '}
+                    <strong className={`font-mono-num ${payAmount - payOrder.cashReceived >= 0 ? 'text-emerald-600' : 'text-amber-600'}`}>
+                      {payAmount - payOrder.cashReceived >= 0 ? '+' : ''}
+                      {formatCurrency(payAmount - payOrder.cashReceived, sym)}
+                    </strong>
+                  </span>
+                  <span className="text-[#858B95]">
+                    New Due:{' '}
+                    <strong className="font-mono-num">
+                      {formatCurrency(Math.max(0, payOrder.grandTotal - payAmount), sym)}
+                    </strong>
+                  </span>
+                </div>
+              )}
             </div>
             <div>
               <label className="block text-xs font-medium mb-1" htmlFor="pay-cash-note">Notes</label>
@@ -1355,8 +1395,8 @@ export function AdminOrdersView() {
             </div>
             <div className="flex justify-end gap-2">
               <button type="button" onClick={() => setPayOrder(null)} className="px-4 py-2 rounded-xl text-xs font-medium border border-[#E9EBEF] dark:border-[#30333A]">Cancel</button>
-              <button type="submit" className="px-5 py-2 rounded-xl text-xs font-semibold text-white bg-emerald-600 hover:bg-emerald-700">
-                Confirm Cash Receipt
+              <button type="submit" disabled={!Number.isFinite(payAmount) || payAmount < 0 || payAmount > payOrder.grandTotal + 0.01 || Math.abs(payAmount - payOrder.cashReceived) <= 0.009} className="px-5 py-2 rounded-xl text-xs font-semibold text-white bg-emerald-600 hover:bg-emerald-700 disabled:opacity-45">
+                Save Cash Received
               </button>
             </div>
           </form>

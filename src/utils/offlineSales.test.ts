@@ -7,6 +7,7 @@ import {
   getOfflineSaleCollectionStatus,
   pickNextAvailableProduct,
   selectProductOnDraftLine,
+  setOfflineSaleCashReceived,
   validateAndBuildOfflineSaleItems,
 } from './offlineSales';
 import { OfflineSale, Product } from '../types';
@@ -208,3 +209,86 @@ test('applyOfflineDueCollection settles partial and full offline dues with histo
     'Completed'
   );
 });
+
+test('setOfflineSaleCashReceived replaces total cash received directly instead of adding', () => {
+  const baseSale: OfflineSale = {
+    id: 'off-2',
+    transactionId: 'OFF-5001',
+    customerName: 'Gulf Mart',
+    items: [],
+    subtotal: 2000,
+    discount: 0,
+    grandTotal: 2000,
+    costOfGoods: 1400,
+    cashReceived: 800,
+    outstandingBalance: 1200,
+    paymentStatus: 'Partial',
+    paymentMethod: 'Cash Partial',
+    reversed: false,
+    createdAt: '2026-04-01T10:00:00.000Z',
+  };
+
+  // Editing from 800 to 1500 sets total to 1500 (delta +700), not 2300
+  const raised = setOfflineSaleCashReceived(baseSale, 1500, {
+    id: 'col-a',
+    receiptNumber: 'OFC-2001',
+    createdAt: '2026-04-02T10:00:00.000Z',
+  });
+  assert.equal(raised.valid, true);
+  if (!raised.valid) return;
+  assert.equal(raised.cashReceived, 1500);
+  assert.equal(raised.outstandingBalance, 500);
+  assert.equal(raised.paymentStatus, 'Partial');
+  assert.equal(raised.delta, 700);
+  assert.equal(raised.entry.amount, 700);
+
+  // Editing downward from 1500 to 600 adjusts cleanly (delta -900)
+  const lowered = setOfflineSaleCashReceived(
+    { ...baseSale, cashReceived: 1500, outstandingBalance: 500 },
+    600,
+    { id: 'col-b', receiptNumber: 'OFC-2002', createdAt: '2026-04-03T10:00:00.000Z' }
+  );
+  assert.equal(lowered.valid, true);
+  if (!lowered.valid) return;
+  assert.equal(lowered.cashReceived, 600);
+  assert.equal(lowered.outstandingBalance, 1400);
+  assert.equal(lowered.delta, -900);
+
+  // Full settlement
+  const paid = setOfflineSaleCashReceived(baseSale, 2000, {
+    id: 'col-c',
+    receiptNumber: 'OFC-2003',
+    createdAt: '2026-04-04T10:00:00.000Z',
+  });
+  assert.equal(paid.valid, true);
+  if (!paid.valid) return;
+  assert.equal(paid.paymentStatus, 'Paid');
+  assert.equal(paid.outstandingBalance, 0);
+
+  // Reject unchanged, negative, and over-total amounts
+  assert.equal(
+    setOfflineSaleCashReceived(baseSale, 800, {
+      id: 'col-d',
+      receiptNumber: 'OFC-2004',
+      createdAt: '2026-04-04T10:00:00.000Z',
+    }).valid,
+    false
+  );
+  assert.equal(
+    setOfflineSaleCashReceived(baseSale, 2500, {
+      id: 'col-e',
+      receiptNumber: 'OFC-2005',
+      createdAt: '2026-04-04T10:00:00.000Z',
+    }).valid,
+    false
+  );
+  assert.equal(
+    setOfflineSaleCashReceived(baseSale, -50, {
+      id: 'col-f',
+      receiptNumber: 'OFC-2006',
+      createdAt: '2026-04-04T10:00:00.000Z',
+    }).valid,
+    false
+  );
+});
+

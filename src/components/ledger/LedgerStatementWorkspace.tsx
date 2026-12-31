@@ -79,6 +79,7 @@ export function AdminLedgerWorkspace({
     shopLedgers,
     settings,
     recordCashPayment,
+    updateOrderCashReceived,
     addManualLedgerAdjustment,
     updateLedgerEntry,
     deleteLedgerEntry,
@@ -208,17 +209,27 @@ export function AdminLedgerWorkspace({
   const handleRecordCash = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!activeShopItem) return;
-    const val = roundMoney(Number(cashAmount) || 0);
-    if (val <= 0) return;
+    if (cashAmount.trim() === '') return;
+    const val = roundMoney(Number(cashAmount));
+    if (!Number.isFinite(val)) return;
+    if (!cashOrderId && val <= 0) return;
+    if (cashOrderId && val < 0) return;
     setSubmittingCash(true);
     try {
-      const ok = await recordCashPayment({
-        shopId: activeShopItem.shop.uid,
-        orderId: cashOrderId || undefined,
-        amount: val,
-        method: cashMethod,
-        notes: cashNotes.trim() || 'Cash payment recorded from Shop Ledger',
-      });
+      const ok = cashOrderId
+        ? await updateOrderCashReceived({
+            shopId: activeShopItem.shop.uid,
+            orderId: cashOrderId,
+            totalCashReceived: val,
+            method: cashMethod,
+            notes: cashNotes.trim() || 'Cash received updated from Shop Ledger',
+          })
+        : await recordCashPayment({
+            shopId: activeShopItem.shop.uid,
+            amount: val,
+            method: cashMethod,
+            notes: cashNotes.trim() || 'Cash payment recorded from Shop Ledger',
+          });
       if (ok) {
         setCashModalOpen(false);
         setCashAmount('');
@@ -1073,7 +1084,8 @@ export function AdminLedgerWorkspace({
                     const oid = e.target.value;
                     setCashOrderId(oid);
                     const ord = shopUnpaidOrders.find((o) => o.id === oid);
-                    if (ord) setCashAmount(String(ord.outstandingBalance));
+                    if (ord) setCashAmount(String(ord.cashReceived));
+                    else if (activeShopItem.balanceDue > 0) setCashAmount(String(activeShopItem.balanceDue));
                   }}
                   className="w-full px-3.5 py-2.5 text-sm rounded-xl border border-[#E9EBEF] dark:border-[#30333A] bg-white dark:bg-[#101114]"
                 >
@@ -1090,17 +1102,26 @@ export function AdminLedgerWorkspace({
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div>
                 <label className="block text-xs font-medium text-[#858B95] mb-1">
-                  Cash Received ({sym}) *
+                  {cashOrderId ? `Total Cash Received (${sym}) *` : `Cash Received (${sym}) *`}
                 </label>
                 <input
                   type="number"
-                  min={0.01}
+                  min={cashOrderId ? 0 : 0.01}
+                  max={cashOrderId ? shopUnpaidOrders.find((o) => o.id === cashOrderId)?.grandTotal : undefined}
                   step="0.01"
                   required
                   value={cashAmount}
                   onChange={(e) => setCashAmount(e.target.value)}
                   className="w-full px-3.5 py-2.5 text-sm rounded-xl border border-[#E9EBEF] dark:border-[#30333A] bg-white dark:bg-[#101114] font-mono-num"
                 />
+                {cashOrderId && (() => {
+                  const ord = shopUnpaidOrders.find((o) => o.id === cashOrderId);
+                  return ord ? (
+                    <p className="text-[11px] text-[#858B95] mt-1">
+                      Replaces previous {formatCurrency(ord.cashReceived, sym)}.
+                    </p>
+                  ) : null;
+                })()}
               </div>
               <div>
                 <label className="block text-xs font-medium text-[#858B95] mb-1">Payment Method</label>

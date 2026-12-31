@@ -359,6 +359,38 @@ export function applyOrderPayment(
   return { cashReceived: newCashReceived, outstandingBalance, paymentStatus };
 }
 
+export function setOrderCashReceived(
+  order: Pick<Order, 'grandTotal' | 'cashReceived'>,
+  nextCashReceivedInput: number
+): {
+  cashReceived: number;
+  outstandingBalance: number;
+  paymentStatus: 'Unpaid' | 'Partial' | 'Paid';
+  delta: number;
+} {
+  const grandTotal = roundMoney(Math.max(0, Number(order.grandTotal) || 0));
+  const previousReceived = roundMoney(Math.min(grandTotal, Math.max(0, Number(order.cashReceived) || 0)));
+  const rawNext = Number(nextCashReceivedInput);
+  if (!Number.isFinite(rawNext) || rawNext < 0) {
+    throw new Error('Cash received amount cannot be negative.');
+  }
+  const roundedNext = roundMoney(rawNext);
+  if (roundedNext > grandTotal + 0.01) {
+    throw new Error(`Cash received cannot exceed order total of ${grandTotal}.`);
+  }
+  const newCashReceived = roundMoney(Math.min(grandTotal, Math.max(0, roundedNext)));
+  const outstandingBalance = roundMoney(Math.max(0, grandTotal - newCashReceived));
+  const paymentStatus: 'Unpaid' | 'Partial' | 'Paid' =
+    grandTotal > 0 && outstandingBalance <= 0.01
+      ? 'Paid'
+      : newCashReceived > 0.01
+      ? 'Partial'
+      : 'Unpaid';
+  const delta = roundMoney(newCashReceived - previousReceived);
+
+  return { cashReceived: newCashReceived, outstandingBalance, paymentStatus, delta };
+}
+
 export interface OrderPaymentCollectionState {
   status: PaymentCollectionStatus;
   total: number;

@@ -1,12 +1,15 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  collectNewlyArrivedMessageAlerts,
   collectNewlyArrivedNotifications,
   computeUnreadBadgeCount,
   DEFAULT_NOTIFICATION_SETTINGS,
   evaluateNotificationDelivery,
+  formatBadgedDocumentTitle,
   resolveNotificationSettings,
   shouldSurfaceNotificationToUser,
+  shouldTriggerOsAlertForToast,
 } from './pwaNotifications';
 import type { AppNotification } from '../types';
 
@@ -22,10 +25,19 @@ const makeNotif = (overrides: Partial<AppNotification> = {}): AppNotification =>
   ...overrides,
 });
 
-test('computeUnreadBadgeCount sums unread notifications and unread messages safely', () => {
+test('computeUnreadBadgeCount sums unread notifications, messages, and active alerts safely', () => {
   assert.equal(computeUnreadBadgeCount({ unreadNotifications: 3, unreadMessages: 2 }), 5);
-  assert.equal(computeUnreadBadgeCount({ unreadNotifications: -4, unreadMessages: 1.8 }), 1);
-  assert.equal(computeUnreadBadgeCount({ unreadNotifications: 0, unreadMessages: 0 }), 0);
+  assert.equal(computeUnreadBadgeCount({ unreadNotifications: 3, unreadMessages: 2, activeAlerts: 4 }), 9);
+  assert.equal(computeUnreadBadgeCount({ unreadNotifications: -4, unreadMessages: 1.8, activeAlerts: -2 }), 1);
+  assert.equal(computeUnreadBadgeCount({ unreadNotifications: 0, unreadMessages: 0, activeAlerts: 0 }), 0);
+});
+
+test('formatBadgedDocumentTitle prefixes unread count without stacking and caps at 99+', () => {
+  assert.equal(formatBadgedDocumentTitle("Oman's — Foods", 0), "Oman's — Foods");
+  assert.equal(formatBadgedDocumentTitle("Oman's — Foods", 4), "(4) Oman's — Foods");
+  assert.equal(formatBadgedDocumentTitle("(4) Oman's — Foods", 12), "(12) Oman's — Foods");
+  assert.equal(formatBadgedDocumentTitle("Oman's — Foods", 145), "(99+) Oman's — Foods");
+  assert.equal(formatBadgedDocumentTitle("(99+) Oman's — Foods", 0), "Oman's — Foods");
 });
 
 test('collectNewlyArrivedNotifications skips initial hydration snapshot and captures subsequent arrivals', () => {
@@ -60,6 +72,51 @@ test('collectNewlyArrivedNotifications skips initial hydration snapshot and capt
     ['fresh']
   );
   assert.deepEqual(Array.from(step3.nextKnownIds), ['stale', 'fresh']);
+});
+
+test('collectNewlyArrivedMessageAlerts detects unread increases after baseline and skips muted admin threads', () => {
+  const convs = [
+    { shopId: 's1', shopName: 'Alpha Mart', unreadByAdmin: 1, unreadByShop: 0, lastMessage: 'Hi!' },
+    { shopId: 's2', shopName: 'Muted Mart', unreadByAdmin: 2, unreadByShop: 0, lastMessage: 'Ping', mutedByAdmin: true },
+  ];
+  const baseline = collectNewlyArrivedMessageAlerts({}, convs, true, false);
+  assert.equal(baseline.alerts.length, 0);
+
+  const next = collectNewlyArrivedMessageAlerts(
+    baseline.nextCounts,
+    [
+      { ...convs[0], unreadByAdmin: 2, lastMessage: 'Order ready?' },
+      { ...convs[1], unreadByAdmin: 3, lastMessage: 'Still muted' },
+    ],
+    true,
+    true
+  );
+  assert.deepEqual(next.alerts, [
+    { shopId: 's1', shopName: 'Alpha Mart', unreadCount: 2, preview: 'Order ready?' },
+  ]);
+});
+
+test('shouldTriggerOsAlertForToast gates OS alerts cleanly to prevent duplicate notifications', () => {
+  assert.equal(
+    shouldTriggerOsAlertForToast({ type: 'warning', hasNotificationId: true, isDocumentHidden: true }),
+    false
+  );
+  assert.equal(
+    shouldTriggerOsAlertForToast({ type: 'warning', isDocumentHidden: true }),
+    true
+  );
+  assert.equal(
+    shouldTriggerOsAlertForToast({ type: 'info', isDocumentHidden: true }),
+    false
+  );
+  assert.equal(
+    shouldTriggerOsAlertForToast({ type: 'success', explicitOsAlert: true, isDocumentHidden: false }),
+    true
+  );
+  assert.equal(
+    shouldTriggerOsAlertForToast({ type: 'error', explicitOsAlert: false, isDocumentHidden: true }),
+    false
+  );
 });
 
 test('shouldSurfaceNotificationToUser respects shop alert preferences while keeping super_admin enabled', () => {
