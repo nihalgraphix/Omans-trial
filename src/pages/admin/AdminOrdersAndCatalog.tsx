@@ -87,6 +87,7 @@ import {
   type StockAlertSeverity,
 } from '../../utils/lowStockAlerts';
 import { AnimatedSelect } from '../../components/ui/AnimatedSelect';
+import { describeOrderStatusTransition } from '../../utils/orderStatusTransition';
 
 const UNIT_SUGGESTIONS: string[] = [
   'Carton',
@@ -1540,6 +1541,19 @@ export function AdminOrdersView() {
                 />
               </div>
             </div>
+            {(() => {
+              const transitionHint = describeOrderStatusTransition(
+                editingOrder.status,
+                editStatus,
+                editingOrder.statusHistory
+              );
+              if (!transitionHint) return null;
+              return (
+                <div className="rounded-xl border border-amber-300/70 dark:border-amber-500/35 bg-amber-50/90 dark:bg-amber-500/10 px-3 py-2 text-[11px] font-medium text-amber-800 dark:text-amber-200 leading-relaxed">
+                  {transitionHint}
+                </div>
+              );
+            })()}
             <div className="space-y-2.5 rounded-2xl border border-[#E9EBEF] dark:border-[#30333A] p-3.5">
               <div className="flex items-center justify-between gap-2">
                 <label className="inline-flex items-center gap-1.5 text-xs font-semibold" htmlFor="edit-ord-addr">
@@ -1638,7 +1652,7 @@ export function AdminOrdersView() {
                 type="submit"
                 className="px-5 py-2 rounded-xl text-xs font-semibold text-[var(--accent-foreground)] bg-[var(--accent)] hover:opacity-95"
               >
-                Save Order Changes
+                {editStatus !== editingOrder.status ? 'Save & Update Status' : 'Save Order Changes'}
               </button>
             </div>
           </form>

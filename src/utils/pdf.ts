@@ -19,6 +19,8 @@ import {
   type PaymentCollectionStatementData,
 } from './statementPdfBuilder';
 import { hexToRgb } from './themeColor';
+import { resolveBrandLogoUrl } from './brandLogo';
+import { escapePrintHtml, printHtmlSheet } from './printEngine';
 
 function fmt(amount: number, symbol = 'Rs.'): string {
   const safeSymbol = symbol === '₹' ? 'Rs.' : symbol;
@@ -66,15 +68,242 @@ function addFooter(doc: jsPDF, settings: SiteSettings) {
   }
 }
 
-export function printPdfBlobUrl(blobUrl: string): boolean {
+function buildOrderBillPrintHtml(
+  order: Order,
+  settings: SiteSettings,
+  shop?: UserProfile | null,
+  isChallan = false
+): string {
+  const accentHex = escapePrintHtml(settings.accentColor || '#2563EB');
+  const brandName = escapePrintHtml(settings.brandName || "Oman's");
+  const logoUrl = escapePrintHtml(resolveBrandLogoUrl(settings.logoUrl));
+  const invoiceNo = `INV-${order.orderNumber.replace(/^ORD-/, '')}`;
+  const sym = settings.currencySymbol || '₹';
+  const fmtCurrency = (val: number) =>
+    `${sym === '₹' ? '₹' : `${escapePrintHtml(sym)} `}${Number(val || 0).toLocaleString('en-IN', {
+      minimumFractionDigits: 2,
+      maximumFractionDigits: 2,
+    })}`;
+
+  const phoneLine = shop?.phone || order.shopPhone;
+  const rowsHtml = order.items
+    .map((item, idx) =>
+      isChallan
+        ? `<tr>
+            <td class="c-idx">${idx + 1}</td>
+            <td class="c-mono">${escapePrintHtml(item.sku || '—')}</td>
+            <td>${escapePrintHtml(item.productName)}</td>
+            <td class="c-right">${escapePrintHtml(item.unitType)}</td>
+            <td class="c-right c-mono"><strong>${item.quantity}</strong></td>
+            <td class="c-idx">[ &nbsp; ]</td>
+          </tr>`
+        : `<tr>
+            <td class="c-idx">${idx + 1}</td>
+            <td class="c-mono">${escapePrintHtml(item.sku || '—')}</td>
+            <td>${escapePrintHtml(item.productName)}</td>
+            <td class="c-right c-mono">${item.quantity} ${escapePrintHtml(item.unitType)}</td>
+            <td class="c-right c-mono">${fmtCurrency(item.unitPrice)}</td>
+            <td class="c-right c-mono">${Number(item.discountPercent || 0)}%</td>
+            <td class="c-right c-mono"><strong>${fmtCurrency(item.lineTotal)}</strong></td>
+          </tr>`
+    )
+    .join('');
+
+  return `
+    <div class="apb-root">
+      <div class="apb-header">
+        <div class="apb-brand">
+          <img class="apb-logo" src="${logoUrl}" alt="${brandName}" />
+          <div>
+            <div class="apb-brand-name">${brandName}</div>
+            <div class="apb-brand-meta">${escapePrintHtml(settings.businessAddress || '')} · ${escapePrintHtml(settings.contactPhone || '')} · ${escapePrintHtml(settings.contactEmail || '')}</div>
+          </div>
+        </div>
+        <div class="apb-doc-meta">
+          <div class="apb-doc-title">${isChallan ? 'DELIVERY CHALLAN' : 'WHOLESALE TAX INVOICE'}</div>
+          <div class="apb-doc-sub">${isChallan ? 'Challan' : 'Invoice'}: ${escapePrintHtml(invoiceNo)} | Order: ${escapePrintHtml(order.orderNumber)}</div>
+        </div>
+      </div>
+      <div class="apb-accent" style="background:${accentHex};"></div>
+
+      <div class="apb-grid">
+        <div>
+          <div class="apb-label">Bill / Deliver To</div>
+          <div class="apb-shop">${escapePrintHtml(order.shopName)}</div>
+          <div class="apb-text">${escapePrintHtml(order.deliveryAddress || '')}</div>
+          ${phoneLine ? `<div class="apb-text">Phone: ${escapePrintHtml(phoneLine)}</div>` : ''}
+          ${shop?.gstNumber ? `<div class="apb-text">GSTIN: ${escapePrintHtml(shop.gstNumber)}</div>` : ''}
+        </div>
+        <div class="apb-order-meta">
+          <div class="apb-label">Order Details</div>
+          <div class="apb-text"><strong>Date:</strong> ${escapePrintHtml(new Date(order.createdAt).toLocaleDateString('en-IN'))}</div>
+          <div class="apb-text"><strong>Order Status:</strong> ${escapePrintHtml(order.status)}</div>
+          <div class="apb-text"><strong>Payment Status:</strong> ${escapePrintHtml(order.paymentStatus)}</div>
+          ${order.driverName ? `<div class="apb-text"><strong>Driver:</strong> ${escapePrintHtml(order.driverName)}</div>` : ''}
+        </div>
+      </div>
+
+      <table class="apb-table">
+        <thead>
+          ${
+            isChallan
+              ? '<tr><th class="c-idx">#</th><th>SKU</th><th>Product</th><th class="c-right">Unit</th><th class="c-right">Qty Ordered</th><th class="c-idx">Verified</th></tr>'
+              : '<tr><th class="c-idx">#</th><th>SKU</th><th>Product</th><th class="c-right">Qty</th><th class="c-right">Unit Price</th><th class="c-right">Disc %</th><th class="c-right">Line Total</th></tr>'
+          }
+        </thead>
+        <tbody>${rowsHtml}</tbody>
+      </table>
+
+      ${
+        isChallan
+          ? `<div class="apb-challan-sign">
+              <div>Recipient Name &amp; Signature: ____________________________________</div>
+              <div>Delivery Timestamp: _____________________ &nbsp;&nbsp; Cash Collected: _____________________</div>
+            </div>`
+          : `<div class="apb-totals">
+              <div class="apb-total-row"><span>Subtotal</span><span class="c-mono">${fmtCurrency(order.subtotal)}</span></div>
+              <div class="apb-total-row"><span>Discount</span><span class="c-mono">-${fmtCurrency(order.discountTotal)}</span></div>
+              <div class="apb-total-row"><span>Delivery Charge</span><span class="c-mono">${fmtCurrency(order.deliveryCharge)}</span></div>
+              <div class="apb-total-row apb-grand"><span>Grand Total</span><span class="c-mono">${fmtCurrency(order.grandTotal)}</span></div>
+              <div class="apb-total-row apb-paid"><span>Cash Received</span><span class="c-mono">${fmtCurrency(order.cashReceived)}</span></div>
+              <div class="apb-total-row apb-due"><span>Outstanding Balance</span><span class="c-mono">${fmtCurrency(order.outstandingBalance)}</span></div>
+            </div>`
+      }
+
+      <div class="apb-footer">
+        ${escapePrintHtml(settings.invoiceFooter || 'Authorized Wholesale Document — Cash Settlement Basis Only.')}
+      </div>
+    </div>
+  `;
+}
+
+const ORDER_BILL_PAGE_CSS = `
+  @page { size: A4 portrait; margin: 10mm; }
+  .apb-root {
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    color: #14161a;
+    background: #ffffff;
+    font-size: 11px;
+    line-height: 1.4;
+    width: 100%;
+  }
+  .apb-header {
+    background: #17191c;
+    color: #ffffff;
+    padding: 16px 20px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px;
+  }
+  .apb-brand { display: flex; align-items: center; gap: 12px; min-width: 0; }
+  .apb-logo { height: 38px; width: auto; max-width: 90px; object-fit: contain; background: #ffffff; border-radius: 6px; padding: 3px; }
+  .apb-brand-name { font-size: 18px; font-weight: 800; letter-spacing: -0.01em; }
+  .apb-brand-meta { font-size: 9.5px; opacity: 0.85; margin-top: 2px; }
+  .apb-doc-meta { text-align: right; flex-shrink: 0; }
+  .apb-doc-title { font-size: 14px; font-weight: 800; letter-spacing: 0.03em; }
+  .apb-doc-sub { font-size: 9.5px; opacity: 0.85; margin-top: 2px; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
+  .apb-accent { height: 3px; width: 100%; }
+  .apb-grid {
+    display: flex;
+    justify-content: space-between;
+    gap: 24px;
+    padding: 16px 4px 14px;
+  }
+  .apb-label { font-size: 10px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.05em; color: #5b606a; margin-bottom: 4px; }
+  .apb-shop { font-size: 13px; font-weight: 700; margin-bottom: 2px; }
+  .apb-text { font-size: 10.5px; color: #2d3138; }
+  .apb-order-meta { text-align: right; white-space: nowrap; }
+  .apb-table { width: 100%; border-collapse: collapse; margin-top: 6px; }
+  .apb-table th {
+    background: #17191c;
+    color: #ffffff;
+    font-size: 9.5px;
+    font-weight: 700;
+    text-align: left;
+    padding: 7px 8px;
+    border: 1px solid #17191c;
+  }
+  .apb-table td {
+    font-size: 10px;
+    padding: 6px 8px;
+    border: 1px solid #d7dce4;
+    vertical-align: top;
+  }
+  .apb-table tbody tr:nth-child(even) { background: #f8f9fb; }
+  .c-idx { text-align: center; width: 32px; }
+  .c-right { text-align: right; }
+  .c-mono { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-variant-numeric: tabular-nums; }
+  .apb-totals {
+    margin-top: 14px;
+    margin-left: auto;
+    width: 260px;
+    border: 1px solid #d7dce4;
+    border-radius: 6px;
+    padding: 10px 12px;
+    page-break-inside: avoid;
+    break-inside: avoid;
+  }
+  .apb-total-row {
+    display: flex;
+    justify-content: space-between;
+    padding: 3px 0;
+    font-size: 10.5px;
+  }
+  .apb-grand {
+    font-size: 12.5px;
+    font-weight: 800;
+    border-top: 1.5px solid #17191c;
+    border-bottom: 1px solid #e5e7eb;
+    margin-top: 4px;
+    padding: 6px 0;
+  }
+  .apb-paid { color: #15803d; font-weight: 700; padding-top: 5px; }
+  .apb-due { color: #b91c1c; font-weight: 700; }
+  .apb-challan-sign {
+    margin-top: 28px;
+    display: flex;
+    flex-direction: column;
+    gap: 16px;
+    font-size: 10.5px;
+    page-break-inside: avoid;
+  }
+  .apb-footer {
+    margin-top: 24px;
+    padding-top: 8px;
+    border-top: 1px solid #d7dce4;
+    font-size: 9px;
+    color: #6b7280;
+    text-align: center;
+  }
+`;
+
+export function printPdfBlobUrl(blobUrl: string, fallbackFilename = 'Document.pdf'): boolean {
   if (typeof document === 'undefined') return false;
+
+  const triggerDownload = () => {
+    try {
+      const a = document.createElement('a');
+      a.href = blobUrl;
+      a.download = fallbackFilename;
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+    } catch {
+      // Ignore fallback errors
+    }
+  };
+
   try {
+    // Use real viewport-sized offscreen iframe rather than 0x0 so Chrome/Safari render the PDF viewer
     const iframe = document.createElement('iframe');
     iframe.style.position = 'fixed';
-    iframe.style.right = '0';
-    iframe.style.bottom = '0';
-    iframe.style.width = '0';
-    iframe.style.height = '0';
+    iframe.style.left = '-9999px';
+    iframe.style.top = '0';
+    iframe.style.width = '794px';
+    iframe.style.height = '1123px';
+    iframe.style.opacity = '0';
+    iframe.style.pointerEvents = 'none';
     iframe.style.border = '0';
     iframe.setAttribute('aria-hidden', 'true');
     iframe.src = blobUrl;
@@ -85,26 +314,34 @@ export function printPdfBlobUrl(blobUrl: string): boolean {
       } catch {
         // Ignore cleanup errors
       }
-      try {
-        if (blobUrl.startsWith('blob:')) URL.revokeObjectURL(blobUrl);
-      } catch {
-        // Ignore revoke errors
-      }
     };
 
     iframe.onload = () => {
-      try {
-        iframe.contentWindow?.focus();
-        iframe.contentWindow?.print();
-      } catch {
-        // Browser may restrict embedded PDF printing; fallback timeout cleans up
-      }
-      window.setTimeout(cleanup, 60000);
+      window.setTimeout(() => {
+        try {
+          if (!iframe.contentWindow) {
+            cleanup();
+            triggerDownload();
+            return;
+          }
+          iframe.contentWindow.focus();
+          iframe.contentWindow.print();
+        } catch {
+          triggerDownload();
+        }
+        window.setTimeout(cleanup, 120000);
+      }, 250);
+    };
+
+    iframe.onerror = () => {
+      cleanup();
+      triggerDownload();
     };
 
     document.body.appendChild(iframe);
     return true;
   } catch {
+    triggerDownload();
     return false;
   }
 }
@@ -205,12 +442,15 @@ export function generateOrderInvoicePdf(
     return doc.output('bloburl').toString();
   }
   if (mode === 'print') {
-    doc.autoPrint();
-    const blobUrl = doc.output('bloburl').toString();
-    const started = printPdfBlobUrl(blobUrl);
-    if (!started) {
-      doc.save(`Bill-${order.orderNumber}.pdf`);
-    }
+    const billHtml = buildOrderBillPrintHtml(order, settings, shop, isChallan);
+    void printHtmlSheet({
+      html: billHtml,
+      pageCss: ORDER_BILL_PAGE_CSS,
+      title: `${isChallan ? 'Challan' : 'Bill'}-${order.orderNumber}`,
+      fallbackDownload: () => {
+        doc.save(`Bill-${order.orderNumber}.pdf`);
+      },
+    });
     return;
   }
   doc.save(`${isChallan ? 'Challan' : 'Invoice'}-${order.orderNumber}.pdf`);

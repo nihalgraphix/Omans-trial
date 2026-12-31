@@ -180,7 +180,7 @@ export function ProductStickerModal({
     try {
       const ok = await printProductStickerSheet(draft, settings, layoutConfig);
       if (!ok) {
-        notifyToast('error', 'Unable to open print frame in this browser.');
+        notifyToast('info', 'Direct print is unavailable here — sticker PDF downloaded instead.');
       }
     } finally {
       setPrinting(false);

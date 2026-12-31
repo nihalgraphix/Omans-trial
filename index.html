@@ -25,9 +25,17 @@
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link
+      rel="preload"
+      as="style"
       href="https://fonts.googleapis.com/css2?family=DM+Sans:ital,opsz,wght@0,9..40,400..700;1,9..40,400..700&family=JetBrains+Mono:wght@400;500;600&family=Plus+Jakarta+Sans:wght@500;600;700&display=swap"
-      rel="stylesheet"
+      onload="this.onload=null;this.rel='stylesheet'"
     />
+    <noscript>
+      <link
+        href="https://fonts.googleapis.com/css2?family=DM+Sans:ital,opsz,wght@0,9..40,400..700;1,9..40,400..700&family=JetBrains+Mono:wght@400;500;600&family=Plus+Jakarta+Sans:wght@500;600;700&display=swap"
+        rel="stylesheet"
+      />
+    </noscript>
   </head>
   <body class="bg-[#F7F8FA] text-[#17191C] dark:bg-[#101114] dark:text-[#F5F5F5] antialiased selection:bg-[var(--accent)]/15">
     <div id="root"></div>
@@ -145,6 +153,8 @@
             var img = document.createElement('img');
             img.src = logoUrl;
             img.alt = brandName + ' logo';
+            img.decoding = 'async';
+            img.fetchPriority = 'high';
             img.referrerPolicy = 'no-referrer';
             img.style.cssText =
               'position:relative;height:72px;width:auto;max-width:200px;object-fit:contain;display:block;animation:bootLogoBreath 3.2s ease-in-out infinite;';
@@ -195,7 +205,7 @@
           dot.style.cssText =
             'width:6px;height:6px;border-radius:9999px;background:' + accent + ';flex-shrink:0;';
           var statusText = document.createElement('span');
-          statusText.textContent = 'Preparing catalog';
+          statusText.textContent = 'Loading...';
           status.appendChild(dot);
           status.appendChild(statusText);
 

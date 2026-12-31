@@ -149,21 +149,46 @@ service cloud.firestore {
           && request.resource.data.keys().hasOnly([
             'id', 'receiptNumber', 'shopId', 'shopName', 'orderId', 'orderNumber',
             'items', 'orderTotal', 'cumulativeCashReceived', 'remainingBalance', 'collectionStatus',
-            'amount', 'method', 'source', 'collectedBy', 'notes', 'idempotencyKey', 'createdAt'
+            'amount', 'method', 'source', 'collectedBy', 'notes', 'cashHistory', 'idempotencyKey', 'createdAt', 'updatedAt'
           ])
           && request.resource.data.id == paymentId
           && request.resource.data.shopId == userId
-          && request.resource.data.amount is number && request.resource.data.amount > 0
+          && request.resource.data.amount is number && request.resource.data.amount >= 0
           && request.resource.data.get('items', []) is list && request.resource.data.get('items', []).size() <= 100
+          && (
+            !('cashHistory' in request.resource.data)
+            || (
+              request.resource.data.cashHistory is list
+              && request.resource.data.cashHistory.size() <= 100
+              && (request.resource.data.cashHistory.size() == 0 || request.resource.data.cashHistory[0] is map)
+            )
+          )
+          && (!('updatedAt' in request.resource.data) || (request.resource.data.updatedAt is string && request.resource.data.updatedAt.size() <= 64))
           && request.resource.data.get('collectionStatus', 'Completed') in ['Not Completed', 'Pending Payment', 'Completed']
           && request.resource.data.method in ['Cash on Delivery', 'Cash Collection', 'Cash Settlement']
           && request.resource.data.source in ['online', 'offline'];
         allow update: if isSuperAdmin()
+          && request.resource.data.keys().hasOnly([
+            'id', 'receiptNumber', 'shopId', 'shopName', 'orderId', 'orderNumber',
+            'items', 'orderTotal', 'cumulativeCashReceived', 'remainingBalance', 'collectionStatus',
+            'amount', 'method', 'source', 'collectedBy', 'notes', 'cashHistory', 'idempotencyKey', 'createdAt', 'updatedAt'
+          ])
           && request.resource.data.id == resource.data.id
           && request.resource.data.shopId == resource.data.shopId
-          && request.resource.data.amount is number && request.resource.data.amount > 0
+          && request.resource.data.amount is number && request.resource.data.amount >= 0
+          && request.resource.data.get('items', []) is list && request.resource.data.get('items', []).size() <= 100
+          && (
+            !('cashHistory' in request.resource.data)
+            || (
+              request.resource.data.cashHistory is list
+              && request.resource.data.cashHistory.size() <= 100
+              && (request.resource.data.cashHistory.size() == 0 || request.resource.data.cashHistory[0] is map)
+            )
+          )
+          && (!('updatedAt' in request.resource.data) || (request.resource.data.updatedAt is string && request.resource.data.updatedAt.size() <= 64))
           && request.resource.data.get('collectionStatus', 'Completed') in ['Not Completed', 'Pending Payment', 'Completed']
-          && request.resource.data.method in ['Cash on Delivery', 'Cash Collection', 'Cash Settlement'];
+          && request.resource.data.method in ['Cash on Delivery', 'Cash Collection', 'Cash Settlement']
+          && request.resource.data.source in ['online', 'offline'];
         allow delete: if isSuperAdmin();
       }
 

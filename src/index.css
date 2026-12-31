@@ -814,4 +814,35 @@ div#root:nth-of-type(1) > div:nth-of-type(1) > div:nth-of-type(2) > header:nth-o
   }
 }
 
+#app-print-sheet {
+  display: none;
+}
 
+@media print {
+  html,
+  body {
+    background: #ffffff !important;
+    color: #14161a !important;
+    height: auto !important;
+    min-height: 0 !important;
+    overflow: visible !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    -webkit-print-color-adjust: exact !important;
+    print-color-adjust: exact !important;
+  }
+
+  body.app-printing-mode > *:not(#app-print-sheet) {
+    display: none !important;
+  }
+
+  body.app-printing-mode > #app-print-sheet {
+    display: block !important;
+    position: static !important;
+    width: 100% !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    background: #ffffff !important;
+    color: #14161a !important;
+  }
+}

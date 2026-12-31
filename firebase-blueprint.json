@@ -123,8 +123,10 @@
         "amount": { "type": "number" },
         "method": { "type": "string", "enum": ["Cash on Delivery", "Cash Collection", "Cash Settlement"] },
         "source": { "type": "string", "enum": ["online", "offline"] },
+        "cashHistory": { "type": "array", "description": "Chronological cash update history (date, previous amount, new total, delta, method, collector, notes), capped at 100 entries." },
         "idempotencyKey": { "type": "string", "maxLength": 128 },
-        "createdAt": { "type": "string", "maxLength": 64 }
+        "createdAt": { "type": "string", "maxLength": 64 },
+        "updatedAt": { "type": "string", "maxLength": 64 }
       },
       "required": ["id", "receiptNumber", "shopId", "shopName", "amount", "method", "source", "idempotencyKey", "createdAt"]
     },

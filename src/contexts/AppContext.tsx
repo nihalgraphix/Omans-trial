@@ -75,6 +75,10 @@ import {
   DEFAULT_MAP_COORDS,
   resolveDepotDefaults,
 } from '../utils/mapLocation';
+import {
+  appendCashHistoryEntry,
+  buildSingleOrderPaymentState,
+} from '../utils/paymentFolders';
 import type {
   AppNotification,
   AuditLog,
@@ -203,6 +207,7 @@ import {
   recalculateOrderAfterPaymentsChange,
   recalculateOrderItemsTotals,
 } from '../utils/recordEdits';
+import { computeOrderStatusTransitionFlags } from '../utils/orderStatusTransition';
 import { ToastBar, type ToastItem, type ToastType } from '../components/ToastBar';
 
 function makeId(prefix: string): string {
@@ -1846,35 +1851,57 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     };
   }, [authReady, firebaseUid, currentUser?.uid, isSuperAdmin, pendingVerificationEmail]);
 
-  // Persist signed-in user's workspace snapshot per UID so all saved user data restores
-  // cleanly across sign-out and sign-in until the web is fully reset.
+  // Persist signed-in user's workspace snapshot per UID (debounced so rapid startup
+  // snapshots never block the main thread with repeated synchronous JSON.stringify writes).
   useEffect(() => {
     if (!authReady || !firebaseUid || !currentUser || pendingVerificationEmail) return;
     if (currentUser.uid !== firebaseUid) return;
-    writeUserDataSnapshot(
-      {
-        uid: firebaseUid,
-        profile: currentUser,
-        cart,
-        orders,
-        payments,
-        shopLedgers,
-        conversations,
-        messagesByConversation,
-        notifications,
-        ...(isSuperAdmin
-          ? {
-              users,
-              stockMovements,
-              offlineSales,
-              expenses,
-              deliveryRoutes,
-              auditLogs,
-            }
-          : {}),
-      },
-      { serverConfirmed: serverConfirmedRef.current }
-    );
+
+    const flushSnapshot = () => {
+      writeUserDataSnapshot(
+        {
+          uid: firebaseUid,
+          profile: currentUser,
+          cart,
+          orders,
+          payments,
+          shopLedgers,
+          conversations,
+          messagesByConversation,
+          notifications,
+          ...(isSuperAdmin
+            ? {
+                users,
+                stockMovements,
+                offlineSales,
+                expenses,
+                deliveryRoutes,
+                auditLogs,
+              }
+            : {}),
+        },
+        { serverConfirmed: serverConfirmedRef.current }
+      );
+    };
+
+    const timer = window.setTimeout(flushSnapshot, 650);
+    const onPageHide = () => {
+      window.clearTimeout(timer);
+      flushSnapshot();
+    };
+    const onVisibility = () => {
+      if (document.visibilityState === 'hidden') {
+        window.clearTimeout(timer);
+        flushSnapshot();
+      }
+    };
+    window.addEventListener('pagehide', onPageHide);
+    document.addEventListener('visibilitychange', onVisibility);
+    return () => {
+      window.clearTimeout(timer);
+      window.removeEventListener('pagehide', onPageHide);
+      document.removeEventListener('visibilitychange', onVisibility);
+    };
   }, [
     authReady,
     firebaseUid,
@@ -2944,19 +2971,14 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       if (!order) return;
 
       const now = new Date().toISOString();
-      const wasRecognized = ['Approved', 'Delivered', 'Completed'].includes(order.status);
-      const isNowApproved = nextStatus === 'Approved' && !wasRecognized;
-      const hadLegacyDispatchDeduction = order.statusHistory.some(
-        (ev) => (ev.status as string) === 'Dispatched'
-      );
-      const wasStockDeducted =
-        order.status === 'Delivered' || order.status === 'Completed' || hadLegacyDispatchDeduction;
-      const isNowDelivered =
-        (nextStatus === 'Delivered' || nextStatus === 'Completed') && !wasStockDeducted;
-      const isNowRejectedOrCancelled =
-        (nextStatus === 'Rejected' || nextStatus === 'Cancelled') &&
-        !['Rejected', 'Cancelled'].includes(order.status);
-      const isNowReturned = nextStatus === 'Returned' && order.status !== 'Returned';
+      const {
+        wasRecognized,
+        isNowApproved,
+        isNowDelivered,
+        isNowRejectedOrCancelled,
+        isNowReturned,
+        clearsOutstanding,
+      } = computeOrderStatusTransitionFlags(order.status, nextStatus, order.statusHistory);
 
       const nextHistory = [
         ...order.statusHistory,
@@ -2967,7 +2989,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         ...order,
         status: nextStatus,
         rejectionReason: nextStatus === 'Rejected' ? note || 'Rejected by administrator' : order.rejectionReason,
-        outstandingBalance: isNowRejectedOrCancelled || isNowReturned ? 0 : order.outstandingBalance,
+        outstandingBalance: clearsOutstanding ? 0 : order.outstandingBalance,
         driverName: extra?.driverName ?? order.driverName,
         routeId: extra?.routeId ?? order.routeId,
         deliveryProof:
@@ -3120,151 +3142,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     [appendAudit, currentUser, isSuperAdmin, notifyToast, orders]
   );
 
-  // --- Idempotent Cash Collection (into /users/{shopId}/payments & ledgers) ---
-  const recordCashPayment = useCallback(
-    async (params: {
-      shopId: string;
-      orderId?: string;
-      amount: number;
-      method: PaymentMethod;
-      collectedBy?: string;
-      notes?: string;
-      idempotencyKey?: string;
-    }): Promise<boolean> => {
-      if (!isSuperAdmin || !currentUser) return false;
-      const numericAmount = roundMoney(Number(params.amount));
-      if (!Number.isFinite(numericAmount) || numericAmount <= 0) {
-        notifyToast('error', 'Please enter a confirmed payment amount greater than zero.');
-        return false;
-      }
-
-      const idemKey = params.idempotencyKey || makeId('idem');
-      if (hasDuplicateIdempotencyKey(payments, idemKey)) {
-        notifyToast('info', 'Payment already recorded (duplicate prevented).');
-        return false;
-      }
-      const shop = users.find((u) => u.uid === params.shopId);
-      const order = params.orderId ? orders.find((o) => o.id === params.orderId) : undefined;
-      const now = new Date().toISOString();
-      const receiptNumber = `RCP-${Math.floor(5100 + Math.random() * 4800)}`;
-
-      let updatedOrderPatch: Pick<Order, 'cashReceived' | 'outstandingBalance' | 'paymentStatus'> | null = null;
-      if (order) {
-        try {
-          updatedOrderPatch = applyOrderPayment(order, numericAmount);
-        } catch (err) {
-          notifyToast('error', err instanceof Error ? err.message : 'Invalid payment amount.');
-          return false;
-        }
-      }
-
-      const collectionState =
-        order && updatedOrderPatch
-          ? getOrderPaymentCollectionState({
-              grandTotal: order.grandTotal,
-              cashReceived: updatedOrderPatch.cashReceived,
-            })
-          : null;
-
-      const paymentDoc: PaymentRecord = stripUndefined({
-        id: makeId('pay'),
-        receiptNumber,
-        shopId: params.shopId,
-        shopName: shop?.shopName || shop?.fullName || order?.shopName || 'Shop',
-        orderId: order?.id,
-        orderNumber: order?.orderNumber,
-        items: order ? buildPaymentRecordItems(order.items) : undefined,
-        orderTotal: order ? roundMoney(order.grandTotal) : undefined,
-        cumulativeCashReceived: updatedOrderPatch ? updatedOrderPatch.cashReceived : undefined,
-        remainingBalance: updatedOrderPatch ? updatedOrderPatch.outstandingBalance : undefined,
-        collectionStatus: collectionState ? collectionState.status : 'Completed',
-        amount: numericAmount,
-        method: params.method,
-        source: 'online' as const,
-        collectedBy: params.collectedBy || currentUser.fullName,
-        notes: params.notes || '',
-        idempotencyKey: idemKey,
-        createdAt: now,
-      });
-
-      const ledgerEntry: ShopLedgerEntry = {
-        id: makeId('led'),
-        shopId: params.shopId,
-        shopName: paymentDoc.shopName,
-        entryType: 'cash_credit',
-        referenceId: receiptNumber,
-        description: order
-          ? `Cash Payment ${receiptNumber} for ${order.orderNumber} (${collectionState?.status || 'Confirmed'})`
-          : `Account Cash Settlement ${receiptNumber}`,
-        debit: 0,
-        credit: paymentDoc.amount,
-        createdAt: now,
-      };
-
-      const shopNotif: AppNotification = {
-        id: makeId('notif'),
-        recipientUid: params.shopId,
-        recipientRole: 'shop',
-        title: order
-          ? `Payment ${collectionState?.status || 'Confirmed'} (${order.orderNumber})`
-          : `Payment Recorded (${receiptNumber})`,
-        body:
-          order && collectionState
-            ? collectionState.isFullyConfirmed
-              ? `Confirmed payment of ${settings.currencySymbol}${paymentDoc.amount.toLocaleString('en-IN')} (${receiptNumber}) completed order ${order.orderNumber}.`
-              : `Confirmed payment of ${settings.currencySymbol}${paymentDoc.amount.toLocaleString('en-IN')} (${receiptNumber}) for ${order.orderNumber}. Pending balance: ${settings.currencySymbol}${collectionState.remaining.toLocaleString('en-IN')}.`
-            : `Cash receipt of ${settings.currencySymbol}${paymentDoc.amount.toLocaleString('en-IN')} has been credited to your account.`,
-        category: 'payment',
-        referenceId: order?.id || paymentDoc.id,
-        read: false,
-        createdAt: now,
-      };
-
-      try {
-        const batch = writeBatch(db);
-        batch.set(doc(db, 'users', params.shopId, 'payments', paymentDoc.id), paymentDoc);
-        batch.set(doc(db, 'users', params.shopId, 'ledgers', ledgerEntry.id), ledgerEntry);
-        batch.set(doc(db, 'users', params.shopId, 'notifications', shopNotif.id), shopNotif);
-        if (order && updatedOrderPatch) {
-          const nextOrderDoc: Order = stripUndefined({
-            ...order,
-            ...updatedOrderPatch,
-            updatedAt: now,
-          });
-          batch.update(doc(db, 'users', params.shopId, 'orders', order.id), {
-            ...updatedOrderPatch,
-            updatedAt: now,
-          });
-          batch.set(doc(db, 'adminOrders', order.id), nextOrderDoc);
-        }
-        await batch.commit();
-      } catch (err) {
-        handleFirestoreError(err, OperationType.WRITE, `users/${params.shopId}/payments`);
-        return false;
-      }
-
-      await appendAudit(
-        'PAYMENT_RECORDED',
-        'Payment',
-        `Confirmed ${settings.currencySymbol}${paymentDoc.amount} (${receiptNumber}) for ${paymentDoc.shopName}${
-          order ? ` · ${order.orderNumber} [${collectionState?.status}]` : ''
-        }`,
-        paymentDoc.id
-      );
-      notifyToast(
-        'success',
-        order && collectionState
-          ? collectionState.isFullyConfirmed
-            ? `${order.orderNumber} payment Completed (${receiptNumber}).`
-            : `${order.orderNumber} marked Pending Payment · Remaining ${settings.currencySymbol}${collectionState.remaining.toLocaleString('en-IN')}.`
-          : `Cash receipt ${receiptNumber} recorded.`
-      );
-      return true;
-    },
-    [settings.currencySymbol, appendAudit, currentUser, isSuperAdmin, notifyToast, orders, payments, users]
-  );
-
-  // --- Direct-set Order Cash Received (replaces previous total instead of adding) ---
+  // --- Single-RCP Order Cash Received (replaces previous total & appends history on one RCP) ---
   const updateOrderCashReceived = useCallback(
     async (params: {
       shopId: string;
@@ -3301,13 +3179,38 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         return false;
       }
 
+      if (params.idempotencyKey && hasDuplicateIdempotencyKey(payments, params.idempotencyKey)) {
+        notifyToast('info', 'Payment update already recorded (duplicate prevented).');
+        return false;
+      }
+
       const shop = users.find((u) => u.uid === params.shopId);
+      const shopDisplayName = shop?.shopName || shop?.fullName || order.shopName || 'Shop';
       const now = new Date().toISOString();
-      const collectionState = getOrderPaymentCollectionState({
-        grandTotal: order.grandTotal,
-        cashReceived: updatedOrderPatch.cashReceived,
+      const autoNote = `Cash updated from ${settings.currencySymbol}${prevReceived.toLocaleString('en-IN')} to ${settings.currencySymbol}${updatedOrderPatch.cashReceived.toLocaleString('en-IN')}`;
+      const historyNote = params.notes?.trim() ? params.notes.trim() : autoNote;
+
+      const singleState = buildSingleOrderPaymentState({
+        existingPayments: payments,
+        orderId: order.id,
+        orderNumber: order.orderNumber,
+        shopId: params.shopId,
+        shopName: shopDisplayName,
+        orderTotal: roundMoney(order.grandTotal),
+        items: buildPaymentRecordItems(order.items),
+        prevReceived,
+        nextTotal: updatedOrderPatch.cashReceived,
+        method: params.method,
+        collectedBy: params.collectedBy?.trim() || currentUser.fullName,
+        notes: historyNote,
+        idempotencyKey: params.idempotencyKey,
+        now,
+        makeId,
+        makeReceiptNumber: () => `RCP-${Math.floor(5100 + Math.random() * 4800)}`,
       });
-      const receiptNumber = `RCP-${Math.floor(5100 + Math.random() * 4800)}`;
+
+      const { paymentDoc, receiptNumber, duplicatePaymentsToDelete, collectionState } = singleState;
+
       const nextOrderDoc: Order = stripUndefined({
         ...order,
         cashReceived: updatedOrderPatch.cashReceived,
@@ -3316,101 +3219,63 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         updatedAt: now,
       });
 
-      const autoNote = `Cash received updated from ${settings.currencySymbol}${prevReceived.toLocaleString('en-IN')} to ${settings.currencySymbol}${updatedOrderPatch.cashReceived.toLocaleString('en-IN')}`;
-      const finalNotes = params.notes?.trim() ? `${params.notes.trim()} (${autoNote})` : autoNote;
-
       try {
         const batch = writeBatch(db);
-        if (updatedOrderPatch.delta > 0) {
-          const idemKey = params.idempotencyKey || makeId('idem');
-          if (hasDuplicateIdempotencyKey(payments, idemKey)) {
-            notifyToast('info', 'Payment update already recorded (duplicate prevented).');
-            return false;
-          }
-          const paymentDoc: PaymentRecord = stripUndefined({
-            id: makeId('pay'),
-            receiptNumber,
-            shopId: params.shopId,
-            shopName: shop?.shopName || shop?.fullName || order.shopName || 'Shop',
-            orderId: order.id,
-            orderNumber: order.orderNumber,
-            items: buildPaymentRecordItems(order.items),
-            orderTotal: roundMoney(order.grandTotal),
-            cumulativeCashReceived: updatedOrderPatch.cashReceived,
-            remainingBalance: updatedOrderPatch.outstandingBalance,
-            collectionStatus: collectionState.status,
-            amount: updatedOrderPatch.delta,
-            method: params.method,
-            source: 'online' as const,
-            collectedBy: params.collectedBy?.trim() || currentUser.fullName,
-            notes: finalNotes,
-            idempotencyKey: idemKey,
-            createdAt: now,
+        // Upsert the single canonical RCP document (preserves original receiptNumber & cashHistory)
+        batch.set(doc(db, 'users', params.shopId, 'payments', paymentDoc.id), paymentDoc);
+
+        // Merge away any legacy duplicate RCP docs for this same order
+        const duplicateReceiptNumbers = new Set<string>();
+        for (const dup of duplicatePaymentsToDelete) {
+          duplicateReceiptNumbers.add(dup.receiptNumber);
+          batch.delete(doc(db, 'users', params.shopId, 'payments', dup.id));
+        }
+
+        // Remove cash_credit ledger rows tied to deleted legacy duplicate receipt numbers
+        if (duplicateReceiptNumbers.size > 0) {
+          shopLedgers
+            .filter(
+              (l) =>
+                l.shopId === params.shopId &&
+                l.entryType === 'cash_credit' &&
+                l.referenceId &&
+                duplicateReceiptNumbers.has(l.referenceId) &&
+                l.referenceId !== receiptNumber
+            )
+            .forEach((l) => batch.delete(doc(db, 'users', params.shopId, 'ledgers', l.id)));
+        }
+
+        // Keep exactly one cash_credit ledger entry synchronized with this order's single RCP
+        const matchingLedgers = shopLedgers.filter(
+          (l) =>
+            l.shopId === params.shopId &&
+            l.entryType === 'cash_credit' &&
+            l.referenceId === receiptNumber
+        );
+        const ledgerDescription = `Cash Received ${settings.currencySymbol}${updatedOrderPatch.cashReceived} (${receiptNumber}) for ${order.orderNumber} (${collectionState.status})`;
+        if (matchingLedgers.length > 0) {
+          batch.set(doc(db, 'users', params.shopId, 'ledgers', matchingLedgers[0].id), {
+            ...matchingLedgers[0],
+            description: ledgerDescription,
+            debit: 0,
+            credit: updatedOrderPatch.cashReceived,
           });
+          matchingLedgers.slice(1).forEach((extra) => {
+            batch.delete(doc(db, 'users', params.shopId, 'ledgers', extra.id));
+          });
+        } else if (updatedOrderPatch.cashReceived > 0) {
           const ledgerEntry: ShopLedgerEntry = {
             id: makeId('led'),
             shopId: params.shopId,
-            shopName: paymentDoc.shopName,
+            shopName: shopDisplayName,
             entryType: 'cash_credit',
             referenceId: receiptNumber,
-            description: `Cash Received updated to ${settings.currencySymbol}${updatedOrderPatch.cashReceived} for ${order.orderNumber} (${collectionState.status})`,
+            description: ledgerDescription,
             debit: 0,
-            credit: updatedOrderPatch.delta,
+            credit: updatedOrderPatch.cashReceived,
             createdAt: now,
           };
-          batch.set(doc(db, 'users', params.shopId, 'payments', paymentDoc.id), paymentDoc);
           batch.set(doc(db, 'users', params.shopId, 'ledgers', ledgerEntry.id), ledgerEntry);
-        } else {
-          // Admin lowered total cash received: trim/remove newest linked payment records so ledgers stay exact
-          let toReduce = roundMoney(Math.abs(updatedOrderPatch.delta));
-          const linkedPayments = payments
-            .filter((p) => p.orderId === order.id && p.shopId === params.shopId)
-            .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
-
-          for (const p of linkedPayments) {
-            if (toReduce <= 0.009) break;
-            const linkedLedgers = shopLedgers.filter(
-              (l) => l.shopId === params.shopId && l.entryType === 'cash_credit' && l.referenceId === p.receiptNumber
-            );
-            if (p.amount <= toReduce + 0.009) {
-              toReduce = roundMoney(Math.max(0, toReduce - p.amount));
-              batch.delete(doc(db, 'users', params.shopId, 'payments', p.id));
-              linkedLedgers.forEach((l) => batch.delete(doc(db, 'users', params.shopId, 'ledgers', l.id)));
-            } else {
-              const reducedAmt = roundMoney(p.amount - toReduce);
-              const updatedPay = stripUndefined({
-                ...p,
-                amount: reducedAmt,
-                cumulativeCashReceived: updatedOrderPatch.cashReceived,
-                remainingBalance: updatedOrderPatch.outstandingBalance,
-                collectionStatus: collectionState.status,
-                notes: p.notes ? `${p.notes} (${autoNote})` : autoNote,
-              });
-              batch.set(doc(db, 'users', params.shopId, 'payments', p.id), updatedPay);
-              if (linkedLedgers[0]) {
-                batch.set(doc(db, 'users', params.shopId, 'ledgers', linkedLedgers[0].id), {
-                  ...linkedLedgers[0],
-                  credit: reducedAmt,
-                });
-              }
-              toReduce = 0;
-            }
-          }
-
-          if (toReduce > 0.01) {
-            const adjEntry: ShopLedgerEntry = {
-              id: makeId('led'),
-              shopId: params.shopId,
-              shopName: shop?.shopName || shop?.fullName || order.shopName || 'Shop',
-              entryType: 'manual_correction',
-              referenceId: order.orderNumber,
-              description: `${autoNote} for ${order.orderNumber}`,
-              debit: toReduce,
-              credit: 0,
-              createdAt: now,
-            };
-            batch.set(doc(db, 'users', params.shopId, 'ledgers', adjEntry.id), adjEntry);
-          }
         }
 
         const shopNotif: AppNotification = {
@@ -3419,8 +3284,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
           recipientRole: 'shop',
           title: `Payment ${collectionState.status} (${order.orderNumber})`,
           body: collectionState.isFullyConfirmed
-            ? `Total cash received for ${order.orderNumber} updated to ${settings.currencySymbol}${updatedOrderPatch.cashReceived.toLocaleString('en-IN')}. Order is now Completed.`
-            : `Total cash received for ${order.orderNumber} updated to ${settings.currencySymbol}${updatedOrderPatch.cashReceived.toLocaleString('en-IN')}. Pending balance: ${settings.currencySymbol}${collectionState.remaining.toLocaleString('en-IN')}.`,
+            ? `Total cash received for ${order.orderNumber} (${receiptNumber}) updated to ${settings.currencySymbol}${updatedOrderPatch.cashReceived.toLocaleString('en-IN')}. Order is now Completed.`
+            : `Total cash received for ${order.orderNumber} (${receiptNumber}) updated to ${settings.currencySymbol}${updatedOrderPatch.cashReceived.toLocaleString('en-IN')}. Pending balance: ${settings.currencySymbol}${collectionState.remaining.toLocaleString('en-IN')}.`,
           category: 'payment',
           referenceId: order.id,
           read: false,
@@ -3437,25 +3302,149 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         batch.set(doc(db, 'adminOrders', order.id), nextOrderDoc);
         await batch.commit();
       } catch (err) {
-        handleFirestoreError(err, OperationType.WRITE, `users/${params.shopId}/orders/${order.id}`);
+        handleFirestoreError(err, OperationType.WRITE, `users/${params.shopId}/payments`);
         return false;
       }
 
       await appendAudit(
         updatedOrderPatch.delta > 0 ? 'PAYMENT_RECORDED' : 'PAYMENT_EDITED',
         'Payment',
-        `${order.orderNumber}: ${autoNote} [${collectionState.status}]`,
-        order.id
+        `${order.orderNumber} (${receiptNumber}): ${autoNote} [${collectionState.status}]`,
+        paymentDoc.id
       );
       notifyToast(
         'success',
         collectionState.isFullyConfirmed
-          ? `${order.orderNumber} cash received set to ${settings.currencySymbol}${updatedOrderPatch.cashReceived.toLocaleString('en-IN')} — Completed.`
-          : `${order.orderNumber} cash received set to ${settings.currencySymbol}${updatedOrderPatch.cashReceived.toLocaleString('en-IN')} · Due ${settings.currencySymbol}${collectionState.remaining.toLocaleString('en-IN')}.`
+          ? `${order.orderNumber} (${receiptNumber}) cash set to ${settings.currencySymbol}${updatedOrderPatch.cashReceived.toLocaleString('en-IN')} — Completed.`
+          : `${order.orderNumber} (${receiptNumber}) cash set to ${settings.currencySymbol}${updatedOrderPatch.cashReceived.toLocaleString('en-IN')} · Due ${settings.currencySymbol}${collectionState.remaining.toLocaleString('en-IN')}.`
       );
       return true;
     },
     [appendAudit, currentUser, isSuperAdmin, notifyToast, orders, payments, settings.currencySymbol, shopLedgers, users]
+  );
+
+  // --- Idempotent Cash Collection (order payments delegate to single-RCP upsert) ---
+  const recordCashPayment = useCallback(
+    async (params: {
+      shopId: string;
+      orderId?: string;
+      amount: number;
+      method: PaymentMethod;
+      collectedBy?: string;
+      notes?: string;
+      idempotencyKey?: string;
+    }): Promise<boolean> => {
+      if (!isSuperAdmin || !currentUser) return false;
+      const numericAmount = roundMoney(Number(params.amount));
+      if (!Number.isFinite(numericAmount) || numericAmount <= 0) {
+        notifyToast('error', 'Please enter a confirmed payment amount greater than zero.');
+        return false;
+      }
+
+      const order = params.orderId ? orders.find((o) => o.id === params.orderId) : undefined;
+      if (order) {
+        let updatedOrderPatch: Pick<Order, 'cashReceived' | 'outstandingBalance' | 'paymentStatus'>;
+        try {
+          updatedOrderPatch = applyOrderPayment(order, numericAmount);
+        } catch (err) {
+          notifyToast('error', err instanceof Error ? err.message : 'Invalid payment amount.');
+          return false;
+        }
+        return updateOrderCashReceived({
+          shopId: params.shopId,
+          orderId: order.id,
+          totalCashReceived: updatedOrderPatch.cashReceived,
+          method: params.method,
+          collectedBy: params.collectedBy,
+          notes: params.notes,
+          idempotencyKey: params.idempotencyKey,
+        });
+      }
+
+      const idemKey = params.idempotencyKey || makeId('idem');
+      if (hasDuplicateIdempotencyKey(payments, idemKey)) {
+        notifyToast('info', 'Payment already recorded (duplicate prevented).');
+        return false;
+      }
+      const shop = users.find((u) => u.uid === params.shopId);
+      const now = new Date().toISOString();
+      const receiptNumber = `RCP-${Math.floor(5100 + Math.random() * 4800)}`;
+      const collector = params.collectedBy?.trim() || currentUser.fullName;
+      const cleanNotes = params.notes?.trim() || '';
+
+      const paymentDoc: PaymentRecord = stripUndefined({
+        id: makeId('pay'),
+        receiptNumber,
+        shopId: params.shopId,
+        shopName: shop?.shopName || shop?.fullName || 'Shop',
+        collectionStatus: 'Completed' as const,
+        amount: numericAmount,
+        method: params.method,
+        source: 'online' as const,
+        collectedBy: collector,
+        notes: cleanNotes,
+        cashHistory: [
+          stripUndefined({
+            id: makeId('pch'),
+            amount: numericAmount,
+            previousAmount: 0,
+            delta: numericAmount,
+            method: params.method,
+            collectedBy: collector,
+            notes: cleanNotes || 'Account cash settlement',
+            updatedAt: now,
+          }),
+        ],
+        idempotencyKey: idemKey,
+        createdAt: now,
+        updatedAt: now,
+      });
+
+      const ledgerEntry: ShopLedgerEntry = {
+        id: makeId('led'),
+        shopId: params.shopId,
+        shopName: paymentDoc.shopName,
+        entryType: 'cash_credit',
+        referenceId: receiptNumber,
+        description: `Account Cash Settlement ${receiptNumber}`,
+        debit: 0,
+        credit: paymentDoc.amount,
+        createdAt: now,
+      };
+
+      const shopNotif: AppNotification = {
+        id: makeId('notif'),
+        recipientUid: params.shopId,
+        recipientRole: 'shop',
+        title: `Payment Recorded (${receiptNumber})`,
+        body: `Cash receipt of ${settings.currencySymbol}${paymentDoc.amount.toLocaleString('en-IN')} has been credited to your account.`,
+        category: 'payment',
+        referenceId: paymentDoc.id,
+        read: false,
+        createdAt: now,
+      };
+
+      try {
+        const batch = writeBatch(db);
+        batch.set(doc(db, 'users', params.shopId, 'payments', paymentDoc.id), paymentDoc);
+        batch.set(doc(db, 'users', params.shopId, 'ledgers', ledgerEntry.id), ledgerEntry);
+        batch.set(doc(db, 'users', params.shopId, 'notifications', shopNotif.id), shopNotif);
+        await batch.commit();
+      } catch (err) {
+        handleFirestoreError(err, OperationType.WRITE, `users/${params.shopId}/payments`);
+        return false;
+      }
+
+      await appendAudit(
+        'PAYMENT_RECORDED',
+        'Payment',
+        `Confirmed ${settings.currencySymbol}${paymentDoc.amount} (${receiptNumber}) for ${paymentDoc.shopName}`,
+        paymentDoc.id
+      );
+      notifyToast('success', `Cash receipt ${receiptNumber} recorded.`);
+      return true;
+    },
+    [appendAudit, currentUser, isSuperAdmin, notifyToast, orders, payments, settings.currencySymbol, updateOrderCashReceived, users]
   );
 
   const addManualLedgerAdjustment = useCallback(
@@ -4806,10 +4795,10 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         const allowedPaymentKeys = new Set([
           'id', 'receiptNumber', 'shopId', 'shopName', 'orderId', 'orderNumber',
           'items', 'orderTotal', 'cumulativeCashReceived', 'remainingBalance', 'collectionStatus',
-          'amount', 'method', 'source', 'collectedBy', 'notes', 'idempotencyKey', 'createdAt',
+          'amount', 'method', 'source', 'collectedBy', 'notes', 'cashHistory', 'idempotencyKey', 'createdAt', 'updatedAt',
         ]);
         for (const pay of backup.payments) {
-          if (!pay.id || !pay.shopId || typeof pay.amount !== 'number' || pay.amount <= 0) continue;
+          if (!pay.id || !pay.shopId || typeof pay.amount !== 'number' || pay.amount < 0) continue;
           const cleanPay: Record<string, unknown> = {};
           for (const [k, v] of Object.entries(pay as unknown as Record<string, unknown>)) {
             if (allowedPaymentKeys.has(k) && v !== undefined) {
@@ -5661,13 +5650,25 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       }
 
       const nextStatus = updates.status ?? order.status;
+      const flags = computeOrderStatusTransitionFlags(
+        order.status,
+        nextStatus,
+        order.statusHistory
+      );
+      const trimmedNote = updates.notes !== undefined ? updates.notes.trim() : undefined;
+      const historyNote = flags.statusChanged
+        ? trimmedNote
+          ? `Status changed to ${nextStatus} during order edit — ${trimmedNote}`
+          : `Status changed from ${order.status} to ${nextStatus} during order edit`
+        : 'Order edited by Executive Admin';
+
       const updatedOrder: Order = stripUndefined({
         ...order,
         items: totals.items,
         subtotal: totals.subtotal,
         grandTotal: totals.grandTotal,
         costOfGoods: totals.costOfGoods,
-        outstandingBalance: totals.outstandingBalance,
+        outstandingBalance: flags.clearsOutstanding ? 0 : totals.outstandingBalance,
         paymentStatus: totals.paymentStatus,
         deliveryAddress: updates.deliveryAddress?.trim() || order.deliveryAddress,
         deliveryLat:
@@ -5679,43 +5680,65 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
             ? updates.deliveryLng
             : order.deliveryLng,
         shopPhone: updates.shopPhone !== undefined ? updates.shopPhone.trim() : order.shopPhone,
-        notes: updates.notes !== undefined ? updates.notes.trim() : order.notes,
+        notes: trimmedNote !== undefined ? trimmedNote : order.notes,
         status: nextStatus,
+        rejectionReason:
+          nextStatus === 'Rejected' && flags.statusChanged
+            ? trimmedNote || 'Rejected by administrator'
+            : order.rejectionReason,
+        deliveryProof:
+          nextStatus === 'Delivered' && flags.statusChanged
+            ? stripUndefined({
+                recipientName: order.shopName,
+                deliveredAt: now,
+                remarks: trimmedNote || undefined,
+              })
+            : order.deliveryProof,
         statusHistory: [
           ...order.statusHistory,
-          {
+          stripUndefined({
             status: nextStatus,
             timestamp: now,
             actor: currentUser.fullName,
-            note: 'Order edited by Executive Admin',
-          },
+            note: historyNote,
+          }),
         ],
         updatedAt: now,
       });
 
-      try {
-        const batch = writeBatch(db);
-        batch.set(doc(db, 'users', order.shopId, 'orders', order.id), updatedOrder);
-        batch.set(doc(db, 'adminOrders', order.id), updatedOrder);
-
-        // Keep the linked shop ledger order_debit entry synchronized with order edits
-        const isNextRecognized = ['Approved', 'Delivered', 'Completed'].includes(nextStatus);
-        const existingOrderDebit = shopLedgers.find(
-          (l) => l.shopId === order.shopId && l.entryType === 'order_debit' && l.referenceId === order.orderNumber
-        );
-        if (existingOrderDebit) {
-          if (['Cancelled', 'Rejected'].includes(nextStatus)) {
-            batch.delete(doc(db, 'users', order.shopId, 'ledgers', existingOrderDebit.id));
-          } else if (Math.abs(existingOrderDebit.debit - totals.grandTotal) >= 0.01) {
-            batch.set(doc(db, 'users', order.shopId, 'ledgers', existingOrderDebit.id), {
-              ...existingOrderDebit,
-              debit: totals.grandTotal,
-            });
+      const shopNotif: AppNotification | null = flags.statusChanged
+        ? {
+            id: makeId('notif'),
+            recipientUid: order.shopId,
+            recipientRole: 'shop',
+            title: `Order ${order.orderNumber}: ${nextStatus}`,
+            body: trimmedNote
+              ? `${order.orderNumber} is now ${nextStatus}. ${trimmedNote}`
+              : `Your order ${order.orderNumber} moved to ${nextStatus}.`,
+            category: 'order',
+            referenceId: order.id,
+            read: false,
+            createdAt: now,
           }
-        } else if (isNextRecognized) {
-          const newLedgerId = makeId('led');
-          batch.set(doc(db, 'users', order.shopId, 'ledgers', newLedgerId), {
-            id: newLedgerId,
+        : null;
+
+      // Keep shop ledger entries aligned with both edited totals and status lifecycle transitions
+      const isNextRecognized = ['Approved', 'Delivered', 'Completed'].includes(nextStatus);
+      const existingOrderDebit = shopLedgers.find(
+        (l) =>
+          l.shopId === order.shopId &&
+          l.entryType === 'order_debit' &&
+          l.referenceId === order.orderNumber
+      );
+      const ledgerWrites: ShopLedgerEntry[] = [];
+      if (flags.isNowApproved) {
+        if (existingOrderDebit) {
+          if (Math.abs(existingOrderDebit.debit - totals.grandTotal) >= 0.01) {
+            ledgerWrites.push({ ...existingOrderDebit, debit: totals.grandTotal });
+          }
+        } else {
+          ledgerWrites.push({
+            id: makeId('led'),
             shopId: order.shopId,
             shopName: order.shopName,
             entryType: 'order_debit',
@@ -5726,15 +5749,206 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
             createdAt: now,
           });
         }
+      } else if (flags.isNowReturned) {
+        if (existingOrderDebit && Math.abs(existingOrderDebit.debit - totals.grandTotal) >= 0.01) {
+          ledgerWrites.push({ ...existingOrderDebit, debit: totals.grandTotal });
+        }
+        ledgerWrites.push({
+          id: makeId('led'),
+          shopId: order.shopId,
+          shopName: order.shopName,
+          entryType: 'return_adjustment',
+          referenceId: order.orderNumber,
+          description: `Return Credit for ${order.orderNumber}`,
+          debit: 0,
+          credit: totals.grandTotal,
+          createdAt: now,
+        });
+      } else if (flags.wasRecognized && flags.isNowRejectedOrCancelled) {
+        // Keep original order_debit intact for audit accuracy and post reversal credit
+        ledgerWrites.push({
+          id: makeId('led'),
+          shopId: order.shopId,
+          shopName: order.shopName,
+          entryType: 'return_adjustment',
+          referenceId: order.orderNumber,
+          description: `Cancelled Order Reversal ${order.orderNumber}`,
+          debit: 0,
+          credit: order.grandTotal,
+          createdAt: now,
+        });
+      } else if (existingOrderDebit && !flags.clearsOutstanding) {
+        if (Math.abs(existingOrderDebit.debit - totals.grandTotal) >= 0.01) {
+          ledgerWrites.push({ ...existingOrderDebit, debit: totals.grandTotal });
+        }
+      } else if (!existingOrderDebit && isNextRecognized) {
+        ledgerWrites.push({
+          id: makeId('led'),
+          shopId: order.shopId,
+          shopName: order.shopName,
+          entryType: 'order_debit',
+          referenceId: order.orderNumber,
+          description: `Approved Wholesale Order ${order.orderNumber}`,
+          debit: totals.grandTotal,
+          credit: 0,
+          createdAt: now,
+        });
+      }
 
-        await batch.commit();
+      try {
+        await runTransaction(db, async (tx) => {
+          // Firestore requires ALL reads to execute BEFORE ANY writes in a transaction.
+          const prevQtyByProductId = new Map<string, number>();
+          for (const line of order.items) {
+            const qty = Math.max(0, Number(line.quantity) || 0);
+            if (!line.productId || qty <= 0) continue;
+            prevQtyByProductId.set(
+              line.productId,
+              (prevQtyByProductId.get(line.productId) || 0) + qty
+            );
+          }
+
+          const nextQtyByProductId = new Map<string, number>();
+          for (const line of totals.items) {
+            const qty = Math.max(0, Number(line.quantity) || 0);
+            if (!line.productId || qty <= 0) continue;
+            nextQtyByProductId.set(
+              line.productId,
+              (nextQtyByProductId.get(line.productId) || 0) + qty
+            );
+          }
+
+          const allProductIds = new Set<string>([
+            ...prevQtyByProductId.keys(),
+            ...nextQtyByProductId.keys(),
+          ]);
+
+          const shouldUpdateStock =
+            flags.isNowRejectedOrCancelled ||
+            flags.isNowDelivered ||
+            flags.isNowReturned ||
+            (!flags.wasStockDeducted &&
+              !['Rejected', 'Cancelled', 'Returned'].includes(nextStatus));
+
+          const productUpdates: {
+            ref: ReturnType<typeof doc>;
+            availableStock: number;
+            reservedStock: number;
+            returnedStock: number;
+          }[] = [];
+
+          if (shouldUpdateStock && allProductIds.size > 0) {
+            const reads = await Promise.all(
+              Array.from(allProductIds).map(async (productId) => {
+                const pRef = doc(db, 'products', productId);
+                const snap = await tx.get(pRef);
+                return {
+                  pRef,
+                  snap,
+                  prevQty: prevQtyByProductId.get(productId) || 0,
+                  nextQty: nextQtyByProductId.get(productId) || 0,
+                };
+              })
+            );
+
+            for (const { pRef, snap, prevQty, nextQty } of reads) {
+              if (!snap.exists()) continue;
+              const prod = snap.data() as Product;
+              let updatedProd: Product = prod;
+              let changed = false;
+
+              if (flags.isNowRejectedOrCancelled) {
+                if (prevQty > 0) {
+                  updatedProd = releaseReservedStock(prod, prevQty);
+                  changed = true;
+                }
+              } else if (flags.isNowDelivered) {
+                if (prevQty > 0 || nextQty > 0) {
+                  // Release prior reservation back to available, then deduct the final edited qty
+                  const afterRelease =
+                    prevQty > 0 ? releaseReservedStock(prod, prevQty) : prod;
+                  updatedProd = {
+                    ...afterRelease,
+                    availableStock: Math.max(0, afterRelease.availableStock - nextQty),
+                  };
+                  changed = true;
+                }
+              } else if (flags.isNowReturned) {
+                if (nextQty > 0) {
+                  updatedProd = applyReturnToStock(prod, nextQty, true);
+                  changed = true;
+                }
+              } else {
+                // Status remains un-deducted: reconcile reservation delta from edited quantities
+                const delta = nextQty - prevQty;
+                if (delta > 0) {
+                  const reservable = Math.min(Math.max(0, prod.availableStock), delta);
+                  if (reservable > 0) {
+                    updatedProd = {
+                      ...prod,
+                      availableStock: prod.availableStock - reservable,
+                      reservedStock: prod.reservedStock + reservable,
+                    };
+                    changed = true;
+                  }
+                } else if (delta < 0) {
+                  const releaseQty = Math.min(Math.max(0, prod.reservedStock), -delta);
+                  if (releaseQty > 0) {
+                    updatedProd = {
+                      ...prod,
+                      availableStock: prod.availableStock + releaseQty,
+                      reservedStock: prod.reservedStock - releaseQty,
+                    };
+                    changed = true;
+                  }
+                }
+              }
+
+              if (changed) {
+                productUpdates.push({
+                  ref: pRef,
+                  availableStock: Math.max(0, updatedProd.availableStock),
+                  reservedStock: Math.max(0, updatedProd.reservedStock),
+                  returnedStock: Math.max(0, updatedProd.returnedStock ?? 0),
+                });
+              }
+            }
+          }
+
+          // Perform all writes only after all reads have completed
+          for (const upd of productUpdates) {
+            tx.update(upd.ref, {
+              availableStock: upd.availableStock,
+              reservedStock: upd.reservedStock,
+              returnedStock: upd.returnedStock,
+              updatedAt: now,
+            });
+          }
+
+          tx.set(doc(db, 'users', order.shopId, 'orders', order.id), updatedOrder);
+          tx.set(doc(db, 'adminOrders', order.id), updatedOrder);
+          for (const entry of ledgerWrites) {
+            tx.set(doc(db, 'users', order.shopId, 'ledgers', entry.id), entry);
+          }
+          if (shopNotif) {
+            tx.set(doc(db, 'users', order.shopId, 'notifications', shopNotif.id), shopNotif);
+          }
+        });
+
         await appendAudit(
-          'ORDER_EDITED',
+          flags.statusChanged ? `ORDER_${nextStatus.toUpperCase()}` : 'ORDER_EDITED',
           'Order',
-          `${order.orderNumber} updated (${totals.items.length} products, ${settings.currencySymbol}${totals.grandTotal})`,
+          flags.statusChanged
+            ? `${order.orderNumber} edited & moved ${order.status} -> ${nextStatus} (${totals.items.length} products, ${settings.currencySymbol}${totals.grandTotal})`
+            : `${order.orderNumber} updated (${totals.items.length} products, ${settings.currencySymbol}${totals.grandTotal})`,
           order.id
         );
-        notifyToast('success', `Order ${order.orderNumber} updated.`);
+        notifyToast(
+          'success',
+          flags.statusChanged
+            ? `Order ${order.orderNumber} saved and updated to ${nextStatus}.`
+            : `Order ${order.orderNumber} updated.`
+        );
       } catch (err) {
         handleFirestoreError(err, OperationType.UPDATE, `users/${order.shopId}/orders/${order.id}`);
       }
@@ -5796,50 +6010,169 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       const existing = payments.find((p) => p.id === paymentId && p.shopId === shopId);
       if (!existing) return;
       const cleanAmount = roundMoney(Number(updates.amount));
+      const now = new Date().toISOString();
+      const linkedOrder = existing.orderId ? orders.find((o) => o.id === existing.orderId) : undefined;
+
+      if (linkedOrder) {
+        if (!Number.isFinite(cleanAmount) || cleanAmount < 0 || cleanAmount > linkedOrder.grandTotal + 0.01) {
+          notifyToast(
+            'error',
+            `Cash received must be between ${settings.currencySymbol}0 and ${settings.currencySymbol}${linkedOrder.grandTotal.toLocaleString('en-IN')}.`
+          );
+          return;
+        }
+        const prevReceived = roundMoney(
+          Math.min(linkedOrder.grandTotal, Math.max(0, Number(linkedOrder.cashReceived) || 0))
+        );
+        let orderPatch: {
+          cashReceived: number;
+          outstandingBalance: number;
+          paymentStatus: 'Unpaid' | 'Partial' | 'Paid';
+          delta: number;
+        };
+        try {
+          orderPatch = setOrderCashReceived(linkedOrder, cleanAmount);
+        } catch (err) {
+          notifyToast('error', err instanceof Error ? err.message : 'Invalid cash received amount.');
+          return;
+        }
+
+        const amountChanged = Math.abs(orderPatch.delta) > 0.009;
+        const singleState = buildSingleOrderPaymentState({
+          existingPayments: payments,
+          orderId: linkedOrder.id,
+          orderNumber: linkedOrder.orderNumber,
+          shopId: linkedOrder.shopId,
+          shopName: existing.shopName || linkedOrder.shopName,
+          orderTotal: roundMoney(linkedOrder.grandTotal),
+          items: buildPaymentRecordItems(linkedOrder.items),
+          prevReceived,
+          nextTotal: orderPatch.cashReceived,
+          method: updates.method,
+          collectedBy: updates.collectedBy?.trim() || existing.collectedBy || currentUser?.fullName,
+          notes: updates.notes !== undefined ? updates.notes.trim() : existing.notes,
+          now,
+          makeId,
+          makeReceiptNumber: () => existing.receiptNumber,
+          appendHistory: amountChanged,
+        });
+
+        try {
+          const batch = writeBatch(db);
+          batch.set(
+            doc(db, 'users', shopId, 'payments', singleState.paymentDoc.id),
+            singleState.paymentDoc
+          );
+
+          const dupReceipts = new Set<string>();
+          for (const dup of singleState.duplicatePaymentsToDelete) {
+            dupReceipts.add(dup.receiptNumber);
+            batch.delete(doc(db, 'users', shopId, 'payments', dup.id));
+          }
+          if (dupReceipts.size > 0) {
+            shopLedgers
+              .filter(
+                (l) =>
+                  l.shopId === shopId &&
+                  l.entryType === 'cash_credit' &&
+                  l.referenceId &&
+                  dupReceipts.has(l.referenceId) &&
+                  l.referenceId !== singleState.receiptNumber
+              )
+              .forEach((l) => batch.delete(doc(db, 'users', shopId, 'ledgers', l.id)));
+          }
+
+          const matchingLedgers = shopLedgers.filter(
+            (l) =>
+              l.shopId === shopId &&
+              l.entryType === 'cash_credit' &&
+              l.referenceId === singleState.receiptNumber
+          );
+          const ledgerDescription = `Cash Received ${settings.currencySymbol}${orderPatch.cashReceived} (${singleState.receiptNumber}) for ${linkedOrder.orderNumber} (${singleState.collectionState.status})`;
+          if (matchingLedgers.length > 0) {
+            batch.set(doc(db, 'users', shopId, 'ledgers', matchingLedgers[0].id), {
+              ...matchingLedgers[0],
+              description: ledgerDescription,
+              debit: 0,
+              credit: orderPatch.cashReceived,
+            });
+            matchingLedgers.slice(1).forEach((extra) => {
+              batch.delete(doc(db, 'users', shopId, 'ledgers', extra.id));
+            });
+          } else if (orderPatch.cashReceived > 0) {
+            const ledgerEntry: ShopLedgerEntry = {
+              id: makeId('led'),
+              shopId,
+              shopName: singleState.paymentDoc.shopName,
+              entryType: 'cash_credit',
+              referenceId: singleState.receiptNumber,
+              description: ledgerDescription,
+              debit: 0,
+              credit: orderPatch.cashReceived,
+              createdAt: now,
+            };
+            batch.set(doc(db, 'users', shopId, 'ledgers', ledgerEntry.id), ledgerEntry);
+          }
+
+          const nextOrder: Order = stripUndefined({
+            ...linkedOrder,
+            cashReceived: orderPatch.cashReceived,
+            outstandingBalance: orderPatch.outstandingBalance,
+            paymentStatus: orderPatch.paymentStatus,
+            updatedAt: now,
+          });
+          batch.set(doc(db, 'users', linkedOrder.shopId, 'orders', linkedOrder.id), nextOrder);
+          batch.set(doc(db, 'adminOrders', linkedOrder.id), nextOrder);
+
+          await batch.commit();
+          await appendAudit(
+            'PAYMENT_EDITED',
+            'Payment',
+            `${singleState.receiptNumber} (${linkedOrder.orderNumber}) set to ${settings.currencySymbol}${orderPatch.cashReceived}`,
+            singleState.paymentDoc.id
+          );
+          notifyToast(
+            'success',
+            `${singleState.receiptNumber} updated (${settings.currencySymbol}${orderPatch.cashReceived.toLocaleString('en-IN')}).`
+          );
+        } catch (err) {
+          handleFirestoreError(err, OperationType.UPDATE, `users/${shopId}/payments/${paymentId}`);
+        }
+        return;
+      }
+
       if (!Number.isFinite(cleanAmount) || cleanAmount <= 0) {
         notifyToast('error', 'Payment amount must be greater than zero.');
         return;
       }
-      const now = new Date().toISOString();
-      const linkedOrder = existing.orderId ? orders.find((o) => o.id === existing.orderId) : undefined;
 
       try {
         const batch = writeBatch(db);
-        let updatedPayment: PaymentRecord = stripUndefined({
+        const amountChanged = Math.abs(cleanAmount - existing.amount) > 0.009;
+        const nextHistory = amountChanged
+          ? appendCashHistoryEntry(existing.cashHistory, {
+              id: makeId('pch'),
+              amount: cleanAmount,
+              previousAmount: roundMoney(existing.amount),
+              delta: roundMoney(cleanAmount - existing.amount),
+              method: updates.method,
+              collectedBy: updates.collectedBy?.trim() || existing.collectedBy,
+              notes: updates.notes !== undefined ? updates.notes.trim() : existing.notes,
+              updatedAt: now,
+            })
+          : existing.cashHistory;
+
+        const updatedPayment: PaymentRecord = stripUndefined({
           ...existing,
           amount: cleanAmount,
           method: updates.method,
           collectedBy: updates.collectedBy?.trim() || existing.collectedBy,
           notes: updates.notes !== undefined ? updates.notes.trim() : existing.notes,
+          cashHistory: nextHistory,
+          updatedAt: now,
         });
 
-        if (linkedOrder) {
-          const siblingPayments = payments
-            .filter((p) => p.orderId === linkedOrder.id && p.id !== paymentId)
-            .map((p) => ({ amount: p.amount }));
-          const recomputed = recalculateOrderAfterPaymentsChange(linkedOrder.grandTotal, [
-            ...siblingPayments,
-            { amount: cleanAmount },
-          ]);
-          updatedPayment = stripUndefined({
-            ...updatedPayment,
-            cumulativeCashReceived: recomputed.cashReceived,
-            remainingBalance: recomputed.outstandingBalance,
-            collectionStatus: recomputed.collectionStatus,
-          });
-          const nextOrder: Order = {
-            ...linkedOrder,
-            cashReceived: recomputed.cashReceived,
-            outstandingBalance: recomputed.outstandingBalance,
-            paymentStatus: recomputed.paymentStatus,
-            updatedAt: now,
-          };
-          batch.set(doc(db, 'users', linkedOrder.shopId, 'orders', linkedOrder.id), nextOrder);
-          batch.set(doc(db, 'adminOrders', linkedOrder.id), nextOrder);
-        }
-
         batch.set(doc(db, 'users', shopId, 'payments', paymentId), updatedPayment);
-        // Sync linked cash_credit ledger entry
         const linkedLedger = shopLedgers.find(
           (l) => l.shopId === shopId && l.entryType === 'cash_credit' && l.referenceId === existing.receiptNumber
         );
@@ -5861,7 +6194,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         handleFirestoreError(err, OperationType.UPDATE, `users/${shopId}/payments/${paymentId}`);
       }
     },
-    [appendAudit, isSuperAdmin, notifyToast, orders, payments, settings.currencySymbol, shopLedgers]
+    [appendAudit, currentUser?.fullName, isSuperAdmin, notifyToast, orders, payments, settings.currencySymbol, shopLedgers]
   );
 
   const deletePaymentRecord = useCallback(

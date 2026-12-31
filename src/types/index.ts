@@ -231,6 +231,17 @@ export interface PaymentRecordItem {
   lineTotal: number;
 }
 
+export interface PaymentCashHistoryEntry {
+  id: string;
+  amount: number;
+  previousAmount: number;
+  delta: number;
+  method: PaymentMethod;
+  collectedBy?: string;
+  notes?: string;
+  updatedAt: string;
+}
+
 export interface PaymentRecord {
   id: string;
   receiptNumber: string;
@@ -248,8 +259,10 @@ export interface PaymentRecord {
   source: 'online' | 'offline';
   collectedBy?: string;
   notes?: string;
+  cashHistory?: PaymentCashHistoryEntry[];
   idempotencyKey: string;
   createdAt: string;
+  updatedAt?: string;
 }
 
 export type LedgerEntryType =

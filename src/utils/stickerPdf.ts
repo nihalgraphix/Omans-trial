@@ -14,6 +14,7 @@ import {
   type StickerLayoutConfig,
 } from './stickerLayout';
 import { hexToRgb } from './themeColor';
+import { escapePrintHtml, printHtmlSheet } from './printEngine';
 
 interface LoadedLogoAsset {
   dataUrl: string;
@@ -302,15 +303,6 @@ export async function generateProductStickerPdf(
   doc.save(buildStatementFilename(labelTag, draft.productName || draft.barcodeValue));
 }
 
-function escapeHtml(raw: string): string {
-  return raw
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;')
-    .replace(/'/g, '&#39;');
-}
-
 function buildBarcodeSvgMarkup(value: string): string {
   const encoded = encodeCode128B(value);
   const qz = 6;
@@ -322,8 +314,10 @@ function buildBarcodeSvgMarkup(value: string): string {
 }
 
 /**
- * Prints 1 or more stickers cleanly via a hidden same-origin iframe (never uses window.open),
- * positioned strictly using the exact ComputedStickerSheetLayout geometry.
+ * Prints 1 or more stickers cleanly via `#app-print-sheet` + `window.print()`
+ * (works on desktop, mobile, PWA, and iframe previews — never uses `window.open`
+ * or destroys the print surface before the dialog closes), with automatic PDF
+ * download fallback if printing is blocked.
  */
 export async function printProductStickerSheet(
   draft: ProductStickerDraft,
@@ -349,37 +343,36 @@ export async function printProductStickerSheet(
     .join(' | ');
 
   const singleStickerInnerHtml = `
-    <div class="accent-bar"></div>
-    <div class="sticker-header">
+    <div class="aps-accent-bar"></div>
+    <div class="aps-header">
       ${
         draft.showLogo
-          ? `<img class="sticker-logo" src="${escapeHtml(logoUrl)}" alt="${escapeHtml(settings.brandName || "Oman's")}" />`
+          ? `<img class="aps-logo" src="${escapePrintHtml(logoUrl)}" alt="${escapePrintHtml(settings.brandName || "Oman's")}" />`
           : `<span></span>`
       }
-      <div class="sticker-price">${escapeHtml(priceDisplay)}</div>
+      <div class="aps-price">${escapePrintHtml(priceDisplay)}</div>
     </div>
-    <div class="sticker-name">${escapeHtml(draft.productName || "Oman's Product")}</div>
-    <div class="sticker-dates">
-      <span class="pkd">PKD: <strong>${escapeHtml(formatStickerDate(draft.packedDate))}</strong></span>
-      <span class="exp">EXP: <strong>${escapeHtml(formatStickerDate(draft.expiryDate))}</strong></span>
+    <div class="aps-name">${escapePrintHtml(draft.productName || "Oman's Product")}</div>
+    <div class="aps-dates">
+      <span class="aps-pkd">PKD: <strong>${escapePrintHtml(formatStickerDate(draft.packedDate))}</strong></span>
+      <span class="aps-exp">EXP: <strong>${escapePrintHtml(formatStickerDate(draft.expiryDate))}</strong></span>
     </div>
-    <div class="sticker-barcode-wrap">
-      <div class="sticker-barcode-svg">${barcodeSvg}</div>
-      <div class="sticker-barcode-text">${escapeHtml(encodedText)}</div>
+    <div class="aps-barcode-wrap">
+      <div class="aps-barcode-svg">${barcodeSvg}</div>
+      <div class="aps-barcode-text">${escapePrintHtml(encodedText)}</div>
     </div>
     ${
       draft.showAddress && addrParts
-        ? `<div class="sticker-footer">${escapeHtml(addrParts)}</div>`
+        ? `<div class="aps-footer">${escapePrintHtml(addrParts)}</div>`
         : ''
     }
     ${
       computed.cutGuide === 'crop_marks'
-        ? '<span class="crop tl"></span><span class="crop tr"></span><span class="crop bl"></span><span class="crop br"></span>'
+        ? '<span class="aps-crop aps-tl"></span><span class="aps-crop aps-tr"></span><span class="aps-crop aps-bl"></span><span class="aps-crop aps-br"></span>'
         : ''
     }
   `;
 
-  // Group placements page-by-page with exact absolute mm positioning
   const pagesMap = new Map<number, typeof computed.placements>();
   for (const p of computed.placements) {
     const arr = pagesMap.get(p.pageIndex) || [];
@@ -393,227 +386,156 @@ export async function printProductStickerSheet(
       const stickers = items
         .map(
           (item) =>
-            `<div class="sticker-card guide-${computed.cutGuide}" style="left:${item.xMm}mm;top:${item.yMm}mm;width:${item.wMm}mm;height:${item.hMm}mm;">${singleStickerInnerHtml}</div>`
+            `<div class="aps-card aps-guide-${computed.cutGuide}" style="left:${item.xMm}mm;top:${item.yMm}mm;width:${item.wMm}mm;height:${item.hMm}mm;">${singleStickerInnerHtml}</div>`
         )
         .join('');
-      return `<div class="print-page">${stickers}</div>`;
+      return `<div class="aps-page">${stickers}</div>`;
     })
     .join('');
 
-  const pageRule = `@page { size: ${computed.paperWidthMm}mm ${computed.paperHeightMm}mm; margin: 0; }`;
   const scaleFactor = Math.min(computed.stickerWidthMm / 75, computed.stickerHeightMm / 50);
 
-  const htmlDoc = `<!doctype html>
-<html>
-<head>
-<meta charset="utf-8" />
-<title>${escapeHtml(draft.productName)} - Sticker Layout</title>
-<style>
-  ${pageRule}
-  * { box-sizing: border-box; margin: 0; padding: 0; }
-  html, body {
-    background: #ffffff;
-    color: #14161a;
-    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
-    -webkit-print-color-adjust: exact;
-    print-color-adjust: exact;
-  }
-  .print-page {
-    position: relative;
-    width: ${computed.paperWidthMm}mm;
-    height: ${computed.paperHeightMm}mm;
-    overflow: hidden;
-    page-break-after: always;
-    break-after: page;
-  }
-  .print-page:last-child {
-    page-break-after: auto;
-    break-after: auto;
-  }
-  .sticker-card {
-    position: absolute;
-    padding: ${(2.4 * scaleFactor).toFixed(2)}mm ${(2.8 * scaleFactor).toFixed(2)}mm;
-    background: #ffffff;
-    display: flex;
-    flex-direction: column;
-    justify-content: space-between;
-    overflow: hidden;
-  }
-  .sticker-card.guide-border {
-    border: 0.25mm solid #d2d6de;
-    border-radius: ${(1.6 * scaleFactor).toFixed(2)}mm;
-  }
-  .sticker-card.guide-dashed {
-    border: 0.22mm dashed #9ca3af;
-  }
-  .sticker-card.guide-none,
-  .sticker-card.guide-crop_marks {
-    border: none;
-  }
-  .crop {
-    position: absolute;
-    width: 2mm;
-    height: 2mm;
-    pointer-events: none;
-  }
-  .crop.tl { top: 0; left: 0; border-top: 0.25mm solid #6b7280; border-left: 0.25mm solid #6b7280; }
-  .crop.tr { top: 0; right: 0; border-top: 0.25mm solid #6b7280; border-right: 0.25mm solid #6b7280; }
-  .crop.bl { bottom: 0; left: 0; border-bottom: 0.25mm solid #6b7280; border-left: 0.25mm solid #6b7280; }
-  .crop.br { bottom: 0; right: 0; border-bottom: 0.25mm solid #6b7280; border-right: 0.25mm solid #6b7280; }
-  .accent-bar {
-    position: absolute;
-    top: 0;
-    left: ${(1.5 * scaleFactor).toFixed(2)}mm;
-    right: ${(1.5 * scaleFactor).toFixed(2)}mm;
-    height: ${(0.65 * scaleFactor).toFixed(2)}mm;
-    background: ${escapeHtml(settings.accentColor || '#2563EB')};
-  }
-  .sticker-header {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: ${(2 * scaleFactor).toFixed(2)}mm;
-    padding-bottom: ${(1 * scaleFactor).toFixed(2)}mm;
-    border-bottom: 0.2mm solid #e8ebf0;
-  }
-  .sticker-logo {
-    max-height: ${(7.5 * scaleFactor).toFixed(2)}mm;
-    max-width: ${(24 * scaleFactor).toFixed(2)}mm;
-    object-fit: contain;
-  }
-  .sticker-price {
-    background: #17191c;
-    color: #ffffff;
-    font-weight: 700;
-    font-size: ${(8 * scaleFactor).toFixed(2)}pt;
-    padding: ${(0.9 * scaleFactor).toFixed(2)}mm ${(2.2 * scaleFactor).toFixed(2)}mm;
-    border-radius: ${(1.2 * scaleFactor).toFixed(2)}mm;
-    white-space: nowrap;
-  }
-  .sticker-name {
-    font-weight: 700;
-    font-size: ${(8.8 * scaleFactor).toFixed(2)}pt;
-    line-height: 1.15;
-    color: #14161a;
-    overflow: hidden;
-    display: -webkit-box;
-    -webkit-line-clamp: 2;
-    -webkit-box-orient: vertical;
-  }
-  .sticker-dates {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    background: #f6f8fa;
-    border: 0.15mm solid #e4e8ee;
-    border-radius: ${(1 * scaleFactor).toFixed(2)}mm;
-    padding: ${(0.9 * scaleFactor).toFixed(2)}mm ${(1.8 * scaleFactor).toFixed(2)}mm;
-    font-size: ${(6.2 * scaleFactor).toFixed(2)}pt;
-  }
-  .sticker-dates .pkd { color: #282c34; }
-  .sticker-dates .exp { color: #b43723; }
-  .sticker-barcode-wrap {
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    gap: ${(0.6 * scaleFactor).toFixed(2)}mm;
-    flex: 1;
-    min-height: 0;
-    justify-content: center;
-  }
-  .sticker-barcode-svg {
-    width: 100%;
-    height: ${(8.5 * scaleFactor).toFixed(2)}mm;
-  }
-  .sticker-barcode-text {
-    font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
-    font-size: ${(6.6 * scaleFactor).toFixed(2)}pt;
-    font-weight: 700;
-    letter-spacing: 0.08em;
-    color: #17191c;
-  }
-  .sticker-footer {
-    border-top: 0.2mm solid #e8ebf0;
-    padding-top: ${(0.8 * scaleFactor).toFixed(2)}mm;
-    font-size: ${(5.4 * scaleFactor).toFixed(2)}pt;
-    line-height: 1.2;
-    color: #555b66;
-    text-align: center;
-  }
-</style>
-</head>
-<body>
-  ${pagesHtml}
-</body>
-</html>`;
-
-  return new Promise((resolve) => {
-    const iframe = document.createElement('iframe');
-    iframe.style.position = 'fixed';
-    iframe.style.right = '0';
-    iframe.style.bottom = '0';
-    iframe.style.width = '0';
-    iframe.style.height = '0';
-    iframe.style.border = '0';
-    iframe.setAttribute('aria-hidden', 'true');
-    document.body.appendChild(iframe);
-
-    const cleanup = () => {
-      window.setTimeout(() => {
-        if (iframe.parentNode) {
-          iframe.parentNode.removeChild(iframe);
-        }
-      }, 1000);
-    };
-
-    const doc = iframe.contentDocument || iframe.contentWindow?.document;
-    if (!doc || !iframe.contentWindow) {
-      cleanup();
-      resolve(false);
-      return;
+  const pageCss = `
+    @page { size: ${computed.paperWidthMm}mm ${computed.paperHeightMm}mm; margin: 0; }
+    .aps-root {
+      background: #ffffff;
+      color: #14161a;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      -webkit-print-color-adjust: exact;
+      print-color-adjust: exact;
     }
-
-    doc.open();
-    doc.write(htmlDoc);
-    doc.close();
-
-    const triggerPrint = () => {
-      try {
-        iframe.contentWindow?.focus();
-        iframe.contentWindow?.print();
-        cleanup();
-        resolve(true);
-      } catch {
-        cleanup();
-        resolve(false);
-      }
-    };
-
-    // Wait briefly for brand logo image to decode inside the hidden print frame
-    const imgs = Array.from(doc.images || []);
-    if (imgs.length === 0) {
-      window.setTimeout(triggerPrint, 80);
-      return;
+    .aps-root * { box-sizing: border-box; margin: 0; padding: 0; }
+    .aps-root .aps-page {
+      position: relative;
+      width: ${computed.paperWidthMm}mm;
+      height: ${computed.paperHeightMm}mm;
+      overflow: hidden;
+      background: #ffffff;
+      page-break-after: always;
+      break-after: page;
     }
-    let settled = false;
-    const finishOnce = () => {
-      if (settled) return;
-      settled = true;
-      window.setTimeout(triggerPrint, 60);
-    };
-    window.setTimeout(finishOnce, 1200);
-    Promise.all(
-      imgs.map(
-        (img) =>
-          new Promise<void>((res) => {
-            if (img.complete) {
-              res();
-              return;
-            }
-            img.onload = () => res();
-            img.onerror = () => res();
-          })
-      )
-    ).then(finishOnce);
+    .aps-root .aps-page:last-child {
+      page-break-after: auto;
+      break-after: auto;
+    }
+    .aps-root .aps-card {
+      position: absolute;
+      padding: ${(2.4 * scaleFactor).toFixed(2)}mm ${(2.8 * scaleFactor).toFixed(2)}mm;
+      background: #ffffff;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      overflow: hidden;
+    }
+    .aps-root .aps-guide-border {
+      border: 0.25mm solid #d2d6de;
+      border-radius: ${(1.6 * scaleFactor).toFixed(2)}mm;
+    }
+    .aps-root .aps-guide-dashed {
+      border: 0.22mm dashed #9ca3af;
+    }
+    .aps-root .aps-guide-none,
+    .aps-root .aps-guide-crop_marks {
+      border: none;
+    }
+    .aps-root .aps-crop {
+      position: absolute;
+      width: 2mm;
+      height: 2mm;
+      pointer-events: none;
+    }
+    .aps-root .aps-tl { top: 0; left: 0; border-top: 0.25mm solid #6b7280; border-left: 0.25mm solid #6b7280; }
+    .aps-root .aps-tr { top: 0; right: 0; border-top: 0.25mm solid #6b7280; border-right: 0.25mm solid #6b7280; }
+    .aps-root .aps-bl { bottom: 0; left: 0; border-bottom: 0.25mm solid #6b7280; border-left: 0.25mm solid #6b7280; }
+    .aps-root .aps-br { bottom: 0; right: 0; border-bottom: 0.25mm solid #6b7280; border-right: 0.25mm solid #6b7280; }
+    .aps-root .aps-accent-bar {
+      position: absolute;
+      top: 0;
+      left: ${(1.5 * scaleFactor).toFixed(2)}mm;
+      right: ${(1.5 * scaleFactor).toFixed(2)}mm;
+      height: ${(0.65 * scaleFactor).toFixed(2)}mm;
+      background: ${escapePrintHtml(settings.accentColor || '#2563EB')};
+    }
+    .aps-root .aps-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: ${(2 * scaleFactor).toFixed(2)}mm;
+      padding-bottom: ${(1 * scaleFactor).toFixed(2)}mm;
+      border-bottom: 0.2mm solid #e8ebf0;
+    }
+    .aps-root .aps-logo {
+      max-height: ${(7.5 * scaleFactor).toFixed(2)}mm;
+      max-width: ${(24 * scaleFactor).toFixed(2)}mm;
+      object-fit: contain;
+    }
+    .aps-root .aps-price {
+      background: #17191c;
+      color: #ffffff;
+      font-weight: 700;
+      font-size: ${(8 * scaleFactor).toFixed(2)}pt;
+      padding: ${(0.9 * scaleFactor).toFixed(2)}mm ${(2.2 * scaleFactor).toFixed(2)}mm;
+      border-radius: ${(1.2 * scaleFactor).toFixed(2)}mm;
+      white-space: nowrap;
+    }
+    .aps-root .aps-name {
+      font-weight: 700;
+      font-size: ${(8.8 * scaleFactor).toFixed(2)}pt;
+      line-height: 1.15;
+      color: #14161a;
+      overflow: hidden;
+      display: -webkit-box;
+      -webkit-line-clamp: 2;
+      -webkit-box-orient: vertical;
+    }
+    .aps-root .aps-dates {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      background: #f6f8fa;
+      border: 0.15mm solid #e4e8ee;
+      border-radius: ${(1 * scaleFactor).toFixed(2)}mm;
+      padding: ${(0.9 * scaleFactor).toFixed(2)}mm ${(1.8 * scaleFactor).toFixed(2)}mm;
+      font-size: ${(6.2 * scaleFactor).toFixed(2)}pt;
+    }
+    .aps-root .aps-pkd { color: #282c34; }
+    .aps-root .aps-exp { color: #b43723; }
+    .aps-root .aps-barcode-wrap {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: ${(0.6 * scaleFactor).toFixed(2)}mm;
+      flex: 1;
+      min-height: 0;
+      justify-content: center;
+    }
+    .aps-root .aps-barcode-svg {
+      width: 100%;
+      height: ${(8.5 * scaleFactor).toFixed(2)}mm;
+    }
+    .aps-root .aps-barcode-text {
+      font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+      font-size: ${(6.6 * scaleFactor).toFixed(2)}pt;
+      font-weight: 700;
+      letter-spacing: 0.08em;
+      color: #17191c;
+    }
+    .aps-root .aps-footer {
+      border-top: 0.2mm solid #e8ebf0;
+      padding-top: ${(0.8 * scaleFactor).toFixed(2)}mm;
+      font-size: ${(5.4 * scaleFactor).toFixed(2)}pt;
+      line-height: 1.2;
+      color: #555b66;
+      text-align: center;
+    }
+  `;
+
+  return printHtmlSheet({
+    html: `<div class="aps-root">${pagesHtml}</div>`,
+    pageCss,
+    title: `${draft.productName || 'Product'} - Sticker Layout`,
+    fallbackDownload: () => {
+      void generateProductStickerPdf(draft, settings, layoutConfig);
+    },
   });
 }

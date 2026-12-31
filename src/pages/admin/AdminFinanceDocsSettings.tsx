@@ -27,6 +27,7 @@ import {
   FileText,
   Folder,
   FolderOpen,
+  History,
   MapPin,
   Package,
   Palette,
@@ -81,7 +82,10 @@ import {
   generateShopLedgerPdf,
   printPdfBlobUrl,
 } from '../../utils/pdf';
-import { groupPaymentsIntoOrderFolders } from '../../utils/paymentFolders';
+import {
+  buildEffectiveCashHistory,
+  groupPaymentsIntoOrderFolders,
+} from '../../utils/paymentFolders';
 import {
   buildCustomerStatementFromLedger,
   preparePaymentCollectionStatementData,
@@ -597,7 +601,7 @@ export function AdminPaymentsView({
                     r.payment.orderNumber || 'Account Credit',
                     r.items.map((it) => `${it.productName} (${it.quantity} ${it.unitType})`).join('; ') || 'General Settlement',
                     r.orderTotal,
-                    r.payment.amount,
+                    r.cumulativeReceived,
                     r.remainingBalance,
                     r.status,
                     r.payment.method,
@@ -1281,6 +1285,19 @@ export function AdminPaymentsView({
                 {groupedPaymentFolders.map((folder) => {
                   const isFolderOpen = Boolean(expandedFolderKeys[folder.key]);
                   const payShop = users.find((u) => u.uid === folder.shopId);
+                  const totalQty = folder.items.reduce((s, it) => s + it.quantity, 0);
+                  const isProductsExpanded = Boolean(expandedRecordIds[folder.key]);
+                  const openOrderRcpEdit = () => {
+                    const p = folder.primaryPayment;
+                    const initialAmount = folder.isOrderFolder
+                      ? folder.cumulativeReceived
+                      : p.amount;
+                    setEditingPayment(p);
+                    setEditPayAmount(String(initialAmount));
+                    setEditPayMethod(p.method);
+                    setEditPayCollectedBy(p.collectedBy || '');
+                    setEditPayNotes('');
+                  };
                   return (
                     <div
                       key={folder.key}
@@ -1317,9 +1334,20 @@ export function AdminPaymentsView({
                                 <span className="font-mono-num font-bold text-xs text-[var(--accent)]">
                                   {folder.orderNumber}
                                 </span>
-                                <span className="text-[11px] font-mono-num text-[#858B95]">
-                                  · {folder.receiptCount} RCP{folder.receiptCount === 1 ? '' : 's'}
-                                </span>
+                                {folder.isOrderFolder ? (
+                                  <>
+                                    <span className="text-[11px] font-mono-num font-semibold px-1.5 py-0.5 rounded bg-[#F3F4F6] dark:bg-[#252830] text-[#5B606A] dark:text-[#C4C8D0]">
+                                      {folder.primaryReceiptNumber}
+                                    </span>
+                                    <span className="text-[11px] font-mono-num text-[#858B95]">
+                                      {folder.updateCount} update{folder.updateCount === 1 ? '' : 's'}
+                                    </span>
+                                  </>
+                                ) : (
+                                  <span className="text-[11px] font-mono-num text-[#858B95]">
+                                    · {folder.receiptCount} RCP{folder.receiptCount === 1 ? '' : 's'}
+                                  </span>
+                                )}
                               </div>
                               <div className="font-semibold text-sm truncate mt-0.5">
                                 {folder.shopName}
@@ -1350,6 +1378,17 @@ export function AdminPaymentsView({
                         </div>
 
                         <div className="flex flex-wrap items-center justify-end gap-1.5 pt-1 border-t border-[#E9EBEF] dark:border-[#30333A]">
+                          {folder.isOrderFolder && (
+                            <button
+                              type="button"
+                              onClick={openOrderRcpEdit}
+                              aria-label={`Edit cash received for ${folder.primaryReceiptNumber}`}
+                              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-[11px] font-semibold border border-emerald-500/30 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300"
+                            >
+                              <Edit3 className="w-3 h-3" />
+                              Edit Cash
+                            </button>
+                          )}
                           {folder.linkedOrder && (
                             <>
                               <button
@@ -1403,68 +1442,162 @@ export function AdminPaymentsView({
                       </div>
 
                       {isFolderOpen && (
-                        <div className="bg-[#F7F8FA] dark:bg-[#101114] border-t border-[#E9EBEF] dark:border-[#30333A] px-3 py-2.5 space-y-2">
-                          <div className="pl-2.5 border-l-2 border-amber-500/40 space-y-2">
-                            {folder.receipts.map((row) => {
-                              const p = row.payment;
-                              return (
-                                <div
-                                  key={p.id}
-                                  className="rounded-xl border border-[#E9EBEF] dark:border-[#30333A] bg-white dark:bg-[#191B20] p-2.5 space-y-1.5"
-                                >
-                                  <div className="flex items-center justify-between gap-2">
-                                    <span className="font-mono-num text-xs font-bold text-[#17191C] dark:text-[#F5F5F5]">
-                                      {p.receiptNumber}
+                        <div className="bg-[#F7F8FA] dark:bg-[#101114] border-t border-[#E9EBEF] dark:border-[#30333A] px-3 py-2.5 space-y-2.5">
+                          {folder.isOrderFolder ? (
+                            <>
+                              <div className="flex items-center justify-between gap-2 text-[11px] font-semibold text-[#5B606A] dark:text-[#C4C8D0]">
+                                <span className="inline-flex items-center gap-1.5">
+                                  <History className="w-3.5 h-3.5 text-amber-500" />
+                                  Cash Update History ({folder.primaryReceiptNumber})
+                                </span>
+                                <span className="font-mono-num text-[#858B95]">
+                                  {folder.cashHistory.length} entr{folder.cashHistory.length === 1 ? 'y' : 'ies'}
+                                </span>
+                              </div>
+                              <div className="pl-2.5 border-l-2 border-amber-500/40 space-y-2">
+                                {folder.cashHistory.map((entry) => {
+                                  const isIncrease = entry.delta >= 0;
+                                  return (
+                                    <div
+                                      key={entry.id}
+                                      className="rounded-xl border border-[#E9EBEF] dark:border-[#30333A] bg-white dark:bg-[#191B20] p-2.5 space-y-1"
+                                    >
+                                      <div className="flex items-center justify-between gap-2">
+                                        <span className="font-mono-num text-xs font-bold text-[#17191C] dark:text-[#F5F5F5]">
+                                          {formatCurrency(entry.previousAmount, sym)} → {formatCurrency(entry.amount, sym)}
+                                        </span>
+                                        <span
+                                          className={`font-mono-num text-[11px] font-bold px-1.5 py-0.5 rounded ${
+                                            isIncrease
+                                              ? 'bg-emerald-500/10 text-emerald-600 dark:text-emerald-400'
+                                              : 'bg-rose-500/10 text-rose-600 dark:text-rose-400'
+                                          }`}
+                                        >
+                                          {isIncrease ? '+' : ''}{formatCurrency(entry.delta, sym)}
+                                        </span>
+                                      </div>
+                                      <div className="text-[11px] text-[#858B95]">
+                                        {new Date(entry.updatedAt).toLocaleString('en-IN', {
+                                          day: '2-digit',
+                                          month: 'short',
+                                          year: 'numeric',
+                                          hour: '2-digit',
+                                          minute: '2-digit',
+                                        })}{' '}
+                                        · {entry.method} · {entry.collectedBy || 'Admin Desk'}
+                                      </div>
+                                      {entry.notes && (
+                                        <div className="text-[11px] text-[#5B606A] dark:text-[#C4C8D0]">
+                                          {entry.notes}
+                                        </div>
+                                      )}
+                                    </div>
+                                  );
+                                })}
+                              </div>
+
+                              {folder.items.length > 0 && (
+                                <div className="pt-1">
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      setExpandedRecordIds((prev) => ({
+                                        ...prev,
+                                        [folder.key]: !prev[folder.key],
+                                      }))
+                                    }
+                                    className="inline-flex items-center gap-1 text-[11px] font-semibold text-[var(--accent)]"
+                                  >
+                                    <Package className="w-3 h-3" />
+                                    <span>
+                                      {isProductsExpanded
+                                        ? 'Hide ordered products'
+                                        : `Show ${folder.items.length} ordered product${folder.items.length === 1 ? '' : 's'} (${totalQty} qty)`}
                                     </span>
-                                    <span className="font-mono-num text-xs font-bold text-emerald-600 dark:text-emerald-400">
-                                      +{formatCurrency(p.amount, sym)}
-                                    </span>
-                                  </div>
-                                  <div className="text-[11px] text-[#858B95]">
-                                    {new Date(p.createdAt).toLocaleString('en-IN', {
-                                      day: '2-digit',
-                                      month: 'short',
-                                      year: 'numeric',
-                                      hour: '2-digit',
-                                      minute: '2-digit',
-                                    })}{' '}
-                                    · {p.method} · {p.collectedBy || 'Admin Desk'}
-                                  </div>
-                                  {p.notes && (
-                                    <div className="text-[11px] text-[#5B606A] dark:text-[#C4C8D0]">
-                                      {p.notes}
+                                  </button>
+                                  {isProductsExpanded && (
+                                    <div className="mt-2 rounded-xl border border-[#E9EBEF] dark:border-[#30333A] bg-white dark:bg-[#191B20] divide-y divide-[#E9EBEF] dark:divide-[#30333A] text-xs">
+                                      {folder.items.map((it) => (
+                                        <div key={`${folder.key}-mob-${it.productId}`} className="px-2.5 py-2 flex items-center justify-between gap-2">
+                                          <div className="min-w-0">
+                                            <div className="font-medium truncate">{it.productName}</div>
+                                            <div className="text-[10.5px] font-mono-num text-[#858B95]">
+                                              {it.quantity} {it.unitType} × {formatCurrency(it.unitPrice, sym)}
+                                            </div>
+                                          </div>
+                                          <span className="font-mono-num font-semibold shrink-0">
+                                            {formatCurrency(it.lineTotal, sym)}
+                                          </span>
+                                        </div>
+                                      ))}
                                     </div>
                                   )}
-                                  <div className="flex items-center justify-end gap-1.5 pt-1">
-                                    <button
-                                      type="button"
-                                      onClick={() => {
-                                        setEditingPayment(p);
-                                        setEditPayAmount(String(p.amount));
-                                        setEditPayMethod(p.method);
-                                        setEditPayCollectedBy(p.collectedBy || '');
-                                        setEditPayNotes(p.notes || '');
-                                      }}
-                                      aria-label={`Edit payment ${p.receiptNumber}`}
-                                      className="inline-flex items-center gap-1 px-2 py-1 rounded-lg text-[11px] border border-[#E9EBEF] dark:border-[#30333A]"
-                                    >
-                                      <Edit3 className="w-3 h-3" />
-                                      Edit
-                                    </button>
-                                    <button
-                                      type="button"
-                                      onClick={() => setDeletePayTarget(p)}
-                                      aria-label={`Delete payment ${p.receiptNumber}`}
-                                      className="inline-flex items-center gap-1 px-2 py-1 rounded-lg text-[11px] border border-[#E9EBEF] dark:border-[#30333A] text-red-600"
-                                    >
-                                      <Trash2 className="w-3 h-3" />
-                                      Delete
-                                    </button>
-                                  </div>
                                 </div>
-                              );
-                            })}
-                          </div>
+                              )}
+                            </>
+                          ) : (
+                            <div className="pl-2.5 border-l-2 border-amber-500/40 space-y-2">
+                              {folder.receipts.map((row) => {
+                                const p = row.payment;
+                                return (
+                                  <div
+                                    key={p.id}
+                                    className="rounded-xl border border-[#E9EBEF] dark:border-[#30333A] bg-white dark:bg-[#191B20] p-2.5 space-y-1.5"
+                                  >
+                                    <div className="flex items-center justify-between gap-2">
+                                      <span className="font-mono-num text-xs font-bold text-[#17191C] dark:text-[#F5F5F5]">
+                                        {p.receiptNumber}
+                                      </span>
+                                      <span className="font-mono-num text-xs font-bold text-emerald-600 dark:text-emerald-400">
+                                        +{formatCurrency(p.amount, sym)}
+                                      </span>
+                                    </div>
+                                    <div className="text-[11px] text-[#858B95]">
+                                      {new Date(p.createdAt).toLocaleString('en-IN', {
+                                        day: '2-digit',
+                                        month: 'short',
+                                        year: 'numeric',
+                                        hour: '2-digit',
+                                        minute: '2-digit',
+                                      })}{' '}
+                                      · {p.method} · {p.collectedBy || 'Admin Desk'}
+                                    </div>
+                                    {p.notes && (
+                                      <div className="text-[11px] text-[#5B606A] dark:text-[#C4C8D0]">
+                                        {p.notes}
+                                      </div>
+                                    )}
+                                    <div className="flex items-center justify-end gap-1.5 pt-1">
+                                      <button
+                                        type="button"
+                                        onClick={() => {
+                                          setEditingPayment(p);
+                                          setEditPayAmount(String(p.amount));
+                                          setEditPayMethod(p.method);
+                                          setEditPayCollectedBy(p.collectedBy || '');
+                                          setEditPayNotes(p.notes || '');
+                                        }}
+                                        aria-label={`Edit payment ${p.receiptNumber}`}
+                                        className="inline-flex items-center gap-1 px-2 py-1 rounded-lg text-[11px] border border-[#E9EBEF] dark:border-[#30333A]"
+                                      >
+                                        <Edit3 className="w-3 h-3" />
+                                        Edit
+                                      </button>
+                                      <button
+                                        type="button"
+                                        onClick={() => setDeletePayTarget(p)}
+                                        aria-label={`Delete payment ${p.receiptNumber}`}
+                                        className="inline-flex items-center gap-1 px-2 py-1 rounded-lg text-[11px] border border-[#E9EBEF] dark:border-[#30333A] text-red-600"
+                                      >
+                                        <Trash2 className="w-3 h-3" />
+                                        Delete
+                                      </button>
+                                    </div>
+                                  </div>
+                                );
+                              })}
+                            </div>
+                          )}
                         </div>
                       )}
                     </div>
@@ -1479,6 +1612,17 @@ export function AdminPaymentsView({
                   const payShop = users.find((u) => u.uid === folder.shopId);
                   const totalQty = folder.items.reduce((s, it) => s + it.quantity, 0);
                   const isProductsExpanded = Boolean(expandedRecordIds[folder.key]);
+                  const openOrderRcpEdit = () => {
+                    const p = folder.primaryPayment;
+                    const initialAmount = folder.isOrderFolder
+                      ? folder.cumulativeReceived
+                      : p.amount;
+                    setEditingPayment(p);
+                    setEditPayAmount(String(initialAmount));
+                    setEditPayMethod(p.method);
+                    setEditPayCollectedBy(p.collectedBy || '');
+                    setEditPayNotes('');
+                  };
 
                   return (
                     <div
@@ -1520,9 +1664,20 @@ export function AdminPaymentsView({
                               <span className="font-mono-num font-bold text-sm text-[var(--accent)]">
                                 {folder.orderNumber}
                               </span>
-                              <span className="text-xs font-medium text-[#5B606A] dark:text-[#C4C8D0] px-2 py-0.5 rounded-md bg-[#F3F4F6] dark:bg-[#252830] font-mono-num">
-                                {folder.receiptCount} RCP{folder.receiptCount === 1 ? '' : 's'}
-                              </span>
+                              {folder.isOrderFolder ? (
+                                <>
+                                  <span className="text-xs font-semibold text-[#17191C] dark:text-[#F5F5F5] px-2 py-0.5 rounded-md bg-[#F3F4F6] dark:bg-[#252830] font-mono-num">
+                                    {folder.primaryReceiptNumber}
+                                  </span>
+                                  <span className="text-[11px] font-medium text-[#858B95] font-mono-num">
+                                    {folder.updateCount} update{folder.updateCount === 1 ? '' : 's'}
+                                  </span>
+                                </>
+                              ) : (
+                                <span className="text-xs font-medium text-[#5B606A] dark:text-[#C4C8D0] px-2 py-0.5 rounded-md bg-[#F3F4F6] dark:bg-[#252830] font-mono-num">
+                                  {folder.receiptCount} RCP{folder.receiptCount === 1 ? '' : 's'}
+                                </span>
+                              )}
                               <PaymentCollectionBadge status={folder.status} />
                             </div>
                             <div className="flex items-center gap-2 mt-1 min-w-0">
@@ -1536,7 +1691,7 @@ export function AdminPaymentsView({
                                 {folder.shopName}
                               </span>
                               <span className="text-[11px] text-[#858B95] whitespace-nowrap">
-                                · Latest {new Date(folder.latestCreatedAt).toLocaleDateString('en-IN', {
+                                · Updated {new Date(folder.latestCreatedAt).toLocaleDateString('en-IN', {
                                   day: '2-digit',
                                   month: 'short',
                                   year: 'numeric',
@@ -1562,10 +1717,12 @@ export function AdminPaymentsView({
                           </div>
                           <div className="text-right font-mono-num whitespace-nowrap">
                             <div className="text-[10.5px] uppercase tracking-wide text-[#858B95]">
-                              RCP Paid
+                              {folder.isOrderFolder ? 'Cash Received' : 'RCP Paid'}
                             </div>
                             <div className="text-xs font-bold text-emerald-600 dark:text-emerald-400">
-                              +{formatCurrency(folder.totalConfirmedInFolder, sym)}
+                              {folder.isOrderFolder
+                                ? formatCurrency(folder.totalConfirmedInFolder, sym)
+                                : `+${formatCurrency(folder.totalConfirmedInFolder, sym)}`}
                             </div>
                           </div>
                           {folder.isOrderFolder && (
@@ -1586,6 +1743,18 @@ export function AdminPaymentsView({
                           )}
 
                           <div className="flex items-center gap-1.5 pl-2 border-l border-[#E9EBEF] dark:border-[#30333A]">
+                            {folder.isOrderFolder && (
+                              <button
+                                type="button"
+                                onClick={openOrderRcpEdit}
+                                aria-label={`Edit cash received for ${folder.primaryReceiptNumber}`}
+                                title={`Edit cash received (${folder.primaryReceiptNumber})`}
+                                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-[11px] font-semibold border border-emerald-500/30 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 hover:bg-emerald-500/15"
+                              >
+                                <Edit3 className="w-3.5 h-3.5" />
+                                <span>Edit Cash</span>
+                              </button>
+                            )}
                             {folder.linkedOrder && (
                               <>
                                 <button
@@ -1658,76 +1827,135 @@ export function AdminPaymentsView({
                         </div>
                       </div>
 
-                      {/* Expanded Folder Contents: Individual RCP Receipts */}
+                      {/* Expanded Folder Contents: Cash Update History (orders) or Individual Receipts (account credits) */}
                       {isFolderOpen && (
                         <div className="bg-[#F7F8FA]/85 dark:bg-[#101114]/80 border-t border-[#E9EBEF] dark:border-[#30333A] px-5 py-3.5 space-y-3">
-                          <div className="pl-4 border-l-2 border-amber-500/40 space-y-2">
-                            {folder.receipts.map((row) => {
-                              const p = row.payment;
-                              return (
-                                <div
-                                  key={p.id}
-                                  className="rounded-xl border border-[#E9EBEF] dark:border-[#30333A] bg-white dark:bg-[#191B20] px-4 py-2.5 flex items-center justify-between gap-4"
-                                >
-                                  <div className="min-w-0 flex-1">
-                                    <div className="flex flex-wrap items-center gap-2">
-                                      <span className="font-mono-num font-bold text-xs text-[#17191C] dark:text-[#F5F5F5]">
-                                        {p.receiptNumber}
-                                      </span>
-                                      <span className="text-[11px] text-[#858B95]">
-                                        {new Date(p.createdAt).toLocaleString('en-IN', {
-                                          day: '2-digit',
-                                          month: 'short',
-                                          year: 'numeric',
-                                          hour: '2-digit',
-                                          minute: '2-digit',
-                                        })}
-                                      </span>
-                                      <span className="text-[11px] text-[#5B606A] dark:text-[#C4C8D0]">
-                                        · {p.method} · {p.collectedBy || 'Admin Desk'}
-                                      </span>
-                                    </div>
-                                    {p.notes && (
-                                      <div className="text-[11px] text-[#858B95] mt-0.5 truncate">
-                                        {p.notes}
+                          {folder.isOrderFolder ? (
+                            <div className="space-y-2">
+                              <div className="flex items-center justify-between gap-2 pl-4">
+                                <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#5B606A] dark:text-[#C4C8D0]">
+                                  <History className="w-3.5 h-3.5 text-amber-500" />
+                                  Cash Update History · {folder.primaryReceiptNumber}
+                                </span>
+                                <span className="text-[11px] font-mono-num text-[#858B95]">
+                                  {folder.cashHistory.length} recorded update{folder.cashHistory.length === 1 ? '' : 's'}
+                                </span>
+                              </div>
+                              <div className="pl-4 border-l-2 border-amber-500/40 space-y-2">
+                                {folder.cashHistory.map((entry) => {
+                                  const isIncrease = entry.delta >= 0;
+                                  return (
+                                    <div
+                                      key={entry.id}
+                                      className="rounded-xl border border-[#E9EBEF] dark:border-[#30333A] bg-white dark:bg-[#191B20] px-4 py-2.5 flex items-center justify-between gap-4"
+                                    >
+                                      <div className="min-w-0 flex-1">
+                                        <div className="flex flex-wrap items-center gap-2">
+                                          <span className="font-mono-num font-bold text-xs text-[#17191C] dark:text-[#F5F5F5]">
+                                            {formatCurrency(entry.previousAmount, sym)} → {formatCurrency(entry.amount, sym)}
+                                          </span>
+                                          <span className="text-[11px] text-[#858B95]">
+                                            {new Date(entry.updatedAt).toLocaleString('en-IN', {
+                                              day: '2-digit',
+                                              month: 'short',
+                                              year: 'numeric',
+                                              hour: '2-digit',
+                                              minute: '2-digit',
+                                            })}
+                                          </span>
+                                          <span className="text-[11px] text-[#5B606A] dark:text-[#C4C8D0]">
+                                            · {entry.method} · {entry.collectedBy || 'Admin Desk'}
+                                          </span>
+                                        </div>
+                                        {entry.notes && (
+                                          <div className="text-[11px] text-[#858B95] mt-0.5 truncate">
+                                            {entry.notes}
+                                          </div>
+                                        )}
                                       </div>
-                                    )}
-                                  </div>
-                                  <div className="flex items-center gap-3 shrink-0">
-                                    <span className="font-mono-num font-bold text-xs text-emerald-600 dark:text-emerald-400">
-                                      +{formatCurrency(p.amount, sym)}
-                                    </span>
-                                    <div className="inline-flex items-center gap-1">
-                                      <button
-                                        type="button"
-                                        onClick={() => {
-                                          setEditingPayment(p);
-                                          setEditPayAmount(String(p.amount));
-                                          setEditPayMethod(p.method);
-                                          setEditPayCollectedBy(p.collectedBy || '');
-                                          setEditPayNotes(p.notes || '');
-                                        }}
-                                        aria-label={`Edit payment ${p.receiptNumber}`}
-                                        title="Edit Receipt"
-                                        className="p-1.5 rounded-lg border border-[#E9EBEF] dark:border-[#30333A] hover:border-[var(--accent)]"
+                                      <span
+                                        className={`font-mono-num font-bold text-xs px-2 py-0.5 rounded-md shrink-0 ${
+                                          isIncrease
+                                            ? 'bg-emerald-500/10 text-emerald-600 dark:text-emerald-400'
+                                            : 'bg-rose-500/10 text-rose-600 dark:text-rose-400'
+                                        }`}
                                       >
-                                        <Edit3 className="w-3.5 h-3.5" />
-                                      </button>
-                                      <button
-                                        type="button"
-                                        onClick={() => setDeletePayTarget(p)}
-                                        aria-label={`Delete payment ${p.receiptNumber}`}
-                                        title="Delete Receipt"
-                                        className="p-1.5 rounded-lg border border-[#E9EBEF] dark:border-[#30333A] hover:border-red-500 text-red-600"
-                                      >
-                                        <Trash2 className="w-3.5 h-3.5" />
-                                      </button>
+                                        {isIncrease ? '+' : ''}{formatCurrency(entry.delta, sym)}
+                                      </span>
+                                    </div>
+                                  );
+                                })}
+                              </div>
+                            </div>
+                          ) : (
+                            <div className="pl-4 border-l-2 border-amber-500/40 space-y-2">
+                              {folder.receipts.map((row) => {
+                                const p = row.payment;
+                                return (
+                                  <div
+                                    key={p.id}
+                                    className="rounded-xl border border-[#E9EBEF] dark:border-[#30333A] bg-white dark:bg-[#191B20] px-4 py-2.5 flex items-center justify-between gap-4"
+                                  >
+                                    <div className="min-w-0 flex-1">
+                                      <div className="flex flex-wrap items-center gap-2">
+                                        <span className="font-mono-num font-bold text-xs text-[#17191C] dark:text-[#F5F5F5]">
+                                          {p.receiptNumber}
+                                        </span>
+                                        <span className="text-[11px] text-[#858B95]">
+                                          {new Date(p.createdAt).toLocaleString('en-IN', {
+                                            day: '2-digit',
+                                            month: 'short',
+                                            year: 'numeric',
+                                            hour: '2-digit',
+                                            minute: '2-digit',
+                                          })}
+                                        </span>
+                                        <span className="text-[11px] text-[#5B606A] dark:text-[#C4C8D0]">
+                                          · {p.method} · {p.collectedBy || 'Admin Desk'}
+                                        </span>
+                                      </div>
+                                      {p.notes && (
+                                        <div className="text-[11px] text-[#858B95] mt-0.5 truncate">
+                                          {p.notes}
+                                        </div>
+                                      )}
+                                    </div>
+                                    <div className="flex items-center gap-3 shrink-0">
+                                      <span className="font-mono-num font-bold text-xs text-emerald-600 dark:text-emerald-400">
+                                        +{formatCurrency(p.amount, sym)}
+                                      </span>
+                                      <div className="inline-flex items-center gap-1">
+                                        <button
+                                          type="button"
+                                          onClick={() => {
+                                            setEditingPayment(p);
+                                            setEditPayAmount(String(p.amount));
+                                            setEditPayMethod(p.method);
+                                            setEditPayCollectedBy(p.collectedBy || '');
+                                            setEditPayNotes(p.notes || '');
+                                          }}
+                                          aria-label={`Edit payment ${p.receiptNumber}`}
+                                          title="Edit Receipt"
+                                          className="p-1.5 rounded-lg border border-[#E9EBEF] dark:border-[#30333A] hover:border-[var(--accent)]"
+                                        >
+                                          <Edit3 className="w-3.5 h-3.5" />
+                                        </button>
+                                        <button
+                                          type="button"
+                                          onClick={() => setDeletePayTarget(p)}
+                                          aria-label={`Delete payment ${p.receiptNumber}`}
+                                          title="Delete Receipt"
+                                          className="p-1.5 rounded-lg border border-[#E9EBEF] dark:border-[#30333A] hover:border-red-500 text-red-600"
+                                        >
+                                          <Trash2 className="w-3.5 h-3.5" />
+                                        </button>
+                                      </div>
                                     </div>
                                   </div>
-                                </div>
-                              );
-                            })}
-                          </div>
+                                );
+                              })}
+                            </div>
+                          )}
 
                           {folder.items.length > 0 && (
                             <div className="pl-4">
@@ -2200,80 +2428,234 @@ export function AdminPaymentsView({
           </div>
         </form>
       </Modal>
-      {/* Edit Saved Payment Modal */}
+      {/* Edit Saved Payment / Single Order RCP Modal */}
       <Modal
         open={Boolean(editingPayment)}
         onClose={() => setEditingPayment(null)}
-        title={editingPayment ? `Edit Payment ${editingPayment.receiptNumber}` : 'Edit Payment'}
-        subtitle={editingPayment ? `${editingPayment.shopName}${editingPayment.orderNumber ? ` · ${editingPayment.orderNumber}` : ''}` : undefined}
-        maxWidth="max-w-md"
+        title={
+          editingPayment
+            ? editingPayment.orderId
+              ? `Edit Cash Received · ${editingPayment.receiptNumber}`
+              : `Edit Payment ${editingPayment.receiptNumber}`
+            : 'Edit Payment'
+        }
+        subtitle={
+          editingPayment
+            ? `${editingPayment.shopName}${editingPayment.orderNumber ? ` · ${editingPayment.orderNumber}` : ''}`
+            : undefined
+        }
+        maxWidth="max-w-lg"
       >
-        {editingPayment && (
-          <form
-            onSubmit={async (e) => {
-              e.preventDefault();
-              await updatePaymentRecord(editingPayment.id, editingPayment.shopId, {
-                amount: Number(editPayAmount),
-                method: editPayMethod,
-                collectedBy: editPayCollectedBy,
-                notes: editPayNotes,
-              });
-              setEditingPayment(null);
-            }}
-            className="space-y-4"
-          >
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+        {editingPayment && (() => {
+          const linkedOrder = editingPayment.orderId
+            ? ordersById[editingPayment.orderId]
+            : undefined;
+          const legacySiblings = editingPayment.orderId
+            ? payments.filter(
+                (p) =>
+                  p.shopId === editingPayment.shopId &&
+                  p.orderId === editingPayment.orderId &&
+                  p.id !== editingPayment.id
+              )
+            : [];
+          const history = buildEffectiveCashHistory(editingPayment, legacySiblings);
+          const currentReceived = linkedOrder
+            ? roundMoney(Math.max(0, Number(linkedOrder.cashReceived) || 0))
+            : roundMoney(editingPayment.amount);
+          const nextAmountNum = roundMoney(Number(editPayAmount));
+          const isValidNum = Number.isFinite(nextAmountNum);
+          const deltaPreview = isValidNum ? roundMoney(nextAmountNum - currentReceived) : 0;
+          const previewStatus = linkedOrder && isValidNum
+            ? getOrderPaymentCollectionState({
+                grandTotal: linkedOrder.grandTotal,
+                cashReceived: Math.min(linkedOrder.grandTotal, Math.max(0, nextAmountNum)),
+              })
+            : null;
+
+          return (
+            <form
+              onSubmit={async (e) => {
+                e.preventDefault();
+                await updatePaymentRecord(editingPayment.id, editingPayment.shopId, {
+                  amount: Number(editPayAmount),
+                  method: editPayMethod,
+                  collectedBy: editPayCollectedBy,
+                  notes: editPayNotes,
+                });
+                setEditingPayment(null);
+              }}
+              className="space-y-4"
+            >
+              {linkedOrder && (
+                <div className="rounded-xl border border-[#E9EBEF] dark:border-[#30333A] bg-[#F7F8FA] dark:bg-[#101114] p-3 flex items-center justify-between gap-3 text-xs">
+                  <div>
+                    <div className="text-[#858B95] text-[10.5px] uppercase tracking-wide">Order Total</div>
+                    <div className="font-mono-num font-bold text-sm">{formatCurrency(linkedOrder.grandTotal, sym)}</div>
+                  </div>
+                  <div className="text-center">
+                    <div className="text-[#858B95] text-[10.5px] uppercase tracking-wide">Current Received</div>
+                    <div className="font-mono-num font-bold text-sm text-emerald-600 dark:text-emerald-400">
+                      {formatCurrency(currentReceived, sym)}
+                    </div>
+                  </div>
+                  <div className="text-right">
+                    <div className="text-[#858B95] text-[10.5px] uppercase tracking-wide">Balance Due</div>
+                    <div className="font-mono-num font-bold text-sm text-amber-600 dark:text-amber-400">
+                      {formatCurrency(Math.max(0, roundMoney(linkedOrder.grandTotal - currentReceived)), sym)}
+                    </div>
+                  </div>
+                </div>
+              )}
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-xs font-medium text-[#858B95] mb-1">
+                    {linkedOrder ? `Total Cash Received (${sym}) *` : `Amount (${sym}) *`}
+                  </label>
+                  <input
+                    type="number"
+                    min={linkedOrder ? 0 : 0.01}
+                    max={linkedOrder ? linkedOrder.grandTotal : undefined}
+                    step="0.01"
+                    required
+                    value={editPayAmount}
+                    onChange={(e) => setEditPayAmount(e.target.value)}
+                    className="w-full px-3.5 py-2.5 text-sm rounded-xl border border-[#E9EBEF] dark:border-[#30333A] bg-white dark:bg-[#101114] font-mono-num"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-medium text-[#858B95] mb-1">Method</label>
+                  <AnimatedSelect
+                    value={editPayMethod}
+                    onChange={(e) => setEditPayMethod(e.target.value as PaymentMethod)}
+                    className="w-full px-3.5 py-2.5 text-sm rounded-xl border border-[#E9EBEF] dark:border-[#30333A] bg-white dark:bg-[#101114]"
+                  >
+                    <option value="Cash on Delivery">Cash on Delivery</option>
+                    <option value="Cash Collection">Cash Collection</option>
+                    <option value="Cash Settlement">Cash Settlement</option>
+                  </AnimatedSelect>
+                </div>
+              </div>
+
+              {linkedOrder && (
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex items-center gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => setEditPayAmount('0')}
+                      className="px-2.5 py-1 rounded-lg text-[11px] font-semibold border border-[#E9EBEF] dark:border-[#30333A] hover:border-[var(--accent)]"
+                    >
+                      {formatCurrency(0, sym)}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setEditPayAmount(String(roundMoney(linkedOrder.grandTotal / 2)))}
+                      className="px-2.5 py-1 rounded-lg text-[11px] font-semibold border border-[#E9EBEF] dark:border-[#30333A] hover:border-[var(--accent)]"
+                    >
+                      50%
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setEditPayAmount(String(roundMoney(linkedOrder.grandTotal)))}
+                      className="px-2.5 py-1 rounded-lg text-[11px] font-semibold border border-emerald-500/30 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300"
+                    >
+                      Full Paid
+                    </button>
+                  </div>
+                  {isValidNum && Math.abs(deltaPreview) > 0.009 && previewStatus && (
+                    <span
+                      className={`text-[11px] font-mono-num font-semibold px-2 py-0.5 rounded-md ${
+                        deltaPreview >= 0
+                          ? 'bg-emerald-500/10 text-emerald-600 dark:text-emerald-400'
+                          : 'bg-rose-500/10 text-rose-600 dark:text-rose-400'
+                      }`}
+                    >
+                      {deltaPreview >= 0 ? '+' : ''}{formatCurrency(deltaPreview, sym)} · {previewStatus.status}
+                    </span>
+                  )}
+                </div>
+              )}
+
               <div>
-                <label className="block text-xs font-medium text-[#858B95] mb-1">Amount ({sym}) *</label>
+                <label className="block text-xs font-medium text-[#858B95] mb-1">Collected By</label>
                 <input
-                  type="number"
-                  min={0.01}
-                  step="0.01"
-                  required
-                  value={editPayAmount}
-                  onChange={(e) => setEditPayAmount(e.target.value)}
-                  className="w-full px-3.5 py-2.5 text-sm rounded-xl border border-[#E9EBEF] dark:border-[#30333A] bg-white dark:bg-[#101114] font-mono-num"
+                  value={editPayCollectedBy}
+                  onChange={(e) => setEditPayCollectedBy(e.target.value)}
+                  className="w-full px-3.5 py-2.5 text-sm rounded-xl border border-[#E9EBEF] dark:border-[#30333A] bg-white dark:bg-[#101114]"
                 />
               </div>
               <div>
-                <label className="block text-xs font-medium text-[#858B95] mb-1">Method</label>
-                <AnimatedSelect
-                  value={editPayMethod}
-                  onChange={(e) => setEditPayMethod(e.target.value as PaymentMethod)}
+                <label className="block text-xs font-medium text-[#858B95] mb-1">Update Note (optional)</label>
+                <input
+                  value={editPayNotes}
+                  onChange={(e) => setEditPayNotes(e.target.value)}
+                  placeholder="e.g. Received remaining cash on delivery"
                   className="w-full px-3.5 py-2.5 text-sm rounded-xl border border-[#E9EBEF] dark:border-[#30333A] bg-white dark:bg-[#101114]"
-                >
-                  <option value="Cash on Delivery">Cash on Delivery</option>
-                  <option value="Cash Collection">Cash Collection</option>
-                  <option value="Cash Settlement">Cash Settlement</option>
-                </AnimatedSelect>
+                />
               </div>
-            </div>
-            <div>
-              <label className="block text-xs font-medium text-[#858B95] mb-1">Collected By</label>
-              <input
-                value={editPayCollectedBy}
-                onChange={(e) => setEditPayCollectedBy(e.target.value)}
-                className="w-full px-3.5 py-2.5 text-sm rounded-xl border border-[#E9EBEF] dark:border-[#30333A] bg-white dark:bg-[#101114]"
-              />
-            </div>
-            <div>
-              <label className="block text-xs font-medium text-[#858B95] mb-1">Notes</label>
-              <input
-                value={editPayNotes}
-                onChange={(e) => setEditPayNotes(e.target.value)}
-                className="w-full px-3.5 py-2.5 text-sm rounded-xl border border-[#E9EBEF] dark:border-[#30333A] bg-white dark:bg-[#101114]"
-              />
-            </div>
-            <div className="flex justify-end gap-2 pt-2">
-              <button type="button" onClick={() => setEditingPayment(null)} className="px-4 py-2 text-xs rounded-xl border border-[#E9EBEF] dark:border-[#30333A]">
-                Cancel
-              </button>
-              <button type="submit" className="px-5 py-2 text-xs font-semibold rounded-xl bg-[var(--accent)] text-[var(--accent-foreground)]">
-                Save Payment
-              </button>
-            </div>
-          </form>
-        )}
+
+              {history.length > 0 && (
+                <div className="space-y-2 pt-2 border-t border-[#E9EBEF] dark:border-[#30333A]">
+                  <div className="flex items-center justify-between text-xs font-semibold text-[#5B606A] dark:text-[#C4C8D0]">
+                    <span className="inline-flex items-center gap-1.5">
+                      <History className="w-3.5 h-3.5 text-amber-500" />
+                      Cash Update History
+                    </span>
+                    <span className="font-mono-num text-[11px] text-[#858B95]">
+                      {history.length} entr{history.length === 1 ? 'y' : 'ies'}
+                    </span>
+                  </div>
+                  <div className="max-h-44 overflow-y-auto space-y-1.5 pr-1">
+                    {history.map((h) => (
+                      <div
+                        key={h.id}
+                        className="rounded-lg border border-[#E9EBEF] dark:border-[#30333A] bg-[#F7F8FA] dark:bg-[#101114] px-3 py-2 flex items-start justify-between gap-2 text-[11px]"
+                      >
+                        <div className="min-w-0">
+                          <div className="font-mono-num font-semibold text-[#17191C] dark:text-[#F5F5F5]">
+                            {formatCurrency(h.previousAmount, sym)} → {formatCurrency(h.amount, sym)}
+                          </div>
+                          <div className="text-[#858B95]">
+                            {new Date(h.updatedAt).toLocaleString('en-IN', {
+                              day: '2-digit',
+                              month: 'short',
+                              year: 'numeric',
+                              hour: '2-digit',
+                              minute: '2-digit',
+                            })}{' '}
+                            · {h.method}
+                            {h.collectedBy ? ` · ${h.collectedBy}` : ''}
+                          </div>
+                          {h.notes && (
+                            <div className="text-[#5B606A] dark:text-[#C4C8D0] mt-0.5">{h.notes}</div>
+                          )}
+                        </div>
+                        <span
+                          className={`font-mono-num font-bold shrink-0 ${
+                            h.delta >= 0
+                              ? 'text-emerald-600 dark:text-emerald-400'
+                              : 'text-rose-600 dark:text-rose-400'
+                          }`}
+                        >
+                          {h.delta >= 0 ? '+' : ''}{formatCurrency(h.delta, sym)}
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              <div className="flex justify-end gap-2 pt-2">
+                <button type="button" onClick={() => setEditingPayment(null)} className="px-4 py-2 text-xs rounded-xl border border-[#E9EBEF] dark:border-[#30333A]">
+                  Cancel
+                </button>
+                <button type="submit" className="px-5 py-2 text-xs font-semibold rounded-xl bg-[var(--accent)] text-[var(--accent-foreground)]">
+                  {linkedOrder ? 'Update Cash & History' : 'Save Payment'}
+                </button>
+              </div>
+            </form>
+          );
+        })()}
       </Modal>
 
       <ConfirmDeleteModal

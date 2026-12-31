@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { Suspense, lazy, useEffect, useMemo, useRef, useState } from 'react';
 import { AnimatePresence, MotionConfig, motion } from 'motion/react';
 import {
   Activity,
@@ -53,61 +53,130 @@ import { buildCartQuantitySignature, LIQUID_EASE, LIQUID_SPRING, PAGE_TRANSITION
 import { AnimatedCartBadge } from './components/shop/AnimatedCartBadge';
 import { FlyingCartOverlay } from './components/shop/FlyingCartOverlay';
 import { toggleThemeWithReveal } from './utils/themeTransition';
-import { EmailVerificationScreen, SignInScreen, ShopProfileSetupScreen } from './pages/auth/AuthScreens';
-import {
-  AdminOverview,
-  CombinedBusinessView,
-  OfflineBusinessView,
-  OnlineBusinessView,
-} from './pages/admin/AdminOverviewAndBusiness';
-import {
-  AdminCategoriesView,
-  AdminInventoryView,
-  AdminOrdersView,
-  AdminProductsView,
-} from './pages/admin/AdminOrdersAndCatalog';
-import { AdminProductCodesView } from './components/admin/AdminProductCodesView';
+const SignInScreen = lazy(() =>
+  import('./pages/auth/AuthScreens').then((m) => ({ default: m.SignInScreen }))
+);
+const EmailVerificationScreen = lazy(() =>
+  import('./pages/auth/AuthScreens').then((m) => ({ default: m.EmailVerificationScreen }))
+);
+const ShopProfileSetupScreen = lazy(() =>
+  import('./pages/auth/AuthScreens').then((m) => ({ default: m.ShopProfileSetupScreen }))
+);
+const AdminOverview = lazy(() =>
+  import('./pages/admin/AdminOverviewAndBusiness').then((m) => ({ default: m.AdminOverview }))
+);
+const OnlineBusinessView = lazy(() =>
+  import('./pages/admin/AdminOverviewAndBusiness').then((m) => ({ default: m.OnlineBusinessView }))
+);
+const OfflineBusinessView = lazy(() =>
+  import('./pages/admin/AdminOverviewAndBusiness').then((m) => ({ default: m.OfflineBusinessView }))
+);
+const CombinedBusinessView = lazy(() =>
+  import('./pages/admin/AdminOverviewAndBusiness').then((m) => ({ default: m.CombinedBusinessView }))
+);
+const AdminOrdersView = lazy(() =>
+  import('./pages/admin/AdminOrdersAndCatalog').then((m) => ({ default: m.AdminOrdersView }))
+);
+const AdminProductsView = lazy(() =>
+  import('./pages/admin/AdminOrdersAndCatalog').then((m) => ({ default: m.AdminProductsView }))
+);
+const AdminCategoriesView = lazy(() =>
+  import('./pages/admin/AdminOrdersAndCatalog').then((m) => ({ default: m.AdminCategoriesView }))
+);
+const AdminInventoryView = lazy(() =>
+  import('./pages/admin/AdminOrdersAndCatalog').then((m) => ({ default: m.AdminInventoryView }))
+);
+const AdminProductCodesView = lazy(() =>
+  import('./components/admin/AdminProductCodesView').then((m) => ({ default: m.AdminProductCodesView }))
+);
 import { PWAInstallButton } from './components/pwa/PWAInstallButton';
 import { OfflineIndicator } from './components/pwa/OfflineIndicator';
-import {
-  AdminDeliveryRoutesView,
-  AdminShopsView,
-} from './pages/admin/AdminShopsFleetSuppliers';
-import {
-  ActivityLogsView,
-  AdminExpensesView,
-  AdminFinancialReportsView,
-  AdminInvoicesView,
-  AdminPaymentsView,
-  AdminPdfReportsView,
-  AdminProfileView,
-  BackupExportView,
-  SystemSettingsView,
-  WebsiteCustomizationView,
-} from './pages/admin/AdminFinanceDocsSettings';
+const AdminShopsView = lazy(() =>
+  import('./pages/admin/AdminShopsFleetSuppliers').then((m) => ({ default: m.AdminShopsView }))
+);
+const AdminDeliveryRoutesView = lazy(() =>
+  import('./pages/admin/AdminShopsFleetSuppliers').then((m) => ({ default: m.AdminDeliveryRoutesView }))
+);
+const AdminPaymentsView = lazy(() =>
+  import('./pages/admin/AdminFinanceDocsSettings').then((m) => ({ default: m.AdminPaymentsView }))
+);
+const AdminExpensesView = lazy(() =>
+  import('./pages/admin/AdminFinanceDocsSettings').then((m) => ({ default: m.AdminExpensesView }))
+);
+const AdminFinancialReportsView = lazy(() =>
+  import('./pages/admin/AdminFinanceDocsSettings').then((m) => ({ default: m.AdminFinancialReportsView }))
+);
+const AdminInvoicesView = lazy(() =>
+  import('./pages/admin/AdminFinanceDocsSettings').then((m) => ({ default: m.AdminInvoicesView }))
+);
+const AdminPdfReportsView = lazy(() =>
+  import('./pages/admin/AdminFinanceDocsSettings').then((m) => ({ default: m.AdminPdfReportsView }))
+);
+const WebsiteCustomizationView = lazy(() =>
+  import('./pages/admin/AdminFinanceDocsSettings').then((m) => ({ default: m.WebsiteCustomizationView }))
+);
+const AdminProfileView = lazy(() =>
+  import('./pages/admin/AdminFinanceDocsSettings').then((m) => ({ default: m.AdminProfileView }))
+);
+const SystemSettingsView = lazy(() =>
+  import('./pages/admin/AdminFinanceDocsSettings').then((m) => ({ default: m.SystemSettingsView }))
+);
+const ActivityLogsView = lazy(() =>
+  import('./pages/admin/AdminFinanceDocsSettings').then((m) => ({ default: m.ActivityLogsView }))
+);
+const BackupExportView = lazy(() =>
+  import('./pages/admin/AdminFinanceDocsSettings').then((m) => ({ default: m.BackupExportView }))
+);
 import type { UnifiedFinanceTab } from './utils/unifiedPaymentsLedger';
-import {
-  ShopCartView,
-  ShopCatalogView,
-  ShopCategoriesView,
-  ShopDashboardView,
-  ShopOrdersView,
-} from './pages/shop/ShopWorkspace';
-import {
-  ShopAnalyticsView,
-  ShopDuesView,
-  ShopInvoicesView,
-  ShopProfileView,
-} from './pages/shop/ShopAnalyticsLedgerInvoices';
-import { ProductDetailView } from './pages/shop/ProductDetailView';
-import { MessagesView, NotificationsView } from './pages/shared/ChatAndNotifications';
-import { QuickNotesView } from './pages/shared/QuickNotesView';
+const ShopDashboardView = lazy(() =>
+  import('./pages/shop/ShopWorkspace').then((m) => ({ default: m.ShopDashboardView }))
+);
+const ShopCatalogView = lazy(() =>
+  import('./pages/shop/ShopWorkspace').then((m) => ({ default: m.ShopCatalogView }))
+);
+const ShopCategoriesView = lazy(() =>
+  import('./pages/shop/ShopWorkspace').then((m) => ({ default: m.ShopCategoriesView }))
+);
+const ShopCartView = lazy(() =>
+  import('./pages/shop/ShopWorkspace').then((m) => ({ default: m.ShopCartView }))
+);
+const ShopOrdersView = lazy(() =>
+  import('./pages/shop/ShopWorkspace').then((m) => ({ default: m.ShopOrdersView }))
+);
+const ShopAnalyticsView = lazy(() =>
+  import('./pages/shop/ShopAnalyticsLedgerInvoices').then((m) => ({ default: m.ShopAnalyticsView }))
+);
+const ShopDuesView = lazy(() =>
+  import('./pages/shop/ShopAnalyticsLedgerInvoices').then((m) => ({ default: m.ShopDuesView }))
+);
+const ShopInvoicesView = lazy(() =>
+  import('./pages/shop/ShopAnalyticsLedgerInvoices').then((m) => ({ default: m.ShopInvoicesView }))
+);
+const ShopProfileView = lazy(() =>
+  import('./pages/shop/ShopAnalyticsLedgerInvoices').then((m) => ({ default: m.ShopProfileView }))
+);
+const ProductDetailView = lazy(() =>
+  import('./pages/shop/ProductDetailView').then((m) => ({ default: m.ProductDetailView }))
+);
+const MessagesView = lazy(() =>
+  import('./pages/shared/ChatAndNotifications').then((m) => ({ default: m.MessagesView }))
+);
+const NotificationsView = lazy(() =>
+  import('./pages/shared/ChatAndNotifications').then((m) => ({ default: m.NotificationsView }))
+);
+const QuickNotesView = lazy(() =>
+  import('./pages/shared/QuickNotesView').then((m) => ({ default: m.QuickNotesView }))
+);
 import { ShopAccountGate } from './components/shop/ShopAccountGate';
 import { ProfilePopover } from './components/profile/ProfilePopover';
 import type { ProfileTab } from './components/profile/UserProfileHub';
 import { BrandLogo, Modal, UserAvatar } from './components/ui/Primitives';
 import { BrandStartupSplash } from './components/ui/BrandStartupSplash';
-import { AdminLowStockAlertModal } from './components/admin/AdminLowStockAlertModal';
+const AdminLowStockAlertModal = lazy(() =>
+  import('./components/admin/AdminLowStockAlertModal').then((m) => ({
+    default: m.AdminLowStockAlertModal,
+  }))
+);
 import { MobileFloatingBottomNav } from './components/layout/MobileFloatingBottomNav';
 import { ACCENT_THEME_PRESETS, normalizeHexColor } from './utils/themeColor';
 import { resolveBrandLogoUrl } from './utils/brandLogo';
@@ -149,6 +218,21 @@ const SHOP_ALLOWED_TABS = new Set<string>([
   'messages',
   'notifications',
 ]);
+
+function RouteLoadingFallback() {
+  return (
+    <div className="space-y-4 animate-pulse py-2" aria-busy="true" aria-label="Loading view">
+      <div className="h-8 w-48 rounded-xl bg-black/[0.06] dark:bg-white/[0.07]" />
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+        <div className="h-24 rounded-2xl bg-black/[0.05] dark:bg-white/[0.06]" />
+        <div className="h-24 rounded-2xl bg-black/[0.05] dark:bg-white/[0.06]" />
+        <div className="h-24 rounded-2xl bg-black/[0.05] dark:bg-white/[0.06]" />
+        <div className="h-24 rounded-2xl bg-black/[0.05] dark:bg-white/[0.06]" />
+      </div>
+      <div className="h-64 rounded-2xl bg-black/[0.04] dark:bg-white/[0.05]" />
+    </div>
+  );
+}
 
 function MapsQuotaBanner() {
   const [errorReason, setErrorReason] = useState<'billing' | 'quota' | 'auth' | null>(null);
@@ -704,21 +788,8 @@ function AppShell() {
     link.href = logo;
   }, [settings.logoUrl]);
 
-  const [introDone, setIntroDone] = useState<boolean>(() => {
-    if (typeof window !== 'undefined' && window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) {
-      return true;
-    }
-    return false;
-  });
-
-  useEffect(() => {
-    if (introDone) return;
-    const timer = window.setTimeout(() => setIntroDone(true), 1450);
-    return () => window.clearTimeout(timer);
-  }, [introDone]);
-
   const expectingAdminSession = !authReady && readLastSessionRole() === 'super_admin';
-  const showStartupSplash = expectingAdminSession || !introDone;
+  const showStartupSplash = expectingAdminSession;
 
   if (expectingAdminSession) {
     return (
@@ -732,15 +803,27 @@ function AppShell() {
   }
 
   if (pendingVerificationEmail && !isSignedIn) {
-    return <EmailVerificationScreen />;
+    return (
+      <Suspense fallback={<BrandStartupSplash visible brandName={settings.brandName} tagline={settings.tagline} logoUrl={settings.logoUrl} />}>
+        <EmailVerificationScreen />
+      </Suspense>
+    );
   }
 
   if (!isSignedIn && showAuthScreen) {
-    return <SignInScreen onBackToShop={() => setShowAuthScreen(false)} />;
+    return (
+      <Suspense fallback={<BrandStartupSplash visible brandName={settings.brandName} tagline={settings.tagline} logoUrl={settings.logoUrl} />}>
+        <SignInScreen onBackToShop={() => setShowAuthScreen(false)} />
+      </Suspense>
+    );
   }
 
   if (isSignedIn && !isSuperAdmin && !currentUser?.profileComplete) {
-    return <ShopProfileSetupScreen />;
+    return (
+      <Suspense fallback={<BrandStartupSplash visible brandName={settings.brandName} tagline={settings.tagline} logoUrl={settings.logoUrl} />}>
+        <ShopProfileSetupScreen />
+      </Suspense>
+    );
   }
 
   if (
@@ -1991,7 +2074,9 @@ function AppShell() {
                   : 'liquid-page-stage'
               }
             >
-              {renderContent()}
+              <Suspense fallback={<RouteLoadingFallback />}>
+                {renderContent()}
+              </Suspense>
             </motion.div>
           </AnimatePresence>
         </main>
@@ -2206,7 +2291,11 @@ function AppShell() {
       </Modal>
 
       {/* Executive Admin Low-Stock Alert Popup (never shown to shop/guest users) */}
-      {isSuperAdmin && <AdminLowStockAlertModal onNavigate={handleNavigate} />}
+      {isSuperAdmin && (
+        <Suspense fallback={null}>
+          <AdminLowStockAlertModal onNavigate={handleNavigate} />
+        </Suspense>
+      )}
 
       {/* Smooth Animated Brand Startup Splash */}
       <BrandStartupSplash

@@ -139,16 +139,27 @@ async function warmOfflineCachesDirectly(): Promise<void> {
 
 // Register PWA service worker for offline asset precaching and fast repeat loads
 if (typeof window !== 'undefined' && 'serviceWorker' in navigator) {
+  const scheduleIdleOfflineWarm = () => {
+    const win = window as Window & {
+      requestIdleCallback?: (cb: () => void, opts?: { timeout: number }) => number;
+    };
+    if (typeof win.requestIdleCallback === 'function') {
+      win.requestIdleCallback(() => void warmOfflineCachesDirectly(), { timeout: 3000 });
+    } else {
+      window.setTimeout(() => void warmOfflineCachesDirectly(), 2500);
+    }
+  };
+
   registerSW({
     immediate: true,
     onRegisteredSW(_swUrl, registration) {
-      void warmOfflineCachesDirectly();
       if (registration?.active) {
         registration.active.postMessage({
           type: 'WARM_OFFLINE_CACHE',
           urls: collectOfflineWarmUrls(),
         });
       }
+      scheduleIdleOfflineWarm();
     },
     onRegisterError(error) {
       console.warn('Service worker registration skipped:', error);
@@ -156,18 +167,13 @@ if (typeof window !== 'undefined' && 'serviceWorker' in navigator) {
   });
 
   if (document.readyState === 'complete') {
-    void warmOfflineCachesDirectly();
+    scheduleIdleOfflineWarm();
   } else {
-    window.addEventListener('load', () => {
-      void warmOfflineCachesDirectly();
-    }, { once: true });
+    window.addEventListener('load', scheduleIdleOfflineWarm, { once: true });
   }
-  window.setTimeout(() => void warmOfflineCachesDirectly(), 400);
-  window.setTimeout(() => void warmOfflineCachesDirectly(), 1800);
-  window.setTimeout(() => void warmOfflineCachesDirectly(), 4200);
 
   navigator.serviceWorker.addEventListener('controllerchange', () => {
-    void warmOfflineCachesDirectly();
+    scheduleIdleOfflineWarm();
   });
 }
 
