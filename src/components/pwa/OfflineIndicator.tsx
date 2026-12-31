@@ -78,7 +78,9 @@ export const OfflineIndicator: React.FC = () => {
           className="fixed bottom-[calc(4.5rem+env(safe-area-inset-bottom,0px))] md:bottom-4 left-3 right-3 sm:left-4 sm:right-auto md:left-auto md:right-4 z-[70] flex items-center justify-center sm:justify-start gap-2 rounded-xl bg-amber-500 px-3.5 py-2 text-xs font-semibold text-white shadow-lg"
         >
           <WifiOff className="w-3.5 h-3.5 shrink-0" />
-          <span className="tabular-nums">{formatOfflineReconnectMessage(countdown)}</span>
+          <span className="tabular-nums">
+            {formatOfflineReconnectMessage(countdown)} · Showing recent saved data
+          </span>
         </motion.div>
       )}
     </AnimatePresence>

@@ -122,10 +122,13 @@ import {
   writeCachedBrandIdentity,
 } from '../utils/brandLogo';
 import {
+  readCachedSiteSettings,
   readPublicCatalogCache,
+  writeCachedSiteSettings,
   writeLastSessionRole,
   writePublicCatalogCache,
 } from '../utils/publicCatalogCache';
+import { normalizeProductPayload } from '../utils/productValidation';
 import {
   mergeCartItems,
   readUserDataSnapshot,
@@ -404,7 +407,7 @@ export interface AppContextValue {
   deleteLedgerEntry: (entryId: string, shopId: string) => Promise<void>;
 
   // Catalog & Inventory
-  saveProduct: (product: Partial<Product> & { name: string; sku: string; categoryId: string }) => Promise<boolean>;
+  saveProduct: (product: Partial<Product> & { name: string; sku?: string; categoryId?: string }) => Promise<boolean>;
   deleteOrArchiveProduct: (productId: string, hardDelete?: boolean) => Promise<void>;
   adjustProductStock: (params: {
     productId: string;
@@ -593,15 +596,17 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const initialPublicCatalog = useMemo(() => readPublicCatalogCache(), []);
   const [settings, setSettings] = useState<SiteSettings>(() => {
     if (typeof window !== 'undefined') {
+      const cachedSite = readCachedSiteSettings() as Partial<SiteSettings> | null;
       const cachedBrand = readCachedBrandIdentity();
       const cachedAccent = window.localStorage.getItem(ACCENT_CACHE_KEY);
-      const accent = cachedAccent || cachedBrand?.accentColor;
-      if (cachedBrand || accent) {
+      const accent = cachedAccent || cachedSite?.accentColor || cachedBrand?.accentColor;
+      if (cachedSite || cachedBrand || accent) {
         return {
           ...DEFAULT_SITE_SETTINGS,
+          ...(cachedSite || {}),
           ...(cachedBrand?.brandName ? { brandName: cachedBrand.brandName } : {}),
           ...(cachedBrand?.tagline ? { tagline: normalizeBrandTagline(cachedBrand.tagline) } : {}),
-          logoUrl: resolveBrandLogoUrl(cachedBrand?.logoUrl),
+          logoUrl: resolveBrandLogoUrl(cachedSite?.logoUrl || cachedBrand?.logoUrl),
           ...(accent ? { accentColor: normalizeHexColor(accent) } : {}),
         };
       }
@@ -616,9 +621,10 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const [products, setProducts] = useState<Product[]>(
     () => initialPublicCatalog?.products || []
   );
-  const [catalogReady, setCatalogReady] = useState<boolean>(
-    () => Boolean(initialPublicCatalog && initialPublicCatalog.products.length > 0)
-  );
+  const [catalogReady, setCatalogReady] = useState<boolean>(() => {
+    if (typeof navigator !== 'undefined' && !navigator.onLine) return true;
+    return Boolean(initialPublicCatalog && initialPublicCatalog.products.length > 0);
+  });
   const publicCatalogRef = useRef<{ categories: Category[]; products: Product[] }>({
     categories: initialPublicCatalog?.categories || [],
     products: initialPublicCatalog?.products || [],
@@ -800,6 +806,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
             heroSlides: filterCustomHeroSlides(raw.heroSlides),
           };
           setSettings(nextSettings);
+          writeCachedSiteSettings(nextSettings as unknown as Record<string, unknown>);
           if (suppressNextBrandCacheRef.current) {
             suppressNextBrandCacheRef.current = false;
           } else {
@@ -874,6 +881,11 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
           writeLastSessionRole(
             cachedSnapshot.profile.role === 'super_admin' ? 'super_admin' : 'shop'
           );
+          if (typeof navigator !== 'undefined' && !navigator.onLine) {
+            // Serve the recently saved workspace immediately offline without blocking on network
+            setAuthReady(true);
+            return;
+          }
         }
 
         try {
@@ -3163,10 +3175,12 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
 
   // --- Shared Catalog: Products & Categories ---
   const saveProduct = useCallback(
-    async (input: Partial<Product> & { name: string; sku: string; categoryId: string }): Promise<boolean> => {
-      if (!isSuperAdmin) return false;
+    async (input: Partial<Product> & { name: string; sku?: string; categoryId?: string }): Promise<boolean> => {
+      if (!isSuperAdmin) {
+        notifyToast('error', 'Only administrators can add or edit products.');
+        return false;
+      }
       const now = new Date().toISOString();
-      const cat = categories.find((c) => c.id === input.categoryId);
       const existing = input.id ? products.find((p) => p.id === input.id) : undefined;
       const rawImageUrl = input.imageUrl !== undefined ? input.imageUrl : (existing?.imageUrl ?? '');
       const imgCheck = validateProductImageUrl(rawImageUrl);
@@ -3175,42 +3189,81 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         return false;
       }
 
-      const prod: Product = {
+      const normalized = normalizeProductPayload({
+        input,
+        existing,
+        categories,
         id: existing?.id || makeId('prod'),
-        name: input.name.trim(),
-        sku: input.sku.trim().toUpperCase(),
-        barcode: input.barcode || existing?.barcode || '',
-        description: input.description ?? existing?.description ?? '',
-        categoryId: input.categoryId,
-        categoryName: cat?.name || input.categoryName || 'General',
-        unitType: (input.unitType || '').trim() || existing?.unitType || 'Carton',
-        purchaseCost: Number(input.purchaseCost ?? existing?.purchaseCost ?? 0),
-        wholesalePrice: Number(input.wholesalePrice ?? existing?.wholesalePrice ?? 0),
-        discountPercent: Number(input.discountPercent ?? existing?.discountPercent ?? 0),
-        availableStock: Number(input.availableStock ?? existing?.availableStock ?? 0),
-        reservedStock: Number(existing?.reservedStock ?? 0),
-        damagedStock: Number(existing?.damagedStock ?? 0),
-        expiredStock: Number(existing?.expiredStock ?? 0),
-        returnedStock: Number(existing?.returnedStock ?? 0),
-        minStockLevel: Number(input.minStockLevel ?? existing?.minStockLevel ?? 10),
-        expiryDate: input.expiryDate ?? existing?.expiryDate ?? '',
-        enabled: input.enabled ?? existing?.enabled ?? true,
-        featured: input.featured ?? existing?.featured ?? false,
-        archived: input.archived ?? existing?.archived ?? false,
-        promoLabel: (input.promoLabel ?? existing?.promoLabel ?? '').slice(0, 80),
-        imageUrl: imgCheck.normalized,
-        shopPrices: input.shopPrices ?? existing?.shopPrices ?? {},
-        createdAt: existing?.createdAt || now,
-        updatedAt: now,
-      };
+        nowIso: now,
+        normalizedImageUrl: imgCheck.normalized,
+      });
+      if (!normalized.ok) {
+        notifyToast('error', 'error' in normalized ? normalized.error : 'Invalid product details.');
+        return false;
+      }
+      const prod = normalized.product;
+      const isBrowserOffline = typeof navigator !== 'undefined' && !navigator.onLine;
 
       try {
-        await setDoc(doc(db, 'products', prod.id), prod);
-        await appendAudit(existing ? 'PRODUCT_UPDATED' : 'PRODUCT_CREATED', 'Product', `${prod.sku} — ${prod.name}`, prod.id);
-        notifyToast('success', existing ? `Updated ${prod.name}.` : `Created ${prod.name}.`);
+        const writePromise = setDoc(doc(db, 'products', prod.id), prod);
+        let queuedOffline = isBrowserOffline;
+
+        if (!isBrowserOffline) {
+          const outcome = await Promise.race([
+            writePromise.then(() => 'synced' as const),
+            new Promise<'timeout'>((resolve) => window.setTimeout(() => resolve('timeout'), 8000)),
+          ]);
+          if (outcome === 'timeout') {
+            queuedOffline = true;
+            writePromise.catch((lateErr) => {
+              console.warn('Deferred product sync warning:', lateErr);
+            });
+          }
+        } else {
+          writePromise.catch((lateErr) => {
+            console.warn('Offline queued product sync warning:', lateErr);
+          });
+        }
+
+        // Reflect immediately in UI state and public offline cache so offline reloads show the product
+        setProducts((prev) => {
+          const next = existing
+            ? prev.map((p) => (p.id === prod.id ? prod : p))
+            : [prod, ...prev];
+          publicCatalogRef.current.products = next;
+          writePublicCatalogCache(publicCatalogRef.current);
+          return next;
+        });
+
+        // Audit logging is non-blocking so a secondary log glitch never breaks saving a product
+        if (!queuedOffline) {
+          void appendAudit(
+            existing ? 'PRODUCT_UPDATED' : 'PRODUCT_CREATED',
+            'Product',
+            `${prod.sku} — ${prod.name}`,
+            prod.id
+          ).catch((auditErr) => console.warn('Product audit log skipped:', auditErr));
+        }
+
+        if (queuedOffline) {
+          notifyToast('info', `Saved ${prod.name} offline — it will sync when back online.`);
+        } else {
+          notifyToast('success', existing ? `Updated ${prod.name}.` : `Created ${prod.name}.`);
+        }
         return true;
       } catch (err) {
-        handleFirestoreError(err, OperationType.WRITE, `products/${prod.id}`);
+        const rawMsg = err instanceof Error ? err.message : String(err);
+        const lower = rawMsg.toLowerCase();
+        console.error('Failed to save product:', err);
+        if (lower.includes('permission') || lower.includes('insufficient')) {
+          notifyToast('error', 'Permission denied while saving product. Please sign in as Super Admin and retry.');
+        } else if (lower.includes('quota')) {
+          notifyToast('error', 'Database daily quota exceeded. Please try again after quota resets.');
+        } else if (lower.includes('invalid') || lower.includes('unsupported')) {
+          notifyToast('error', 'Some product fields could not be saved. Please check your entries and retry.');
+        } else {
+          notifyToast('error', `Could not save ${prod.name}. Please check your connection and try again.`);
+        }
         return false;
       }
     },

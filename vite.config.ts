@@ -71,7 +71,7 @@ export default defineConfig(() => {
         },
         workbox: {
           importScripts: ['/sw-notifications.js', '/sw-offline.js'],
-          globPatterns: ['**/*.{js,css,html,ico,png,svg,woff,woff2}'],
+          globPatterns: ['**/*.{js,css,html,ico,png,jpg,jpeg,webp,svg,woff,woff2}'],
           maximumFileSizeToCacheInBytes: 12 * 1024 * 1024,
           cleanupOutdatedCaches: true,
           clientsClaim: true,

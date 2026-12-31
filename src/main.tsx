@@ -4,16 +4,20 @@ import App from './App.tsx';
 import './index.css';
 import { classifyMapsErrorMessage, type MapsRuntimeErrorReason } from './utils/mapLocation';
 
-const OFFLINE_SHELL_CACHE = 'omans-offline-shell-v2';
-const OFFLINE_RUNTIME_CACHE = 'omans-offline-runtime-v2';
+const OFFLINE_SHELL_CACHE = 'omans-offline-shell-v3';
+const OFFLINE_RUNTIME_CACHE = 'omans-offline-runtime-v3';
 
 if (typeof performance !== 'undefined' && typeof performance.setResourceTimingBufferSize === 'function') {
-  performance.setResourceTimingBufferSize(1000);
+  performance.setResourceTimingBufferSize(2000);
 }
+
+const warmedOfflineUrls = new Set<string>();
+let offlineWarmInFlight = false;
 
 function collectOfflineWarmUrls(): string[] {
   const urls = new Set<string>([
     '/',
+    '/index.html',
     '/manifest.webmanifest',
     '/pwa-192x192.png',
     '/pwa-512x512.png',
@@ -54,6 +58,7 @@ function collectOfflineWarmUrls(): string[] {
 
 async function warmOfflineCachesDirectly(): Promise<void> {
   if (
+    offlineWarmInFlight ||
     typeof window === 'undefined' ||
     !('caches' in window) ||
     (typeof navigator !== 'undefined' && !navigator.onLine)
@@ -61,6 +66,7 @@ async function warmOfflineCachesDirectly(): Promise<void> {
     return;
   }
 
+  offlineWarmInFlight = true;
   try {
     const [shellCache, runtimeCache] = await Promise.all([
       window.caches.open(OFFLINE_SHELL_CACHE),
@@ -83,6 +89,7 @@ async function warmOfflineCachesDirectly(): Promise<void> {
 
     const urls = collectOfflineWarmUrls();
     const sameOriginUrls = urls.filter((raw) => {
+      if (warmedOfflineUrls.has(raw)) return false;
       try {
         const parsed = new URL(raw, window.location.origin);
         return (
@@ -96,19 +103,23 @@ async function warmOfflineCachesDirectly(): Promise<void> {
     });
 
     // Warm same-origin scripts, modules, stylesheets, and assets from HTTP cache
-    const batchSize = 14;
+    const batchSize = 24;
     for (let i = 0; i < sameOriginUrls.length; i += batchSize) {
       const slice = sameOriginUrls.slice(i, i + batchSize);
       await Promise.allSettled(
         slice.map(async (targetUrl) => {
           const hit = await runtimeCache.match(targetUrl, { ignoreVary: true });
-          if (hit) return;
+          if (hit) {
+            warmedOfflineUrls.add(targetUrl);
+            return;
+          }
           const res = await fetch(targetUrl, {
             cache: 'force-cache',
             credentials: 'same-origin',
           });
           if (res.ok && res.status !== 206) {
             await runtimeCache.put(targetUrl, res.clone());
+            warmedOfflineUrls.add(targetUrl);
           }
         })
       );
@@ -121,6 +132,8 @@ async function warmOfflineCachesDirectly(): Promise<void> {
     }
   } catch {
     // Ignore storage quota or private browsing CacheStorage restrictions
+  } finally {
+    offlineWarmInFlight = false;
   }
 }
 
@@ -142,8 +155,16 @@ if (typeof window !== 'undefined' && 'serviceWorker' in navigator) {
     },
   });
 
-  window.setTimeout(() => void warmOfflineCachesDirectly(), 500);
-  window.setTimeout(() => void warmOfflineCachesDirectly(), 2200);
+  if (document.readyState === 'complete') {
+    void warmOfflineCachesDirectly();
+  } else {
+    window.addEventListener('load', () => {
+      void warmOfflineCachesDirectly();
+    }, { once: true });
+  }
+  window.setTimeout(() => void warmOfflineCachesDirectly(), 400);
+  window.setTimeout(() => void warmOfflineCachesDirectly(), 1800);
+  window.setTimeout(() => void warmOfflineCachesDirectly(), 4200);
 
   navigator.serviceWorker.addEventListener('controllerchange', () => {
     void warmOfflineCachesDirectly();

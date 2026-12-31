@@ -169,3 +169,44 @@ export function writeLastSessionRole(role: 'super_admin' | 'shop' | null): void 
     // Ignore storage errors
   }
 }
+
+export const SITE_SETTINGS_CACHE_KEY = 'omans_site_settings_cache_v1';
+const MAX_SETTINGS_CACHE_CHARS = 350_000;
+
+export function readCachedSiteSettings(): Record<string, unknown> | null {
+  if (typeof window === 'undefined') return null;
+  try {
+    const raw = window.localStorage.getItem(SITE_SETTINGS_CACHE_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as unknown;
+    return parsed && typeof parsed === 'object' ? (parsed as Record<string, unknown>) : null;
+  } catch {
+    return null;
+  }
+}
+
+export function writeCachedSiteSettings(settings: Record<string, unknown>): void {
+  if (typeof window === 'undefined') return;
+  try {
+    const serialized = JSON.stringify(settings);
+    if (serialized.length <= MAX_SETTINGS_CACHE_CHARS) {
+      window.localStorage.setItem(SITE_SETTINGS_CACHE_KEY, serialized);
+      return;
+    }
+    // Fallback: drop oversized inline data URLs in heroSlides/logoUrl while keeping all text config
+    const compact = { ...settings };
+    if (typeof compact.logoUrl === 'string' && compact.logoUrl.startsWith('data:') && compact.logoUrl.length > 45_000) {
+      delete compact.logoUrl;
+    }
+    if (Array.isArray(compact.heroSlides)) {
+      compact.heroSlides = [];
+    }
+    const compactSerialized = JSON.stringify(compact);
+    if (compactSerialized.length <= MAX_SETTINGS_CACHE_CHARS) {
+      window.localStorage.setItem(SITE_SETTINGS_CACHE_KEY, compactSerialized);
+    }
+  } catch {
+    // Ignore storage quota or private browsing errors
+  }
+}
+

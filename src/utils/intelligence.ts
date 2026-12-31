@@ -607,17 +607,13 @@ export function parseBulkProductsCsv(
 
     const matchedCat = catInput ? catByName.get(catInput.toLowerCase()) : undefined;
     const chosenCat = matchedCat ?? fallbackCategory;
-    if (!chosenCat) {
-      errors.push({ lineNumber, raw: trimmed, reason: 'Create at least one Category before importing products' });
-      continue;
-    }
 
     validRows.push({
       lineNumber,
       sku: sku.trim(),
       name: name.trim(),
-      categoryId: chosenCat.id,
-      categoryName: chosenCat.name,
+      categoryId: chosenCat?.id || '',
+      categoryName: chosenCat?.name || catInput?.trim() || 'General',
       unitType: unitInput?.trim() || 'Carton',
       purchaseCost: roundMoney(purchaseCost),
       wholesalePrice: roundMoney(wholesalePrice),

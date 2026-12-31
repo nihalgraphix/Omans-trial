@@ -169,6 +169,18 @@
   display: none;
 }
 
+.landscape-scroll-rail {
+  -webkit-overflow-scrolling: touch;
+  overscroll-behavior-x: contain;
+  scroll-snap-type: x proximity;
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
+
+.landscape-scroll-rail::-webkit-scrollbar {
+  display: none;
+}
+
 .card-shell {
   background-color: var(--surface-card);
   border: 1px solid #DFE3E8;

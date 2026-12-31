@@ -392,9 +392,19 @@ export function AdminOrdersView() {
         }
       />
 
-      <div className="flex flex-wrap items-center justify-between gap-3">
+      <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3 min-w-0">
         {viewMode === 'table' ? (
-          <div className="inline-flex flex-wrap p-1 rounded-full bg-[#EFEFF2] dark:bg-[#1E2128] gap-0.5">
+          <div
+            data-lenis-prevent
+            onWheel={(e) => {
+              if (e.currentTarget.scrollWidth > e.currentTarget.clientWidth && Math.abs(e.deltaY) > Math.abs(e.deltaX)) {
+                e.currentTarget.scrollLeft += e.deltaY;
+              }
+            }}
+            className="landscape-scroll-rail flex items-center flex-nowrap overflow-x-auto max-w-full min-w-0 lg:flex-1 p-1.5 rounded-full bg-[#EFEFF2]/90 dark:bg-[#1E2128]/90 backdrop-blur-md border border-black/[0.045] dark:border-white/[0.07] shadow-[inset_0_1px_2px_rgba(15,23,42,0.04)] dark:shadow-[inset_0_1px_2px_rgba(0,0,0,0.3)] gap-1"
+            role="tablist"
+            aria-label="Filter orders by status"
+          >
             {['All', 'Pending', 'Approved', 'Delivered', 'Completed', 'Amendment Requested', 'Delivery Failed', 'Cancelled'].map(
               (st) => {
                 const isActive = statusFilter === st;
@@ -402,11 +412,13 @@ export function AdminOrdersView() {
                   <button
                     key={st}
                     type="button"
+                    role="tab"
+                    aria-selected={isActive}
                     onClick={() => setStatusFilter(st)}
-                    className={`relative px-3.5 py-1.5 text-xs font-semibold rounded-full whitespace-nowrap transition-colors duration-200 ${
+                    className={`relative snap-start shrink-0 px-3.5 py-1.5 text-xs font-semibold rounded-full whitespace-nowrap transition-colors duration-200 ${
                       isActive
                         ? 'text-[var(--accent-foreground)]'
-                        : 'text-[#6B7280] dark:text-[#9CA3AF] hover:text-[#17191C] dark:hover:text-white'
+                        : 'text-[#6B7280] dark:text-[#9CA3AF] hover:text-[#17191C] dark:hover:text-white hover:bg-black/[0.03] dark:hover:bg-white/[0.05]'
                     }`}
                   >
                     {isActive && (
@@ -428,7 +440,7 @@ export function AdminOrdersView() {
             Fulfillment Pipeline · Advance orders across stages in one click or inspect any order card.
           </p>
         )}
-        <div className="relative w-64">
+        <div className="relative w-full lg:w-64 shrink-0">
           <Search className="w-4 h-4 text-[#858B95] absolute left-3 top-1/2 -translate-y-1/2" />
           <input
             type="text"
@@ -1709,7 +1721,7 @@ export function AdminProductsView() {
       sku: `OM-${Math.floor(1000 + Math.random() * 8999)}`,
       barcode: '',
       description: '',
-      categoryId: categories[0]?.id || '',
+      categoryId: '',
       unitType: 'Carton',
       purchaseCost: 0,
       wholesalePrice: 0,
@@ -1781,7 +1793,10 @@ export function AdminProductsView() {
 
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!editing?.name?.trim() || !editing?.sku?.trim() || !editing?.categoryId) return;
+    if (!editing?.name?.trim()) {
+      notifyToast('error', 'Please enter a product name before saving.');
+      return;
+    }
 
     const candidateImageUrl =
       imageMode === 'url' && imageUrlInput.trim() ? imageUrlInput.trim() : editing.imageUrl || '';
@@ -1792,14 +1807,23 @@ export function AdminProductsView() {
       return;
     }
 
+    const cleanSku =
+      (editing.sku || '').trim().toUpperCase() || `OM-${Math.floor(1000 + Math.random() * 8999)}`;
+
     setSavingProduct(true);
     try {
       const saved = await saveProduct({
         ...editing,
-        name: editing.name,
-        sku: editing.sku,
-        categoryId: editing.categoryId,
-        unitType: (editing.unitType || '').trim() || 'Unit',
+        name: editing.name.trim(),
+        sku: cleanSku,
+        barcode: (editing.barcode || '').trim(),
+        categoryId: (editing.categoryId || '').trim(),
+        unitType: (editing.unitType || '').trim() || 'Carton',
+        purchaseCost: Number.isFinite(Number(editing.purchaseCost)) ? Math.max(0, Number(editing.purchaseCost)) : 0,
+        wholesalePrice: Number.isFinite(Number(editing.wholesalePrice)) ? Math.max(0, Number(editing.wholesalePrice)) : 0,
+        availableStock: Number.isFinite(Number(editing.availableStock)) ? Math.max(0, Math.floor(Number(editing.availableStock))) : 0,
+        minStockLevel: Number.isFinite(Number(editing.minStockLevel)) ? Math.max(0, Math.floor(Number(editing.minStockLevel))) : 5,
+        discountPercent: Number.isFinite(Number(editing.discountPercent)) ? Math.min(50, Math.max(0, Number(editing.discountPercent))) : 0,
         imageUrl: imgCheck.normalized,
       });
       if (saved) {
@@ -1808,6 +1832,9 @@ export function AdminProductsView() {
         setImageUrlInput('');
         setImageError(null);
       }
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Unable to save product.';
+      notifyToast('error', msg);
     } finally {
       setSavingProduct(false);
     }
@@ -1913,75 +1940,87 @@ export function AdminProductsView() {
         }
       />
 
-      <div className="flex flex-col gap-3">
-        <div className="flex flex-wrap items-center justify-between gap-3">
+      <div className="flex flex-col gap-3 min-w-0">
+        <div
+          data-lenis-prevent
+          onWheel={(e) => {
+            if (e.currentTarget.scrollWidth > e.currentTarget.clientWidth && Math.abs(e.deltaY) > Math.abs(e.deltaX)) {
+              e.currentTarget.scrollLeft += e.deltaY;
+            }
+          }}
+          className="landscape-scroll-rail flex items-center justify-between gap-2.5 flex-nowrap overflow-x-auto max-w-full min-w-0 pb-0.5"
+        >
           {/* Active / Archived / All Status Tabs */}
-          <LiquidSegmentedControl<'active' | 'archived' | 'all'>
-            value={statusFilter}
-            onChange={setStatusFilter}
-            ariaLabel="Product archive filter"
-            options={[
-              {
-                id: 'active',
-                label: 'Active',
-                badge: (
-                  <span
-                    className={`font-mono-num text-[10px] px-1.5 py-0.5 rounded-full ${
-                      statusFilter === 'active'
-                        ? 'bg-white/20 text-current'
-                        : 'bg-white dark:bg-[#2B2F38] text-[#5B606A] dark:text-[#C4C8D0]'
-                    }`}
-                  >
-                    {productStatusCounts.active}
-                  </span>
-                ),
-              },
-              {
-                id: 'archived',
-                label: 'Archived',
-                badge: (
-                  <span
-                    className={`font-mono-num text-[10px] px-1.5 py-0.5 rounded-full ${
-                      statusFilter === 'archived'
-                        ? 'bg-white/20 text-current'
-                        : 'bg-white dark:bg-[#2B2F38] text-[#5B606A] dark:text-[#C4C8D0]'
-                    }`}
-                  >
-                    {productStatusCounts.archived}
-                  </span>
-                ),
-              },
-              {
-                id: 'all',
-                label: 'All',
-                badge: (
-                  <span
-                    className={`font-mono-num text-[10px] px-1.5 py-0.5 rounded-full ${
-                      statusFilter === 'all'
-                        ? 'bg-white/20 text-current'
-                        : 'bg-white dark:bg-[#2B2F38] text-[#5B606A] dark:text-[#C4C8D0]'
-                    }`}
-                  >
-                    {productStatusCounts.all}
-                  </span>
-                ),
-              },
-            ]}
-          />
+          <div className="shrink-0 snap-start">
+            <LiquidSegmentedControl<'active' | 'archived' | 'all'>
+              value={statusFilter}
+              onChange={setStatusFilter}
+              ariaLabel="Product archive filter"
+              options={[
+                {
+                  id: 'active',
+                  label: 'Active',
+                  badge: (
+                    <span
+                      className={`font-mono-num text-[10px] px-1.5 py-0.5 rounded-full ${
+                        statusFilter === 'active'
+                          ? 'bg-white/20 text-current'
+                          : 'bg-white dark:bg-[#2B2F38] text-[#5B606A] dark:text-[#C4C8D0]'
+                      }`}
+                    >
+                      {productStatusCounts.active}
+                    </span>
+                  ),
+                },
+                {
+                  id: 'archived',
+                  label: 'Archived',
+                  badge: (
+                    <span
+                      className={`font-mono-num text-[10px] px-1.5 py-0.5 rounded-full ${
+                        statusFilter === 'archived'
+                          ? 'bg-white/20 text-current'
+                          : 'bg-white dark:bg-[#2B2F38] text-[#5B606A] dark:text-[#C4C8D0]'
+                      }`}
+                    >
+                      {productStatusCounts.archived}
+                    </span>
+                  ),
+                },
+                {
+                  id: 'all',
+                  label: 'All',
+                  badge: (
+                    <span
+                      className={`font-mono-num text-[10px] px-1.5 py-0.5 rounded-full ${
+                        statusFilter === 'all'
+                          ? 'bg-white/20 text-current'
+                          : 'bg-white dark:bg-[#2B2F38] text-[#5B606A] dark:text-[#C4C8D0]'
+                      }`}
+                    >
+                      {productStatusCounts.all}
+                    </span>
+                  ),
+                },
+              ]}
+            />
+          </div>
 
-          <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto">
-            <AnimatedSelect
-              aria-label="Sort catalog"
-              value={sortBy}
-              onChange={(e) => setSortBy(e.target.value as typeof sortBy)}
-              className="px-3.5 py-2 text-xs rounded-full border border-[#E9EBEF] dark:border-[#30333A] bg-white dark:bg-[#191B20]"
-            >
-              <option value="newest">Sort: Newest</option>
-              <option value="margin">Sort: Highest Margin</option>
-              <option value="lowStock">Sort: Lowest Stock</option>
-              <option value="price">Sort: Highest Price</option>
-            </AnimatedSelect>
-            <div className="hidden md:inline-flex">
+          <div className="flex items-center gap-2 flex-nowrap shrink-0 snap-start">
+            <div className="shrink-0 min-w-[152px]">
+              <AnimatedSelect
+                aria-label="Sort catalog"
+                value={sortBy}
+                onChange={(e) => setSortBy(e.target.value as typeof sortBy)}
+                className="px-3.5 py-2 text-xs rounded-full border border-[#E9EBEF] dark:border-[#30333A] bg-white dark:bg-[#191B20]"
+              >
+                <option value="newest">Sort: Newest</option>
+                <option value="margin">Sort: Highest Margin</option>
+                <option value="lowStock">Sort: Lowest Stock</option>
+                <option value="price">Sort: Highest Price</option>
+              </AnimatedSelect>
+            </div>
+            <div className="hidden md:inline-flex shrink-0">
               <LiquidSegmentedControl<'grid' | 'table'>
                 value={layoutMode}
                 onChange={setLayoutMode}
@@ -1993,7 +2032,7 @@ export function AdminProductsView() {
                 ]}
               />
             </div>
-            <div className="relative flex-1 sm:w-56">
+            <div className="relative w-52 sm:w-56 shrink-0">
               <Search className="w-4 h-4 text-[#858B95] absolute left-3 top-1/2 -translate-y-1/2" />
               <input
                 type="text"
@@ -2007,14 +2046,22 @@ export function AdminProductsView() {
           </div>
         </div>
 
-        <div className="flex items-center gap-1.5 overflow-x-auto pb-1 lg:flex-wrap">
+        <div
+          data-lenis-prevent
+          onWheel={(e) => {
+            if (e.currentTarget.scrollWidth > e.currentTarget.clientWidth && Math.abs(e.deltaY) > Math.abs(e.deltaX)) {
+              e.currentTarget.scrollLeft += e.deltaY;
+            }
+          }}
+          className="landscape-scroll-rail flex items-center flex-nowrap gap-1.5 overflow-x-auto max-w-full min-w-0 pb-1"
+        >
           <button
             type="button"
             onClick={() => setCatFilter('All')}
-            className={`px-3 py-1.5 text-xs font-medium rounded-xl whitespace-nowrap shrink-0 border ${
+            className={`snap-start px-3 py-1.5 text-xs font-medium rounded-xl whitespace-nowrap shrink-0 border transition-colors ${
               catFilter === 'All'
                 ? 'bg-[var(--accent)] text-[var(--accent-foreground)] border-transparent'
-                : 'bg-white dark:bg-[#191B20] border-[#E9EBEF] dark:border-[#30333A] text-[#858B95]'
+                : 'bg-white dark:bg-[#191B20] border-[#E9EBEF] dark:border-[#30333A] text-[#858B95] hover:text-[#17191C] dark:hover:text-white'
             }`}
           >
             All Categories
@@ -2024,10 +2071,10 @@ export function AdminProductsView() {
               key={c.id}
               type="button"
               onClick={() => setCatFilter(c.id)}
-              className={`px-3 py-1.5 text-xs font-medium rounded-xl inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 border ${
+              className={`snap-start px-3 py-1.5 text-xs font-medium rounded-xl inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 border transition-colors ${
                 catFilter === c.id
                   ? 'bg-[var(--accent)] text-[var(--accent-foreground)] border-transparent'
-                  : 'bg-white dark:bg-[#191B20] border-[#E9EBEF] dark:border-[#30333A] text-[#858B95]'
+                  : 'bg-white dark:bg-[#191B20] border-[#E9EBEF] dark:border-[#30333A] text-[#858B95] hover:text-[#17191C] dark:hover:text-white'
               }`}
             >
               {c.imageUrl && <CategoryIcon src={c.imageUrl} name={c.name} size="xs" />}
@@ -2727,16 +2774,17 @@ export function AdminProductsView() {
                 <input id="prod-name" required value={editing.name || ''} onChange={(e) => setEditing({ ...editing, name: e.target.value })} className="w-full px-3.5 py-2 text-sm rounded-xl border border-[#E9EBEF] dark:border-[#30333A] bg-white dark:bg-[#191B20]" />
               </div>
               <div>
-                <label className="block text-xs font-medium mb-1" htmlFor="prod-sku">SKU *</label>
-                <input id="prod-sku" required value={editing.sku || ''} onChange={(e) => setEditing({ ...editing, sku: e.target.value })} className="w-full px-3.5 py-2 text-sm rounded-xl border border-[#E9EBEF] dark:border-[#30333A] bg-white dark:bg-[#191B20] font-mono-num" />
+                <label className="block text-xs font-medium mb-1" htmlFor="prod-sku">SKU (Optional)</label>
+                <input id="prod-sku" value={editing.sku || ''} onChange={(e) => setEditing({ ...editing, sku: e.target.value })} placeholder="Auto-generated if left blank" className="w-full px-3.5 py-2 text-sm rounded-xl border border-[#E9EBEF] dark:border-[#30333A] bg-white dark:bg-[#191B20] font-mono-num" />
               </div>
               <div>
-                <label className="block text-xs font-medium mb-1" htmlFor="prod-bar">Barcode</label>
-                <input id="prod-bar" value={editing.barcode || ''} onChange={(e) => setEditing({ ...editing, barcode: e.target.value })} className="w-full px-3.5 py-2 text-sm rounded-xl border border-[#E9EBEF] dark:border-[#30333A] bg-white dark:bg-[#191B20] font-mono-num" />
+                <label className="block text-xs font-medium mb-1" htmlFor="prod-bar">Barcode (Optional)</label>
+                <input id="prod-bar" value={editing.barcode || ''} onChange={(e) => setEditing({ ...editing, barcode: e.target.value })} placeholder="Optional — leave blank if none" className="w-full px-3.5 py-2 text-sm rounded-xl border border-[#E9EBEF] dark:border-[#30333A] bg-white dark:bg-[#191B20] font-mono-num" />
               </div>
               <div>
-                <label className="block text-xs font-medium mb-1" htmlFor="prod-cat">Category *</label>
+                <label className="block text-xs font-medium mb-1" htmlFor="prod-cat">Category (Optional)</label>
                 <AnimatedSelect id="prod-cat" value={editing.categoryId || ''} onChange={(e) => setEditing({ ...editing, categoryId: e.target.value })} className="w-full px-3.5 py-2 text-sm rounded-xl border border-[#E9EBEF] dark:border-[#30333A] bg-white dark:bg-[#191B20]">
+                  <option value="">No category (General)</option>
                   {categories.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
                 </AnimatedSelect>
               </div>

@@ -1,12 +1,13 @@
 // Offline App-Shell & Runtime Module Caching Worker (Dev + Production PWA Support)
 // Imported via VitePWA workbox.importScripts so both dev-sw.js and dist/sw.js serve full offline loads.
 
-const OFFLINE_SHELL_CACHE = 'omans-offline-shell-v2';
-const OFFLINE_RUNTIME_CACHE = 'omans-offline-runtime-v2';
+const OFFLINE_SHELL_CACHE = 'omans-offline-shell-v3';
+const OFFLINE_RUNTIME_CACHE = 'omans-offline-runtime-v3';
 const VALID_CACHES = new Set([OFFLINE_SHELL_CACHE, OFFLINE_RUNTIME_CACHE]);
 
 const CORE_SHELL_URLS = [
   '/',
+  '/index.html',
   '/manifest.webmanifest',
   '/pwa-192x192.png',
   '/pwa-512x512.png',
@@ -59,11 +60,11 @@ async function safeCachePut(cacheName, key, response) {
 
 async function warmUrls(urls) {
   if (!Array.isArray(urls) || urls.length === 0) return;
-  const uniqueUrls = Array.from(new Set(urls.filter(isWarmableUrl))).slice(0, 320);
+  const uniqueUrls = Array.from(new Set(urls.filter(isWarmableUrl))).slice(0, 600);
   const runtimeCache = await caches.open(OFFLINE_RUNTIME_CACHE);
   const shellCache = await caches.open(OFFLINE_SHELL_CACHE);
 
-  const batchSize = 12;
+  const batchSize = 24;
   for (let i = 0; i < uniqueUrls.length; i += batchSize) {
     const slice = uniqueUrls.slice(i, i + batchSize);
     await Promise.allSettled(
@@ -147,9 +148,48 @@ self.addEventListener('message', (event) => {
   }
 });
 
-async function handleNavigationRequest(request) {
+async function matchCachedNavigation(request) {
+  const exactMatch = await caches.match(request, { ignoreVary: true });
+  if (exactMatch) return exactMatch;
+
+  const shellCache = await caches.open(OFFLINE_SHELL_CACHE);
+  const rootShell =
+    (await shellCache.match('/', { ignoreVary: true })) ||
+    (await shellCache.match('/index.html', { ignoreSearch: true, ignoreVary: true })) ||
+    (await shellCache.match(request, { ignoreSearch: true, ignoreVary: true }));
+  if (rootShell) return rootShell;
+
+  return (
+    (await caches.match('/', { ignoreVary: true })) ||
+    (await caches.match('/index.html', { ignoreSearch: true, ignoreVary: true })) ||
+    (await caches.match(request, { ignoreSearch: true, ignoreVary: true }))
+  );
+}
+
+async function fetchWithTimeout(request, timeoutMs) {
+  if (typeof AbortController === 'undefined') {
+    return fetch(request);
+  }
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
   try {
-    const networkResponse = await fetch(request);
+    return await fetch(request, { signal: controller.signal });
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+async function handleNavigationRequest(request) {
+  const cachedFallback = await matchCachedNavigation(request);
+
+  if (typeof navigator !== 'undefined' && navigator.onLine === false && cachedFallback) {
+    return cachedFallback;
+  }
+
+  try {
+    const networkResponse = cachedFallback
+      ? await fetchWithTimeout(request, 3500)
+      : await fetch(request);
     if (networkResponse && networkResponse.ok) {
       await safeCachePut(OFFLINE_SHELL_CACHE, request, networkResponse);
       await safeCachePut(OFFLINE_SHELL_CACHE, '/', networkResponse);
@@ -157,51 +197,49 @@ async function handleNavigationRequest(request) {
     }
     return networkResponse;
   } catch {
-    const exactMatch = await caches.match(request, { ignoreVary: true });
-    if (exactMatch) return exactMatch;
-
-    const shellCache = await caches.open(OFFLINE_SHELL_CACHE);
-    const rootShell =
-      (await shellCache.match('/', { ignoreVary: true })) ||
-      (await shellCache.match('/index.html', { ignoreSearch: true, ignoreVary: true })) ||
-      (await shellCache.match(request, { ignoreSearch: true, ignoreVary: true }));
-    if (rootShell) return rootShell;
-
-    const anyIndex =
-      (await caches.match('/', { ignoreVary: true })) ||
-      (await caches.match('/index.html', { ignoreSearch: true, ignoreVary: true })) ||
-      (await caches.match(request, { ignoreSearch: true, ignoreVary: true }));
-    if (anyIndex) return anyIndex;
+    if (cachedFallback) return cachedFallback;
 
     return new Response(
-      '<!doctype html><html><head><meta charset="utf-8"><title>Offline</title></head><body style="font-family:sans-serif;padding:24px;text-align:center"><h2>You are offline, reconnecting...</h2><p>Please check your internet connection and reload.</p></body></html>',
+      '<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Oman\'s — Offline</title></head><body style="font-family:system-ui,-apple-system,sans-serif;padding:32px;text-align:center;color:#17191C"><h2>You are offline</h2><p style="color:#6B7280">Open the app once while connected to save your recent catalog and workspace data for offline use.</p></body></html>',
       { status: 503, headers: { 'Content-Type': 'text/html; charset=utf-8' } }
     );
   }
 }
 
+async function matchCachedRuntime(request) {
+  const runtimeCache = await caches.open(OFFLINE_RUNTIME_CACHE);
+  const cachedExact =
+    (await runtimeCache.match(request, { ignoreVary: true })) ||
+    (await caches.match(request, { ignoreVary: true }));
+  if (cachedExact) return cachedExact;
+
+  const url = new URL(request.url);
+  return (
+    (await runtimeCache.match(url.pathname, { ignoreVary: true })) ||
+    (await caches.match(url.pathname, { ignoreVary: true })) ||
+    (await runtimeCache.match(request, { ignoreSearch: true, ignoreVary: true })) ||
+    (await caches.match(request, { ignoreSearch: true, ignoreVary: true }))
+  );
+}
+
 async function handleSameOriginRuntime(request) {
+  const cached = await matchCachedRuntime(request);
+
+  // Instant serve from cache when offline so the app renders immediately with zero timeout delay
+  if (typeof navigator !== 'undefined' && navigator.onLine === false && cached) {
+    return cached;
+  }
+
   try {
-    const networkResponse = await fetch(request);
+    const networkResponse = cached
+      ? await fetchWithTimeout(request, 4000)
+      : await fetch(request);
     if (networkResponse && (networkResponse.ok || networkResponse.type === 'opaque')) {
       await safeCachePut(OFFLINE_RUNTIME_CACHE, request, networkResponse);
     }
     return networkResponse;
   } catch {
-    const runtimeCache = await caches.open(OFFLINE_RUNTIME_CACHE);
-    const cachedExact =
-      (await runtimeCache.match(request, { ignoreVary: true })) ||
-      (await caches.match(request, { ignoreVary: true }));
-    if (cachedExact) return cachedExact;
-
-    const url = new URL(request.url);
-    const byPath =
-      (await runtimeCache.match(url.pathname, { ignoreVary: true })) ||
-      (await caches.match(url.pathname, { ignoreVary: true })) ||
-      (await runtimeCache.match(request, { ignoreSearch: true, ignoreVary: true })) ||
-      (await caches.match(request, { ignoreSearch: true, ignoreVary: true }));
-    if (byPath) return byPath;
-
+    if (cached) return cached;
     return new Response('', { status: 504, statusText: 'Offline cache miss' });
   }
 }

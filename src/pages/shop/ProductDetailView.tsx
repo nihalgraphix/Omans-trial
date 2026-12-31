@@ -156,7 +156,7 @@ export function ProductDetailView({
           <span aria-hidden="true" className="opacity-50">/</span>
           <button
             type="button"
-            onClick={() => onSelectCategory(product.categoryId)}
+            onClick={() => onSelectCategory(product.categoryId || 'all')}
             className="hover:text-[#17191C] dark:hover:text-white transition-colors truncate"
           >
             {product.categoryName || category?.name || 'Catalog'}
@@ -248,7 +248,7 @@ export function ProductDetailView({
               <div className="flex flex-wrap items-center gap-2 text-xs text-[#858B95]">
                 <button
                   type="button"
-                  onClick={() => onSelectCategory(product.categoryId)}
+                  onClick={() => onSelectCategory(product.categoryId || 'all')}
                   className="inline-flex items-center gap-1.5 font-medium hover:text-[var(--accent)] transition-colors"
                 >
                   {category?.imageUrl && (
