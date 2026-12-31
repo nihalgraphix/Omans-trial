@@ -92,6 +92,7 @@ import {
   SplitAmount,
 } from '../../components/ui/LiquidBento';
 import { AnimatedSelect } from '../../components/ui/AnimatedSelect';
+import { handleLandscapeRailWheel } from '../../utils/scrollRail';
 
 const EXPENSE_CATEGORIES: ExpenseCategory[] = [
   'Fuel',
@@ -295,7 +296,11 @@ export function AdminOverview({ onNavigate }: { onNavigate: (tab: string) => voi
 
       {/* Mobile Monochrome Bento Executive Home */}
       <div className="md:hidden space-y-4">
-        <div className="flex items-center justify-between gap-2 overflow-x-auto no-scrollbar">
+        <div
+          data-lenis-prevent
+          onWheel={handleLandscapeRailWheel}
+          className="landscape-scroll-rail flex items-center flex-nowrap justify-between gap-2 overflow-x-auto max-w-full min-w-0"
+        >
           <LiquidSegmentedControl
             value={preset === 'today' || preset === 'last7' || preset === 'thisMonth' || preset === 'all' ? preset : 'all'}
             onChange={(next) => setPreset(next)}
@@ -2589,11 +2594,14 @@ export function CombinedBusinessView() {
         description="Unified online and offline accounting without duplicate transactions. Clearly distinguishes recognized sales from cash collected."
         actions={
           <div className="flex flex-wrap items-center gap-2">
-            <div className="max-w-full overflow-x-auto no-scrollbar -mx-1 px-1">
+            <div
+              data-lenis-prevent
+              onWheel={handleLandscapeRailWheel}
+              className="landscape-scroll-rail max-w-full min-w-0 overflow-x-auto -mx-1 px-1"
+            >
               <LiquidSegmentedControl<'all' | 'online' | 'offline'>
                 value={sourceFilter}
                 onChange={setSourceFilter}
-                className="flex-nowrap w-max"
                 ariaLabel="Combined business channel filter"
                 options={[
                   { id: 'all', label: 'Combined' },

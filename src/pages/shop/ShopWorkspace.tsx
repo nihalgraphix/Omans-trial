@@ -38,6 +38,7 @@ import {
 import { useApp } from '../../contexts/AppContext';
 import { ROLE_CONFIGS, type Order, type OrderStatus, type SavedShoppingList } from '../../types';
 import { formatCurrency } from '../../utils/accounting';
+import { handleLandscapeRailWheel } from '../../utils/scrollRail';
 import { computeShopPendingDuesSummary } from '../../utils/shopDues';
 import {
   buildOrderLineItems,
@@ -686,7 +687,7 @@ export function ShopCatalogView({
       />
 
       {/* Filters */}
-      <div ref={catalogSectionRef} className="flex flex-col lg:flex-row gap-3 items-stretch lg:items-center justify-between">
+      <div ref={catalogSectionRef} className="flex flex-col lg:flex-row gap-3 items-stretch lg:items-center justify-between min-w-0">
         <div className="relative flex items-center shrink-0 w-full sm:w-auto">
           <AnimatedSelect
             aria-label="Sort products"
@@ -701,11 +702,15 @@ export function ShopCatalogView({
           </AnimatedSelect>
         </div>
 
-        <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5 lg:pb-0 lg:flex-wrap no-scrollbar">
+        <div
+          data-lenis-prevent
+          onWheel={handleLandscapeRailWheel}
+          className="landscape-scroll-rail flex items-center flex-nowrap justify-start gap-1.5 overflow-x-auto max-w-full min-w-0 lg:flex-1 pb-0.5"
+        >
           <button
             type="button"
             onClick={() => setCategoryId('all')}
-            className={`relative px-4 py-2 text-xs font-semibold rounded-full whitespace-nowrap shrink-0 transition-colors ${
+            className={`relative snap-start px-4 py-2 text-xs font-semibold rounded-full whitespace-nowrap shrink-0 transition-colors ${
               categoryId === 'all'
                 ? 'text-[var(--accent-foreground)]'
                 : 'bg-white/75 dark:bg-[#191C23]/75 backdrop-blur-md border border-black/[0.05] dark:border-white/[0.08] text-[#525866] dark:text-[#9CA3AF] hover:text-[#0B0B0D] dark:hover:text-white'
@@ -730,7 +735,7 @@ export function ShopCatalogView({
                   key={cat.id}
                   type="button"
                   onClick={() => setCategoryId(cat.id)}
-                  className={`relative px-4 py-2 text-xs font-semibold rounded-full inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-colors ${
+                  className={`relative snap-start px-4 py-2 text-xs font-semibold rounded-full inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-colors ${
                     isActive
                       ? 'text-[var(--accent-foreground)]'
                       : 'bg-white/75 dark:bg-[#191C23]/75 backdrop-blur-md border border-black/[0.05] dark:border-white/[0.08] text-[#525866] dark:text-[#9CA3AF] hover:text-[#0B0B0D] dark:hover:text-white'

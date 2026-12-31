@@ -23,6 +23,7 @@ import {
   type ProductCodeStatusFilter,
 } from '../../utils/productCodes';
 import { ProductStickerModal } from './ProductStickerModal';
+import { handleLandscapeRailWheel } from '../../utils/scrollRail';
 import { EmptyState, SectionHeader, StatCard } from '../ui/Primitives';
 import { AnimatedSelect } from '../ui/AnimatedSelect';
 
@@ -182,8 +183,12 @@ export function AdminProductCodesView({
 
       {/* Filter Toolbar */}
       <div className="card-shell p-4 sm:p-5 space-y-4">
-        <div className="grid grid-cols-1 md:grid-cols-12 gap-3">
-          <div className="md:col-span-5 relative">
+        <div
+          data-lenis-prevent
+          onWheel={handleLandscapeRailWheel}
+          className="landscape-scroll-rail flex items-center flex-nowrap overflow-x-auto max-w-full min-w-0 gap-2.5 pb-0.5"
+        >
+          <div className="relative flex-1 min-w-[220px] snap-start">
             <Search className="w-4 h-4 text-[#858B95] absolute left-3 top-1/2 -translate-y-1/2" />
             <input
               value={search}
@@ -194,7 +199,7 @@ export function AdminProductCodesView({
             />
           </div>
 
-          <div className="md:col-span-3">
+          <div className="shrink-0 min-w-[164px] snap-start">
             <AnimatedSelect
               aria-label="Filter by category"
               value={categoryFilter}
@@ -210,7 +215,7 @@ export function AdminProductCodesView({
             </AnimatedSelect>
           </div>
 
-          <div className="md:col-span-2">
+          <div className="shrink-0 min-w-[152px] snap-start">
             <AnimatedSelect
               aria-label="Filter by code status"
               value={statusFilter}
@@ -225,7 +230,7 @@ export function AdminProductCodesView({
             </AnimatedSelect>
           </div>
 
-          <div className="md:col-span-2">
+          <div className="shrink-0 min-w-[168px] snap-start">
             <AnimatedSelect
               aria-label="Sort product codes"
               value={sortBy}

@@ -73,6 +73,7 @@ import {
   toggleSelectionId,
 } from '../../utils/bulkSelection';
 import { LiquidSegmentedControl } from '../../components/ui/LiquidBento';
+import { handleLandscapeRailWheel } from '../../utils/scrollRail';
 import { OrderProductsPopup } from '../../components/admin/OrderProductsPopup';
 import {
   LowStockThresholdModal,
@@ -3731,8 +3732,12 @@ export function AdminInventoryView() {
       {invTab === 'pools' ? (
         <div className="space-y-4">
           {/* Stock Alert Filter & Search Toolbar */}
-          <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
-            <div className="inline-flex flex-wrap items-center gap-0.5 p-1 rounded-full bg-[#EFEFF2] dark:bg-[#1E2128]">
+          <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3 min-w-0">
+            <div
+              data-lenis-prevent
+              onWheel={handleLandscapeRailWheel}
+              className="landscape-scroll-rail flex items-center flex-nowrap overflow-x-auto max-w-full min-w-0 lg:flex-1 gap-0.5 p-1 rounded-full bg-[#EFEFF2] dark:bg-[#1E2128]"
+            >
               {(
                 [
                   { id: 'all', label: 'All SKUs', count: alertSummary.totalActive },
@@ -3754,7 +3759,7 @@ export function AdminInventoryView() {
                     key={tab.id}
                     type="button"
                     onClick={() => setAlertFilter(tab.id)}
-                    className={`relative px-3 py-1.5 rounded-full text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap transition-colors duration-200 ${
+                    className={`relative snap-start shrink-0 px-3 py-1.5 rounded-full text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap transition-colors duration-200 ${
                       isActive
                         ? 'text-[var(--accent-foreground)]'
                         : 'text-[#6B7280] dark:text-[#9CA3AF] hover:text-[#17191C] dark:hover:text-white'
@@ -4041,8 +4046,12 @@ export function AdminInventoryView() {
         </div>
       ) : (
         <div className="space-y-4">
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <div className="inline-flex flex-wrap p-1 rounded-full bg-[#EFEFF2] dark:bg-[#1E2128] gap-0.5">
+          <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3 min-w-0">
+            <div
+              data-lenis-prevent
+              onWheel={handleLandscapeRailWheel}
+              className="landscape-scroll-rail flex items-center flex-nowrap overflow-x-auto max-w-full min-w-0 lg:flex-1 p-1 rounded-full bg-[#EFEFF2] dark:bg-[#1E2128] gap-0.5"
+            >
               {['All', 'purchase', 'reserve', 'deduct', 'release', 'return', 'damage', 'expiry', 'adjustment'].map(
                 (t) => {
                   const isActive = moveFilter === t;
@@ -4051,7 +4060,7 @@ export function AdminInventoryView() {
                       key={t}
                       type="button"
                       onClick={() => setMoveFilter(t)}
-                      className={`relative px-3 py-1.5 text-xs font-semibold rounded-full capitalize whitespace-nowrap transition-colors duration-200 ${
+                      className={`relative snap-start shrink-0 px-3 py-1.5 text-xs font-semibold rounded-full capitalize whitespace-nowrap transition-colors duration-200 ${
                         isActive
                           ? 'text-[var(--accent-foreground)]'
                           : 'text-[#6B7280] dark:text-[#9CA3AF] hover:text-[#17191C] dark:hover:text-white'

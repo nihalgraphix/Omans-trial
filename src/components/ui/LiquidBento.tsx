@@ -8,6 +8,7 @@ import {
 } from '../../utils/liquidMotion';
 import { AnimatedNumber } from './AnimatedNumber';
 import { useSpotlightSurface } from '../../hooks/useSpotlightSurface';
+import { handleLandscapeRailWheel } from '../../utils/scrollRail';
 
 function splitFormattedCurrency(amount: number, currencySymbol: string): {
   whole: string;
@@ -214,8 +215,12 @@ export function LiquidSegmentedControl<T extends string>({
     <div
       role="tablist"
       aria-label={ariaLabel}
+      data-lenis-prevent={!fullWidth || undefined}
+      onWheel={!fullWidth ? handleLandscapeRailWheel : undefined}
       className={`${
-        fullWidth ? 'grid' : 'inline-flex'
+        fullWidth
+          ? 'grid'
+          : 'landscape-scroll-rail inline-flex flex-nowrap overflow-x-auto max-w-full min-w-0'
       } items-center p-1 rounded-full bg-[#E8EAEE]/85 dark:bg-[#1B1E25]/85 backdrop-blur-md border border-black/[0.04] dark:border-white/[0.06] shadow-[inset_0_1px_2px_rgba(15,23,42,0.06)] gap-0.5 ${className}`}
       style={fullWidth ? { gridTemplateColumns: `repeat(${options.length}, minmax(0, 1fr))` } : undefined}
     >
@@ -229,7 +234,9 @@ export function LiquidSegmentedControl<T extends string>({
             aria-selected={active}
             aria-label={opt.ariaLabel}
             onClick={() => onChange(opt.id)}
-            className={`relative ${sizeClass} inline-flex items-center justify-center font-semibold rounded-full whitespace-nowrap transition-colors duration-200 ${
+            className={`relative ${sizeClass} ${
+              fullWidth ? '' : 'snap-start shrink-0'
+            } inline-flex items-center justify-center font-semibold rounded-full whitespace-nowrap transition-colors duration-200 ${
               active
                 ? useAccent
                   ? 'text-[var(--accent-foreground)]'

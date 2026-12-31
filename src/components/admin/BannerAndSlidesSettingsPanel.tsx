@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
+import { handleLandscapeRailWheel } from '../../utils/scrollRail';
 import {
   AlertTriangle,
   ArrowDown,
@@ -491,7 +492,11 @@ export function BannerAndSlidesSettingsPanel({
 
               {/* Compact Autoplay & Spec Row */}
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
-                <div className="flex items-center gap-1 p-1 rounded-full bg-[#F5F6F8] dark:bg-[#232730] overflow-x-auto">
+                <div
+                  data-lenis-prevent
+                  onWheel={handleLandscapeRailWheel}
+                  className="landscape-scroll-rail flex items-center flex-nowrap max-w-full min-w-0 gap-1 p-1 rounded-full bg-[#F5F6F8] dark:bg-[#232730] overflow-x-auto"
+                >
                   {AUTOPLAY_OPTIONS.map((opt) => {
                     const active = autoplayDraft === opt.value;
                     return (
@@ -499,7 +504,7 @@ export function BannerAndSlidesSettingsPanel({
                         key={opt.value}
                         type="button"
                         onClick={() => setAutoplayDraft(opt.value)}
-                        className={`px-3 py-1 rounded-full text-[11.5px] font-semibold transition-colors whitespace-nowrap ${
+                        className={`snap-start shrink-0 px-3 py-1 rounded-full text-[11.5px] font-semibold transition-colors whitespace-nowrap ${
                           active
                             ? 'bg-[var(--accent)] text-[var(--accent-foreground)]'
                             : 'text-[#6B7280] dark:text-[#9CA3AF] hover:text-[#0B0B0D] dark:hover:text-white'

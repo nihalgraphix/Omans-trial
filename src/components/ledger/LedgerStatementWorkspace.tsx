@@ -14,6 +14,7 @@ import {
 import { useApp } from '../../contexts/AppContext';
 import type { PaymentMethod, ShopLedgerEntry } from '../../types';
 import { exportRowsToCsv, formatCurrency, roundMoney } from '../../utils/accounting';
+import { handleLandscapeRailWheel } from '../../utils/scrollRail';
 import {
   buildAllShopsLedgerSummary,
   buildPeriodLedgerStatement,
@@ -742,34 +743,42 @@ export function AdminLedgerWorkspace({
               {/* Filter Toolbar + Statement Table */}
               <div className="card-shell p-5 space-y-4">
                 <div className="flex flex-wrap items-center justify-between gap-2.5">
-                  <div className="flex flex-wrap items-center gap-2">
+                  <div
+                    data-lenis-prevent
+                    onWheel={handleLandscapeRailWheel}
+                    className="landscape-scroll-rail flex items-center flex-nowrap overflow-x-auto max-w-full min-w-0 gap-2 pb-0.5"
+                  >
                     {!embedded && (
-                      <FinanceCalendarFilter
-                        value={calendarFilter}
-                        onChange={setCalendarFilter}
-                        activityDates={activeShopEntryDates}
-                        matchCount={statement.visibleRows.length}
-                        itemLabel="entries"
-                        compact
-                        ariaLabel="Shop ledger calendar filter"
-                      />
+                      <div className="shrink-0 snap-start">
+                        <FinanceCalendarFilter
+                          value={calendarFilter}
+                          onChange={setCalendarFilter}
+                          activityDates={activeShopEntryDates}
+                          matchCount={statement.visibleRows.length}
+                          itemLabel="entries"
+                          compact
+                          ariaLabel="Shop ledger calendar filter"
+                        />
+                      </div>
                     )}
 
-                    <AnimatedSelect
-                      aria-label="Filter transaction type"
-                      value={categoryFilter}
-                      onChange={(e) => setCategoryFilter(e.target.value as LedgerCategoryFilter)}
-                      className="px-3 py-2 text-xs rounded-xl border border-[#E9EBEF] dark:border-[#30333A] bg-white dark:bg-[#191B20]"
-                    >
-                      {CATEGORY_OPTIONS.map((opt) => (
-                        <option key={opt.value} value={opt.value}>
-                          {opt.label}
-                        </option>
-                      ))}
-                    </AnimatedSelect>
+                    <div className="shrink-0 snap-start">
+                      <AnimatedSelect
+                        aria-label="Filter transaction type"
+                        value={categoryFilter}
+                        onChange={(e) => setCategoryFilter(e.target.value as LedgerCategoryFilter)}
+                        className="px-3 py-2 text-xs rounded-xl border border-[#E9EBEF] dark:border-[#30333A] bg-white dark:bg-[#191B20]"
+                      >
+                        {CATEGORY_OPTIONS.map((opt) => (
+                          <option key={opt.value} value={opt.value}>
+                            {opt.label}
+                          </option>
+                        ))}
+                      </AnimatedSelect>
+                    </div>
                   </div>
 
-                  <div className="relative w-full sm:w-60">
+                  <div className="relative w-full sm:w-60 shrink-0">
                     <Search className="w-3.5 h-3.5 text-[#858B95] absolute left-3 top-1/2 -translate-y-1/2" />
                     <input
                       type="text"
@@ -1499,23 +1508,29 @@ export function ShopMyLedgerWorkspace() {
       )}
 
       <div className="card-shell p-5 space-y-4">
-        <div className="flex flex-wrap items-center justify-between gap-2.5">
-          <div className="flex flex-wrap items-center gap-2">
-            <AnimatedSelect
-              aria-label="Statement period"
-              value={periodPreset}
-              onChange={(e) => setPeriodPreset(e.target.value as LedgerPeriodPreset)}
-              className="px-3 py-2 text-xs rounded-xl border border-[#E9EBEF] dark:border-[#30333A] bg-white dark:bg-[#191B20]"
-            >
-              {PERIOD_OPTIONS.map((opt) => (
-                <option key={opt.value} value={opt.value}>
-                  {opt.label}
-                </option>
-              ))}
-            </AnimatedSelect>
+        <div
+          data-lenis-prevent
+          onWheel={handleLandscapeRailWheel}
+          className="landscape-scroll-rail flex items-center justify-between flex-nowrap overflow-x-auto max-w-full min-w-0 gap-2.5 pb-0.5"
+        >
+          <div className="flex items-center flex-nowrap gap-2 shrink-0">
+            <div className="shrink-0 snap-start">
+              <AnimatedSelect
+                aria-label="Statement period"
+                value={periodPreset}
+                onChange={(e) => setPeriodPreset(e.target.value as LedgerPeriodPreset)}
+                className="px-3 py-2 text-xs rounded-xl border border-[#E9EBEF] dark:border-[#30333A] bg-white dark:bg-[#191B20]"
+              >
+                {PERIOD_OPTIONS.map((opt) => (
+                  <option key={opt.value} value={opt.value}>
+                    {opt.label}
+                  </option>
+                ))}
+              </AnimatedSelect>
+            </div>
 
             {periodPreset === 'custom' && (
-              <div className="flex items-center gap-1.5">
+              <div className="flex items-center gap-1.5 shrink-0 snap-start">
                 <input
                   type="date"
                   aria-label="Start date"
@@ -1534,21 +1549,23 @@ export function ShopMyLedgerWorkspace() {
               </div>
             )}
 
-            <AnimatedSelect
-              aria-label="Filter transaction type"
-              value={categoryFilter}
-              onChange={(e) => setCategoryFilter(e.target.value as LedgerCategoryFilter)}
-              className="px-3 py-2 text-xs rounded-xl border border-[#E9EBEF] dark:border-[#30333A] bg-white dark:bg-[#191B20]"
-            >
-              {CATEGORY_OPTIONS.map((opt) => (
-                <option key={opt.value} value={opt.value}>
-                  {opt.label}
-                </option>
-              ))}
-            </AnimatedSelect>
+            <div className="shrink-0 snap-start">
+              <AnimatedSelect
+                aria-label="Filter transaction type"
+                value={categoryFilter}
+                onChange={(e) => setCategoryFilter(e.target.value as LedgerCategoryFilter)}
+                className="px-3 py-2 text-xs rounded-xl border border-[#E9EBEF] dark:border-[#30333A] bg-white dark:bg-[#191B20]"
+              >
+                {CATEGORY_OPTIONS.map((opt) => (
+                  <option key={opt.value} value={opt.value}>
+                    {opt.label}
+                  </option>
+                ))}
+              </AnimatedSelect>
+            </div>
           </div>
 
-          <div className="relative w-full sm:w-60">
+          <div className="relative w-56 sm:w-60 shrink-0 snap-start">
             <Search className="w-3.5 h-3.5 text-[#858B95] absolute left-3 top-1/2 -translate-y-1/2" />
             <input
               type="text"

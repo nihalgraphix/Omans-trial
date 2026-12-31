@@ -27,6 +27,7 @@ import { EmptyState, Modal, StatCard } from '../ui/Primitives';
 import { ExpandableMobileCard } from '../ui/ExpandableMobileCard';
 import { LiquidSegmentedControl } from '../ui/LiquidBento';
 import { AnimatedSelect } from '../ui/AnimatedSelect';
+import { handleLandscapeRailWheel } from '../../utils/scrollRail';
 
 function OfflineCollectionBadge({ status }: { status: PaymentCollectionStatus }) {
   if (status === 'Completed') {
@@ -284,12 +285,15 @@ export function OfflineCollectionsPanel({
       <div className="card-shell p-4 sm:p-5 space-y-4">
         <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
           <div className="flex flex-wrap items-center gap-2">
-            <div className="max-w-full overflow-x-auto no-scrollbar -mx-1 px-1">
+            <div
+              data-lenis-prevent
+              onWheel={handleLandscapeRailWheel}
+              className="landscape-scroll-rail max-w-full min-w-0 overflow-x-auto -mx-1 px-1"
+            >
               <LiquidSegmentedControl<'with_dues' | 'all' | 'paid'>
                 value={statusFilter}
                 onChange={setStatusFilter}
                 size="sm"
-                className="flex-nowrap w-max"
                 ariaLabel="Offline collections filter"
                 options={[
                   { id: 'with_dues', label: `Pending Dues (${stats.dueCount})` },

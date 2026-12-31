@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
+import { handleLandscapeRailWheel } from '../../utils/scrollRail';
 import {
   BarChart3,
   BookOpen,
@@ -677,11 +678,15 @@ export function UserProfileHub({
           </div>
 
           {/* Rounded Liquid Pill Tab Navigation */}
-          <div className="mt-6 max-w-full overflow-x-auto no-scrollbar">
+          <div
+            data-lenis-prevent
+            onWheel={handleLandscapeRailWheel}
+            className="landscape-scroll-rail mt-6 max-w-full min-w-0 overflow-x-auto"
+          >
             <div
               role="tablist"
               aria-label="Profile sections"
-              className="inline-flex items-center p-1 rounded-full bg-[#EFEFF2] dark:bg-[#1E2128] gap-0.5"
+              className="inline-flex flex-nowrap items-center p-1 rounded-full bg-[#EFEFF2] dark:bg-[#1E2128] gap-0.5 w-max"
             >
               {(
                 [
@@ -712,7 +717,7 @@ export function UserProfileHub({
                     role="tab"
                     aria-selected={active}
                     onClick={() => setActiveTab(t.id)}
-                    className={`relative px-4 py-2 text-xs font-semibold rounded-full whitespace-nowrap transition-colors flex items-center gap-1.5 ${
+                    className={`relative snap-start shrink-0 px-4 py-2 text-xs font-semibold rounded-full whitespace-nowrap transition-colors flex items-center gap-1.5 ${
                       active
                         ? 'text-[var(--accent-foreground)]'
                         : 'text-[#6B7280] dark:text-[#9CA3AF] hover:text-[#17191C] dark:hover:text-white'

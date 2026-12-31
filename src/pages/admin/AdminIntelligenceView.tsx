@@ -35,6 +35,7 @@ import { ExpandableMobileCard } from '../../components/ui/ExpandableMobileCard';
 import { LiquidSegmentedControl } from '../../components/ui/LiquidBento';
 import { LIQUID_SPRING, TAB_PANEL_TRANSITION } from '../../utils/liquidMotion';
 import { AnimatedSelect } from '../../components/ui/AnimatedSelect';
+import { handleLandscapeRailWheel } from '../../utils/scrollRail';
 
 const RISK_TEXT_CLASS: Record<StockRiskLevel, string> = {
   Critical: 'text-red-600 dark:text-red-400 font-semibold',
@@ -233,8 +234,12 @@ export function AdminIntelligenceView({
             />
           </div>
 
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <div className="inline-flex flex-wrap p-1 rounded-full bg-[#EFEFF2] dark:bg-[#1E2128] gap-0.5">
+          <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3 min-w-0">
+            <div
+              data-lenis-prevent
+              onWheel={handleLandscapeRailWheel}
+              className="landscape-scroll-rail flex items-center flex-nowrap overflow-x-auto max-w-full min-w-0 p-1 rounded-full bg-[#EFEFF2] dark:bg-[#1E2128] gap-0.5"
+            >
               {(['All', 'Critical', 'Watch', 'Healthy', 'Overstock'] as const).map((lvl) => {
                 const isActive = riskFilter === lvl;
                 return (
@@ -242,7 +247,7 @@ export function AdminIntelligenceView({
                     key={lvl}
                     type="button"
                     onClick={() => setRiskFilter(lvl)}
-                    className={`relative px-3.5 py-1.5 text-xs font-semibold rounded-full whitespace-nowrap transition-colors duration-200 ${
+                    className={`relative snap-start shrink-0 px-3.5 py-1.5 text-xs font-semibold rounded-full whitespace-nowrap transition-colors duration-200 ${
                       isActive
                         ? 'text-[var(--accent-foreground)]'
                         : 'text-[#6B7280] dark:text-[#9CA3AF] hover:text-[#17191C] dark:hover:text-white'

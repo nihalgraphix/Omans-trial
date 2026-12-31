@@ -63,6 +63,7 @@ import { BentoTile, LiquidSegmentedControl } from './LiquidBento';
 import { BulkActionBar, SelectToggleButton, SelectionCheckbox } from './BulkActionBar';
 import { ConfirmDeleteModal } from './ConfirmDeleteModal';
 import { AnimatedSelect } from './AnimatedSelect';
+import { handleLandscapeRailWheel } from '../../utils/scrollRail';
 
 type QuickNotesTab = 'reminders' | 'notepad';
 
@@ -618,11 +619,14 @@ export function QuickNotesWidget({
             </div>
           </div>
 
-          <div className="max-w-full overflow-x-auto no-scrollbar -mx-1 px-1">
+          <div
+            data-lenis-prevent
+            onWheel={handleLandscapeRailWheel}
+            className="landscape-scroll-rail max-w-full min-w-0 overflow-x-auto -mx-1 px-1"
+          >
             <LiquidSegmentedControl<QuickNotesTab>
               value={tab}
               onChange={setTab}
-              className="flex-nowrap w-max"
               options={[
                 { id: 'reminders', label: counts.total > 0 ? `Tasks (${counts.pending})` : 'Tasks' },
                 { id: 'notepad', label: state.notes.length > 0 ? `Notes (${state.notes.length})` : 'Notes' },
@@ -806,12 +810,15 @@ export function QuickNotesWidget({
               {state.reminders.length > 0 && (
                 <div className="space-y-2.5">
                   <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
-                    <div className="max-w-full overflow-x-auto no-scrollbar -mx-1 px-1">
+                    <div
+                      data-lenis-prevent
+                      onWheel={handleLandscapeRailWheel}
+                      className="landscape-scroll-rail max-w-full min-w-0 overflow-x-auto -mx-1 px-1"
+                    >
                       <LiquidSegmentedControl<ReminderFilter>
                         size="sm"
                         value={taskFilter}
                         onChange={setTaskFilter}
-                        className="flex-nowrap w-max"
                         ariaLabel="Filter reminders"
                         options={[
                           { id: 'all', label: `All (${counts.total})` },
@@ -845,16 +852,20 @@ export function QuickNotesWidget({
                   </div>
 
                   {/* Category + color tag filter pills + clear action */}
-                  <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div
+                    data-lenis-prevent
+                    onWheel={handleLandscapeRailWheel}
+                    className="landscape-scroll-rail flex items-center flex-nowrap overflow-x-auto max-w-full min-w-0 justify-between gap-2 pb-0.5"
+                  >
                     <div
                       role="group"
                       aria-label="Filter reminders by category"
-                      className="flex flex-wrap items-center gap-1.5"
+                      className="flex items-center flex-nowrap gap-1.5 shrink-0"
                     >
                       <button
                         type="button"
                         onClick={() => setTaskCategoryFilter('all')}
-                        className={`h-7 px-2.5 rounded-full text-[11px] font-semibold transition-colors ${
+                        className={`snap-start shrink-0 whitespace-nowrap h-7 px-2.5 rounded-full text-[11px] font-semibold transition-colors ${
                           taskCategoryFilter === 'all'
                             ? 'bg-[var(--accent)] text-[var(--accent-foreground)]'
                             : 'bg-white dark:bg-[#21242B] text-[#6B7280] dark:text-[#9CA3AF] hover:text-[#0B0B0D] dark:hover:text-white'
@@ -869,7 +880,7 @@ export function QuickNotesWidget({
                             key={cat.id}
                             type="button"
                             onClick={() => setTaskCategoryFilter(active ? 'all' : cat.id)}
-                            className={`h-7 px-2.5 rounded-full text-[11px] font-semibold transition-colors ${
+                            className={`snap-start shrink-0 whitespace-nowrap h-7 px-2.5 rounded-full text-[11px] font-semibold transition-colors ${
                               active
                                 ? 'bg-[var(--accent)] text-[var(--accent-foreground)]'
                                 : 'bg-white dark:bg-[#21242B] text-[#6B7280] dark:text-[#9CA3AF] hover:text-[#0B0B0D] dark:hover:text-white'
@@ -880,7 +891,7 @@ export function QuickNotesWidget({
                         );
                       })}
                     </div>
-                    <div className="flex items-center gap-2.5">
+                    <div className="flex items-center gap-2.5 shrink-0 snap-start">
                       <div
                         className="flex items-center gap-1.5 px-2 py-1 rounded-full bg-white dark:bg-[#21242B] shadow-[0_1px_4px_rgba(15,23,42,0.04)]"
                         role="group"
@@ -1409,8 +1420,12 @@ export function QuickNotesWidget({
                         <span>Pinned ({pinnedNotesCount})</span>
                       </button>
                     </div>
-                    <div className="flex items-center justify-between gap-2 px-0.5">
-                      <div className="flex items-center gap-1.5" role="group" aria-label="Filter notes by color">
+                    <div
+                      data-lenis-prevent
+                      onWheel={handleLandscapeRailWheel}
+                      className="landscape-scroll-rail flex items-center flex-nowrap overflow-x-auto max-w-full min-w-0 justify-between gap-2 px-0.5 pb-0.5"
+                    >
+                      <div className="flex items-center flex-nowrap gap-1.5 shrink-0" role="group" aria-label="Filter notes by color">
                         <button
                           type="button"
                           onClick={() => setNoteColorFilter('all')}

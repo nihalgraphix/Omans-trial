@@ -11,6 +11,7 @@ import {
 } from '../../utils/mapLocation';
 import { formatCurrency } from '../../utils/accounting';
 import { buildExternalAddressMapsUrl } from './addressLookup';
+import { handleLandscapeRailWheel } from '../../utils/scrollRail';
 
 export interface OrderDeliveryRouteMapProps {
   target: {
@@ -171,7 +172,11 @@ export function NetworkCoverageMap({
         </div>
 
         {availableFilters && availableFilters.length > 0 && onFilterChange && (
-          <div className="max-w-full overflow-x-auto no-scrollbar -mx-1 px-1">
+          <div
+            data-lenis-prevent
+            onWheel={handleLandscapeRailWheel}
+            className="landscape-scroll-rail max-w-full min-w-0 overflow-x-auto -mx-1 px-1"
+          >
             <div className="inline-flex items-center gap-1 p-1 rounded-full bg-[#F4F5F6] dark:bg-[#232730] flex-nowrap w-max">
               {availableFilters.map((f) => {
                 const active = filter === f.id;
@@ -180,7 +185,7 @@ export function NetworkCoverageMap({
                     key={f.id}
                     type="button"
                     onClick={() => onFilterChange(f.id)}
-                    className={`px-3 py-1 rounded-full text-[11px] font-semibold whitespace-nowrap transition-colors ${
+                    className={`snap-start shrink-0 px-3 py-1 rounded-full text-[11px] font-semibold whitespace-nowrap transition-colors ${
                       active
                         ? 'bg-[var(--accent)] text-[var(--accent-foreground)]'
                         : 'text-[#6B7280] dark:text-[#9CA3AF] hover:text-[#0B0B0D] dark:hover:text-white'

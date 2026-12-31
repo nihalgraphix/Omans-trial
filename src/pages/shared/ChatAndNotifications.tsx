@@ -27,6 +27,7 @@ import {
 } from 'lucide-react';
 import { useApp } from '../../contexts/AppContext';
 import { LiquidSegmentedControl } from '../../components/ui/LiquidBento';
+import { handleLandscapeRailWheel } from '../../utils/scrollRail';
 import { NotificationGlyphBadge } from '../../components/notifications/NotificationGlyphBadge';
 import { LIQUID_EASE, LIQUID_SPRING } from '../../utils/liquidMotion';
 import type { AppNotification, ChatMessage } from '../../types';
@@ -513,11 +514,14 @@ function ShopMessagesViewInner({ onBack }: { onBack?: () => void }) {
                 )}
               </div>
 
-              <div className="flex items-center justify-between sm:justify-end gap-2">
+              <div
+                data-lenis-prevent
+                onWheel={handleLandscapeRailWheel}
+                className="landscape-scroll-rail flex items-center flex-nowrap justify-start gap-2 max-w-full min-w-0 overflow-x-auto"
+              >
                 <LiquidSegmentedControl<ChatMessageFilter>
                   size="sm"
                   ariaLabel="Filter messages"
-                  className="overflow-x-auto max-w-full"
                   value={threadFilter}
                   onChange={setThreadFilter}
                   options={[
@@ -1253,13 +1257,16 @@ export function NotificationsView({
         title="Notifications"
         description={`${unreadCount} unread notifications synced in real time.`}
         actions={
-          <div className="flex flex-wrap items-center gap-2 max-w-full">
-            <div className="max-w-full overflow-x-auto no-scrollbar -mx-1 px-1">
+          <div className="flex flex-wrap items-center gap-2 max-w-full min-w-0">
+            <div
+              data-lenis-prevent
+              onWheel={handleLandscapeRailWheel}
+              className="landscape-scroll-rail max-w-full min-w-0 overflow-x-auto -mx-1 px-1"
+            >
               <LiquidSegmentedControl
                 value={filter}
                 onChange={setFilter}
                 variant="accent"
-                className="flex-nowrap w-max"
                 options={[
                   { id: 'inbox', label: `Inbox (${partitioned.inbox.length})` },
                   { id: 'general', label: `General (${partitioned.general.length})` },

@@ -101,6 +101,7 @@ import { DangerZoneResetPanel } from '../../components/admin/DangerZoneResetPane
 import { ClearCacheControl } from '../../components/ui/ClearCacheControl';
 import { HeroSlideManager } from '../../components/admin/HeroSlideManager';
 import { LiquidSegmentedControl } from '../../components/ui/LiquidBento';
+import { handleLandscapeRailWheel } from '../../utils/scrollRail';
 import { StorageAnalyticsPanel } from '../../components/admin/StorageAnalyticsPanel';
 import { OrganizedSystemSettings } from '../../components/admin/OrganizedSystemSettings';
 import { FinanceCalendarFilter } from '../../components/admin/FinanceCalendarFilter';
@@ -649,13 +650,16 @@ export function AdminPaymentsView({
       </div>
 
       {/* Unified 2-Tab Switcher + Shared Floating Calendar */}
-      <div className="flex flex-col xl:flex-row xl:items-center justify-between gap-3">
-        <div className="max-w-full overflow-x-auto no-scrollbar -mx-1 px-1 self-start">
+      <div className="flex flex-col xl:flex-row xl:items-center justify-between gap-3 min-w-0">
+        <div
+          data-lenis-prevent
+          onWheel={handleLandscapeRailWheel}
+          className="landscape-scroll-rail max-w-full min-w-0 overflow-x-auto -mx-1 px-1 self-start"
+        >
           <LiquidSegmentedControl<'collections' | 'offline'>
             value={activeFinanceTab}
             onChange={setActiveFinanceTab}
             ariaLabel="Payments and collections sections"
-            className="flex-nowrap w-max"
           options={[
             {
               id: 'collections',
@@ -732,12 +736,15 @@ export function AdminPaymentsView({
               Select an order from the dropdown list to review its order code, products, quantities, and confirm received payment. Completed orders automatically leave this dropdown.
             </p>
           </div>
-          <div className="max-w-full overflow-x-auto no-scrollbar -mx-1 px-1 self-start lg:self-auto">
+          <div
+            data-lenis-prevent
+            onWheel={handleLandscapeRailWheel}
+            className="landscape-scroll-rail max-w-full min-w-0 overflow-x-auto -mx-1 px-1 self-start lg:self-auto"
+          >
             <LiquidSegmentedControl<'all' | 'Not Completed' | 'Pending Payment'>
               value={queueFilter}
               onChange={setQueueFilter}
               size="sm"
-              className="flex-nowrap w-max"
               ariaLabel="Payment queue filter"
               options={[
                 { id: 'all', label: `All Open (${unconfirmedOrders.length})` },
@@ -1114,14 +1121,17 @@ export function AdminPaymentsView({
 
       {/* Saved Payment & Collection Records + All Orders Status Ledger */}
       <div className="card-shell p-4 sm:p-5 space-y-4">
-        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
-          <div className="flex flex-col sm:flex-row sm:flex-wrap sm:items-center gap-2 max-w-full min-w-0">
-            <div className="max-w-full overflow-x-auto no-scrollbar -mx-1 px-1">
+        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3 min-w-0">
+          <div
+            data-lenis-prevent
+            onWheel={handleLandscapeRailWheel}
+            className="landscape-scroll-rail flex items-center flex-nowrap overflow-x-auto max-w-full min-w-0 gap-2 -mx-1 px-1 pb-0.5"
+          >
+            <div className="shrink-0 snap-start">
               <LiquidSegmentedControl<'records' | 'orders'>
                 value={historyTab}
                 onChange={setHistoryTab}
                 size="sm"
-                className="flex-nowrap w-max"
                 ariaLabel="Payment ledger view"
                 options={[
                   { id: 'records', label: `Saved Payment Records (${payments.length})` },
@@ -1130,12 +1140,11 @@ export function AdminPaymentsView({
               />
             </div>
 
-            <div className="max-w-full overflow-x-auto no-scrollbar -mx-1 px-1">
+            <div className="shrink-0 snap-start">
               <LiquidSegmentedControl<'All' | 'Completed' | 'Pending Payment' | 'Not Completed'>
                 value={recordStatusFilter}
                 onChange={setRecordStatusFilter}
                 size="sm"
-                className="flex-nowrap w-max"
                 ariaLabel="Payment record status filter"
                 options={[
                   { id: 'All', label: 'All' },
@@ -2053,12 +2062,15 @@ export function AdminExpensesView() {
         ariaLabel="Expenses calendar filter"
       />
 
-      <div className="max-w-full overflow-x-auto no-scrollbar -mx-1 px-1">
+      <div
+        data-lenis-prevent
+        onWheel={handleLandscapeRailWheel}
+        className="landscape-scroll-rail max-w-full min-w-0 overflow-x-auto -mx-1 px-1"
+      >
         <LiquidSegmentedControl<'all' | 'online' | 'offline' | 'shared'>
           value={sourceFilter}
           onChange={setSourceFilter}
           ariaLabel="Expense channel filter"
-          className="flex-nowrap w-max"
           options={[
             { id: 'all', label: 'All' },
             { id: 'online', label: 'Online' },

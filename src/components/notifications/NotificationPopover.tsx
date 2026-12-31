@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import { LIQUID_EASE, LIQUID_SPRING } from '../../utils/liquidMotion';
+import { handleLandscapeRailWheel } from '../../utils/scrollRail';
 import {
   Archive,
   ArchiveRestore,
@@ -410,7 +411,9 @@ export function NotificationPopover({
             {!settingsMode && (
               <div className="px-5 pb-3 flex items-center justify-between gap-2">
                 <div
-                  className="inline-flex items-center p-1 rounded-full bg-[#E8EAEE]/85 dark:bg-[#1B1E25]/85 backdrop-blur-md border border-black/[0.04] dark:border-white/[0.06] shadow-[inset_0_1px_2px_rgba(15,23,42,0.06)] gap-0.5 overflow-x-auto no-scrollbar"
+                  data-lenis-prevent
+                  onWheel={handleLandscapeRailWheel}
+                  className="landscape-scroll-rail inline-flex flex-nowrap items-center max-w-full min-w-0 p-1 rounded-full bg-[#E8EAEE]/85 dark:bg-[#1B1E25]/85 backdrop-blur-md border border-black/[0.04] dark:border-white/[0.06] shadow-[inset_0_1px_2px_rgba(15,23,42,0.06)] gap-0.5 overflow-x-auto"
                   role="tablist"
                   aria-label="Notification categories"
                 >
@@ -436,7 +439,7 @@ export function NotificationPopover({
                         role="tab"
                         aria-selected={isActive}
                         onClick={() => setActiveTab(t.id)}
-                        className={`relative px-3 py-1.5 text-[12px] rounded-full inline-flex items-center gap-1.5 transition-colors whitespace-nowrap ${
+                        className={`relative snap-start shrink-0 px-3 py-1.5 text-[12px] rounded-full inline-flex items-center gap-1.5 transition-colors whitespace-nowrap ${
                           isActive
                             ? 'font-semibold text-[var(--accent-foreground)]'
                             : 'font-medium text-[#6B7280] dark:text-[#9CA3AF] hover:text-[#0B0B0D] dark:hover:text-white'
