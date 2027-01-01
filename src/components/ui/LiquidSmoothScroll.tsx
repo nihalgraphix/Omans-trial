@@ -56,19 +56,18 @@ export function LiquidSmoothScroll({ scrollKey }: { scrollKey: string }) {
       touchMultiplier: LIQUID_SCROLL_CONFIG.touchMultiplier,
       prevent: (node) => {
         let el: HTMLElement | null = node as HTMLElement | null;
-        while (el && el !== document.body && el !== document.documentElement) {
-          const style = window.getComputedStyle(el);
-          if (
-            shouldPreventSmoothScrollNode({
-              getAttribute: (name) => el?.getAttribute(name) ?? null,
-              tagName: el.tagName,
-              className: typeof el.className === 'string' ? el.className : '',
-              overflowY: style.overflowY,
-              scrollHeight: el.scrollHeight,
-              clientHeight: el.clientHeight,
-            })
-          ) {
-            return true;
+        let depth = 0;
+        while (el && el !== document.body && el !== document.documentElement && depth < 18) {
+          depth += 1;
+          const quickMatch = shouldPreventSmoothScrollNode({
+            getAttribute: (name) => el?.getAttribute(name) ?? null,
+            tagName: el.tagName,
+            className: typeof el.className === 'string' ? el.className : '',
+          });
+          if (quickMatch) return true;
+          if (el.scrollHeight > el.clientHeight + 2) {
+            const ovY = window.getComputedStyle(el).overflowY;
+            if (ovY === 'auto' || ovY === 'scroll') return true;
           }
           el = el.parentElement;
         }
@@ -85,11 +84,25 @@ export function LiquidSmoothScroll({ scrollKey }: { scrollKey: string }) {
     };
     rafId = window.requestAnimationFrame(raf);
 
-    // Keep Lenis scroll bounds seamlessly synced when any section resizes dynamically
+    // Keep Lenis scroll bounds synced without hammering resize on every animation tick
     let resizeRaf = 0;
+    let lastResizeAt = 0;
+    let resizeTimer = 0;
     let observer: ResizeObserver | null = null;
     if (typeof ResizeObserver !== 'undefined' && document.body) {
       observer = new ResizeObserver(() => {
+        const now = performance.now();
+        if (now - lastResizeAt < 180) {
+          if (!resizeTimer) {
+            resizeTimer = window.setTimeout(() => {
+              resizeTimer = 0;
+              lastResizeAt = performance.now();
+              lenis.resize();
+            }, 180);
+          }
+          return;
+        }
+        lastResizeAt = now;
         if (resizeRaf) window.cancelAnimationFrame(resizeRaf);
         resizeRaf = window.requestAnimationFrame(() => {
           lenis.resize();
@@ -101,6 +114,7 @@ export function LiquidSmoothScroll({ scrollKey }: { scrollKey: string }) {
     const handleMotionPrefChange = (e: MediaQueryListEvent) => {
       if (e.matches) {
         observer?.disconnect();
+        if (resizeTimer) window.clearTimeout(resizeTimer);
         if (resizeRaf) window.cancelAnimationFrame(resizeRaf);
         window.cancelAnimationFrame(rafId);
         lenis.destroy();
@@ -112,6 +126,7 @@ export function LiquidSmoothScroll({ scrollKey }: { scrollKey: string }) {
     return () => {
       motionMedia?.removeEventListener?.('change', handleMotionPrefChange);
       observer?.disconnect();
+      if (resizeTimer) window.clearTimeout(resizeTimer);
       if (resizeRaf) window.cancelAnimationFrame(resizeRaf);
       window.cancelAnimationFrame(rafId);
       lenis.destroy();

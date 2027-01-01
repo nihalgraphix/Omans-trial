@@ -1945,21 +1945,45 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       );
     };
 
-    const timer = window.setTimeout(flushSnapshot, 650);
-    const onPageHide = () => {
+    let idleId: number | null = null;
+    const win = window as Window & {
+      requestIdleCallback?: (cb: () => void, opts?: { timeout: number }) => number;
+      cancelIdleCallback?: (id: number) => void;
+    };
+    const cancelScheduled = () => {
       window.clearTimeout(timer);
+      if (idleId !== null && typeof win.cancelIdleCallback === 'function') {
+        win.cancelIdleCallback(idleId);
+        idleId = null;
+      }
+    };
+    const timer = window.setTimeout(() => {
+      if (typeof win.requestIdleCallback === 'function') {
+        idleId = win.requestIdleCallback(
+          () => {
+            idleId = null;
+            flushSnapshot();
+          },
+          { timeout: 2500 }
+        );
+      } else {
+        flushSnapshot();
+      }
+    }, 1500);
+    const onPageHide = () => {
+      cancelScheduled();
       flushSnapshot();
     };
     const onVisibility = () => {
       if (document.visibilityState === 'hidden') {
-        window.clearTimeout(timer);
+        cancelScheduled();
         flushSnapshot();
       }
     };
     window.addEventListener('pagehide', onPageHide);
     document.addEventListener('visibilitychange', onVisibility);
     return () => {
-      window.clearTimeout(timer);
+      cancelScheduled();
       window.removeEventListener('pagehide', onPageHide);
       document.removeEventListener('visibilitychange', onVisibility);
     };

@@ -68,12 +68,20 @@ async function warmOfflineCachesDirectly(): Promise<void> {
 
   offlineWarmInFlight = true;
   try {
+    // Prefer delegating a single throttled warm pass to the active SW controller
+    const worker = navigator.serviceWorker?.controller;
+    const urls = collectOfflineWarmUrls();
+    if (worker) {
+      worker.postMessage({ type: 'WARM_OFFLINE_CACHE', urls });
+      return;
+    }
+
     const [shellCache, runtimeCache] = await Promise.all([
       window.caches.open(OFFLINE_SHELL_CACHE),
       window.caches.open(OFFLINE_RUNTIME_CACHE),
     ]);
 
-    // Cache the root HTML app shell immediately if not yet cached
+    // Fallback when no SW controller is attached yet: cache only core shell cleanly
     const existingShell = await shellCache.match('/', { ignoreVary: true });
     if (!existingShell) {
       try {
@@ -87,7 +95,6 @@ async function warmOfflineCachesDirectly(): Promise<void> {
       }
     }
 
-    const urls = collectOfflineWarmUrls();
     const sameOriginUrls = urls.filter((raw) => {
       if (warmedOfflineUrls.has(raw)) return false;
       try {
@@ -100,11 +107,11 @@ async function warmOfflineCachesDirectly(): Promise<void> {
       } catch {
         return false;
       }
-    });
+    }).slice(0, 120);
 
-    // Warm same-origin scripts, modules, stylesheets, and assets from HTTP cache
-    const batchSize = 24;
+    const batchSize = 6;
     for (let i = 0; i < sameOriginUrls.length; i += batchSize) {
+      if (typeof navigator !== 'undefined' && !navigator.onLine) break;
       const slice = sameOriginUrls.slice(i, i + batchSize);
       await Promise.allSettled(
         slice.map(async (targetUrl) => {
@@ -123,12 +130,7 @@ async function warmOfflineCachesDirectly(): Promise<void> {
           }
         })
       );
-    }
-
-    // Also forward full list (including Google Fonts) to SW if active
-    const worker = navigator.serviceWorker?.controller;
-    if (worker) {
-      worker.postMessage({ type: 'WARM_OFFLINE_CACHE', urls });
+      await new Promise((resolve) => window.setTimeout(resolve, 40));
     }
   } catch {
     // Ignore storage quota or private browsing CacheStorage restrictions
@@ -137,28 +139,46 @@ async function warmOfflineCachesDirectly(): Promise<void> {
   }
 }
 
+// Recover once automatically if a lazy-loaded chunk fails after a new deployment
+if (typeof window !== 'undefined') {
+  window.addEventListener('vite:preloadError', (event) => {
+    try {
+      const key = 'omans_chunk_reload_at';
+      const last = Number(window.sessionStorage.getItem(key) || '0');
+      if (Date.now() - last > 15_000) {
+        window.sessionStorage.setItem(key, String(Date.now()));
+        event.preventDefault();
+        window.location.reload();
+      }
+    } catch {
+      // Fall through to ErrorBoundary if sessionStorage is blocked
+    }
+  });
+}
+
 // Register PWA service worker for offline asset precaching and fast repeat loads
 if (typeof window !== 'undefined' && 'serviceWorker' in navigator) {
+  let warmScheduled = false;
   const scheduleIdleOfflineWarm = () => {
+    if (warmScheduled || (typeof navigator !== 'undefined' && navigator.onLine === false)) return;
+    warmScheduled = true;
     const win = window as Window & {
       requestIdleCallback?: (cb: () => void, opts?: { timeout: number }) => number;
     };
+    const run = () => {
+      warmScheduled = false;
+      void warmOfflineCachesDirectly();
+    };
     if (typeof win.requestIdleCallback === 'function') {
-      win.requestIdleCallback(() => void warmOfflineCachesDirectly(), { timeout: 3000 });
+      win.requestIdleCallback(run, { timeout: 4000 });
     } else {
-      window.setTimeout(() => void warmOfflineCachesDirectly(), 2500);
+      window.setTimeout(run, 3500);
     }
   };
 
   registerSW({
     immediate: true,
-    onRegisteredSW(_swUrl, registration) {
-      if (registration?.active && (typeof navigator === 'undefined' || navigator.onLine !== false)) {
-        registration.active.postMessage({
-          type: 'WARM_OFFLINE_CACHE',
-          urls: collectOfflineWarmUrls(),
-        });
-      }
+    onRegisteredSW() {
       scheduleIdleOfflineWarm();
     },
     onRegisterError(error) {

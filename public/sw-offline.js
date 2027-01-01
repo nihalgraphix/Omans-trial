@@ -60,12 +60,14 @@ async function safeCachePut(cacheName, key, response) {
 
 async function warmUrls(urls) {
   if (!Array.isArray(urls) || urls.length === 0) return;
-  const uniqueUrls = Array.from(new Set(urls.filter(isWarmableUrl))).slice(0, 600);
+  if (typeof navigator !== 'undefined' && navigator.onLine === false) return;
+  const uniqueUrls = Array.from(new Set(urls.filter(isWarmableUrl))).slice(0, 200);
   const runtimeCache = await caches.open(OFFLINE_RUNTIME_CACHE);
   const shellCache = await caches.open(OFFLINE_SHELL_CACHE);
 
-  const batchSize = 24;
+  const batchSize = 6;
   for (let i = 0; i < uniqueUrls.length; i += batchSize) {
+    if (typeof navigator !== 'undefined' && navigator.onLine === false) break;
     const slice = uniqueUrls.slice(i, i + batchSize);
     await Promise.allSettled(
       slice.map(async (targetUrl) => {
@@ -76,7 +78,9 @@ async function warmUrls(urls) {
             (parsed.pathname === '/' || parsed.pathname === '/index.html') &&
             !parsed.search;
           const targetCache = isRootDoc ? shellCache : runtimeCache;
-          const existing = await targetCache.match(targetUrl, { ignoreVary: true });
+          const existing =
+            (await targetCache.match(targetUrl, { ignoreVary: true })) ||
+            (await caches.match(targetUrl, { ignoreVary: true }));
           if (existing) return;
 
           const req = new Request(targetUrl, {
@@ -85,7 +89,7 @@ async function warmUrls(urls) {
             mode: parsed.origin === self.location.origin ? 'same-origin' : 'cors',
             credentials: parsed.origin === self.location.origin ? 'same-origin' : 'omit',
           });
-          const res = await fetch(req);
+          const res = await fetchWithTimeout(req, 3500);
           if (res && (res.ok || res.type === 'opaque') && res.status !== 206) {
             await targetCache.put(targetUrl, res.clone());
             if (isRootDoc) {
@@ -98,6 +102,7 @@ async function warmUrls(urls) {
         }
       })
     );
+    await new Promise((resolve) => setTimeout(resolve, 35));
   }
 }
 
@@ -181,9 +186,14 @@ async function fetchWithTimeout(request, timeoutMs) {
 
 const HASHED_ASSET_RE =
   /^\/assets\/.+-[A-Za-z0-9_-]{6,}\.(?:js|mjs|css|woff2?|png|jpe?g|webp|gif|svg)$/i;
+const STATIC_IMAGE_RE = /\.(?:png|jpe?g|webp|gif|svg|ico)$/i;
 
 function isHashedImmutableAsset(url) {
   return HASHED_ASSET_RE.test(url.pathname);
+}
+
+function isStaticImageAsset(url) {
+  return STATIC_IMAGE_RE.test(url.pathname);
 }
 
 function isProbablyOnline() {
@@ -199,41 +209,28 @@ function handleNavigationRequest(request, event) {
   return (async () => {
     const cachedFallback = await matchCachedNavigation(request);
 
-    const refreshFromNetwork = async () => {
-      if (!isProbablyOnline()) return null;
-      const networkResponse = await fetchWithTimeout(request, 4000);
-      if (networkResponse && networkResponse.ok && isHtmlResponse(networkResponse)) {
-        await Promise.all([
-          safeCachePut(OFFLINE_SHELL_CACHE, request, networkResponse),
-          safeCachePut(OFFLINE_SHELL_CACHE, '/', networkResponse),
-          safeCachePut(OFFLINE_SHELL_CACHE, '/index.html', networkResponse),
-        ]);
-      }
-      return networkResponse;
-    };
-
-    // Instant app-shell load: serve cached HTML immediately and refresh in background when online
-    if (cachedFallback) {
-      if (isProbablyOnline()) {
-        const bgTask = refreshFromNetwork().catch(() => {});
-        if (event && typeof event.waitUntil === 'function') {
-          event.waitUntil(bgTask);
-        }
-      }
+    // True offline: instant 0ms app shell
+    if (!isProbablyOnline() && cachedFallback) {
       return cachedFallback;
     }
 
+    // Online: short Network-First so new deployments never serve stale HTML with broken chunk hashes,
+    // while lie-fi/flaky connections still fall back to cache quickly (1.8s max).
     try {
-      const networkResponse = await fetchWithTimeout(request, 6000);
+      const networkResponse = await fetchWithTimeout(request, cachedFallback ? 1800 : 6000);
       if (networkResponse && networkResponse.ok && isHtmlResponse(networkResponse)) {
-        await Promise.all([
+        const cacheTask = Promise.all([
           safeCachePut(OFFLINE_SHELL_CACHE, request, networkResponse),
           safeCachePut(OFFLINE_SHELL_CACHE, '/', networkResponse),
           safeCachePut(OFFLINE_SHELL_CACHE, '/index.html', networkResponse),
         ]);
+        if (event && typeof event.waitUntil === 'function') {
+          event.waitUntil(cacheTask);
+        }
       }
       return networkResponse;
     } catch {
+      if (cachedFallback) return cachedFallback;
       return new Response(
         '<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Oman\'s — Offline</title></head><body style="font-family:system-ui,-apple-system,sans-serif;padding:32px;text-align:center;color:#17191C"><h2>You are offline</h2><p style="color:#6B7280">Open the app once while connected to save your recent catalog and workspace data for offline use.</p></body></html>',
         { status: 503, headers: { 'Content-Type': 'text/html; charset=utf-8' } }
@@ -242,12 +239,14 @@ function handleNavigationRequest(request, event) {
   })();
 }
 
-async function matchCachedRuntime(request) {
+async function matchCachedRuntime(request, allowIgnoreSearch) {
   const runtimeCache = await caches.open(OFFLINE_RUNTIME_CACHE);
   const cachedExact =
     (await runtimeCache.match(request, { ignoreVary: true })) ||
     (await caches.match(request, { ignoreVary: true }));
   if (cachedExact) return cachedExact;
+
+  if (!allowIgnoreSearch) return null;
 
   const url = new URL(request.url);
   return (
@@ -260,38 +259,53 @@ async function matchCachedRuntime(request) {
 
 function handleSameOriginRuntime(request, url, event) {
   return (async () => {
-    const cached = await matchCachedRuntime(request);
+    const isHashed = isHashedImmutableAsset(url);
+    const isImage = isStaticImageAsset(url);
+    const online = isProbablyOnline();
+    const cached = await matchCachedRuntime(request, !online || isImage);
 
-    if (cached) {
-      // Pure Cache-First for fingerprinted immutable build bundles (0ms, zero network request)
-      if (!isHashedImmutableAsset(url) && isProbablyOnline()) {
-        // Stale-While-Revalidate for unhashed runtime files so offline/lie-fi loads never stall
-        const bgTask = fetchWithTimeout(request, 5000)
-          .then((res) => {
-            if (res && (res.ok || res.type === 'opaque')) {
-              return safeCachePut(OFFLINE_RUNTIME_CACHE, request, res);
-            }
-            return undefined;
-          })
-          .catch(() => {});
-        if (event && typeof event.waitUntil === 'function') {
-          event.waitUntil(bgTask);
-        }
+    // 1. Fingerprinted immutable production bundles: pure 0ms Cache-First
+    if (isHashed && cached) {
+      return cached;
+    }
+
+    // 2. Offline: serve any cached module/asset immediately (0ms)
+    if (!online && cached) {
+      return cached;
+    }
+
+    // 3. Static images/icons: safe 0ms Stale-While-Revalidate
+    if (isImage && cached) {
+      const bgTask = fetchWithTimeout(request, 4000)
+        .then((res) => {
+          if (res && (res.ok || res.type === 'opaque')) {
+            return safeCachePut(OFFLINE_RUNTIME_CACHE, request, res);
+          }
+          return undefined;
+        })
+        .catch(() => {});
+      if (event && typeof event.waitUntil === 'function') {
+        event.waitUntil(bgTask);
       }
       return cached;
     }
 
-    if (!isProbablyOnline()) {
+    if (!online) {
       return new Response('', { status: 504, statusText: 'Offline cache miss' });
     }
 
+    // 4. Unhashed JS/CSS/dev modules online: short Network-First so stale modules never mix and crash the tab
     try {
-      const networkResponse = await fetchWithTimeout(request, 6000);
+      const networkResponse = await fetchWithTimeout(request, cached ? 2200 : 6000);
       if (networkResponse && (networkResponse.ok || networkResponse.type === 'opaque')) {
-        await safeCachePut(OFFLINE_RUNTIME_CACHE, request, networkResponse);
+        const putTask = safeCachePut(OFFLINE_RUNTIME_CACHE, request, networkResponse);
+        if (event && typeof event.waitUntil === 'function') {
+          event.waitUntil(putTask);
+        }
       }
       return networkResponse;
     } catch {
+      if (cached) return cached;
       return new Response('', { status: 504, statusText: 'Offline cache miss' });
     }
   })();

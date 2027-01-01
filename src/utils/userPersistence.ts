@@ -267,26 +267,47 @@ export function preserveSnapshotArraysIfUnconfirmed(
   };
 }
 
+const snapshotParseCache = new Map<string, { raw: string; parsed: UserWorkspaceSnapshot }>();
+
 export function writeUserDataSnapshot(
   input: Omit<UserWorkspaceSnapshot, 'version' | 'updatedAt'> & { updatedAt?: number },
   options?: { serverConfirmed?: Record<string, boolean> }
 ): void {
   if (!input.uid || typeof window === 'undefined') return;
   try {
-    const existing = readUserDataSnapshot(input.uid);
+    const key = getUserSnapshotStorageKey(input.uid);
+    const currentRaw = window.localStorage.getItem(key);
+    let existing: UserWorkspaceSnapshot | null = null;
+    if (currentRaw) {
+      const hit = snapshotParseCache.get(key);
+      if (hit && hit.raw === currentRaw) {
+        existing = hit.parsed;
+      } else {
+        existing = parseUserDataSnapshot(currentRaw, input.uid);
+        if (existing) {
+          snapshotParseCache.set(key, { raw: currentRaw, parsed: existing });
+        }
+      }
+    }
     const mergedInput = preserveSnapshotArraysIfUnconfirmed(
       existing,
       input,
       options?.serverConfirmed
     );
     const mergedTab = mergedInput.lastActiveTab ?? existing?.lastActiveTab;
-    window.localStorage.setItem(
-      getUserSnapshotStorageKey(input.uid),
-      serializeUserDataSnapshot({
-        ...mergedInput,
-        lastActiveTab: mergedTab,
-      })
-    );
+    const finalPayload: Omit<UserWorkspaceSnapshot, 'version' | 'updatedAt'> & {
+      updatedAt: number;
+    } = {
+      ...mergedInput,
+      lastActiveTab: mergedTab,
+      updatedAt: mergedInput.updatedAt ?? Date.now(),
+    };
+    const serialized = serializeUserDataSnapshot(finalPayload);
+    window.localStorage.setItem(key, serialized);
+    snapshotParseCache.set(key, {
+      raw: serialized,
+      parsed: { version: 1, ...finalPayload },
+    });
   } catch {
     // Ignore storage quota or private browsing errors
   }

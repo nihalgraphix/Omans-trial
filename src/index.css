@@ -452,17 +452,14 @@
 
 .liquid-ambient-bg {
   position: fixed;
-  inset: -4%;
+  inset: 0;
   z-index: 0;
   pointer-events: none;
   overflow: hidden;
-  filter: blur(48px);
   background:
     radial-gradient(ellipse 48% 40% at 14% 8%, rgba(var(--accent-rgb), 0.09), transparent 72%),
     radial-gradient(ellipse 44% 38% at 88% 12%, rgba(148, 163, 184, 0.14), transparent 72%),
     radial-gradient(ellipse 48% 42% at 72% 90%, rgba(var(--accent-rgb), 0.065), transparent 74%);
-  animation: liquid-ambient-drift 20s ease-in-out infinite;
-  will-change: transform;
 }
 
 .dark .liquid-ambient-bg {

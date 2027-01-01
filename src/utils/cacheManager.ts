@@ -69,6 +69,7 @@ export function isProtectedStorageKey(key: string): boolean {
     lower.startsWith('omans_quick_notes_v1_') ||
     lower === 'omans_public_catalog_cache_v1' ||
     lower === 'omans_last_role_v1' ||
+    lower === 'omans_last_uid_v1' ||
     lower.startsWith('omans_chat_custom_stickers_v1') ||
     lower.startsWith('omans_google_photo_v1_') ||
     lower.startsWith('omans_google_photo_data_v1_')
@@ -269,6 +270,7 @@ export async function clearAppCachesSafely(options?: {
       for (const name of bucketNames) {
         const lower = name.toLowerCase();
         const isActivePwaBucket =
+          lower.startsWith('omans-offline-') ||
           lower.includes('workbox-precache') ||
           lower.includes('google-fonts-cache') ||
           lower.includes('gstatic-fonts-cache') ||

@@ -1795,7 +1795,9 @@ function AppShell() {
       }
     >
       <div aria-hidden="true" className="liquid-ambient-bg" />
-      <LiquidSmoothScroll scrollKey={`${isSuperAdmin ? 'admin' : 'shop'}-${activeTab}`} />
+      {!isMessagesView && (
+        <LiquidSmoothScroll scrollKey={`${isSuperAdmin ? 'admin' : 'shop'}-${activeTab}`} />
+      )}
       {/* Desktop Floating Sidebar */}
       <aside
         className={`relative z-30 hidden lg:flex flex-col shrink-0 sticky top-3 ml-3 my-3 ${
