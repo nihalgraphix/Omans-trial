@@ -47,8 +47,8 @@ export function BrandStartupSplash({
           aria-label={`Loading ${brandName}`}
           data-testid="brand-startup-splash"
           initial={{ opacity: 1 }}
-          exit={{ opacity: 0, scale: 1.02 }}
-          transition={{ duration: 0.38, ease: LIQUID_EASE }}
+          exit={{ opacity: 0, scale: 1.01 }}
+          transition={{ duration: 0.16, ease: LIQUID_EASE }}
           className="fixed inset-0 z-[120] flex flex-col items-center justify-center bg-[#F8F9FB] dark:bg-[#0B0C0E] px-6 overflow-hidden select-none"
         >
           {/* Whisper-soft ambient accent wash — no card, no borders */}

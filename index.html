@@ -11,6 +11,7 @@
     <title>Oman's — Foods &amp; Beverages &amp; Business Management</title>
     <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
     <link rel="icon" href="/brand-logo.png" />
+    <link rel="preload" as="image" href="/brand-logo.png" />
     <meta
       name="description"
       content="Centralized wholesale e-commerce and business management platform with real-time order lifecycle, cash ledger accounting, inventory control, delivery route optimization, and PDF invoicing."
@@ -108,11 +109,7 @@
 
           var styleEl = document.createElement('style');
           styleEl.textContent =
-            '@keyframes bootRipple{0%{transform:scale(.92);opacity:.34}100%{transform:scale(1.18);opacity:0}}' +
-            '@keyframes bootGlow{0%,100%{transform:scale(1);opacity:.55}50%{transform:scale(1.08);opacity:.9}}' +
-            '@keyframes bootLogoBreath{0%,100%{transform:scale(1)}50%{transform:scale(1.028)}}' +
             '@keyframes bootGlide{0%,100%{transform:translateX(-45%)}50%{transform:translateX(125%)}}' +
-            '@keyframes bootRise{from{opacity:0;transform:translateY(12px)}to{opacity:1;transform:translateY(0)}}' +
             '@media(prefers-reduced-motion:reduce){#initial-boot-loader *{animation:none!important}}';
           document.head.appendChild(styleEl);
 
@@ -128,26 +125,13 @@
             (isDark ? '#FFFFFF' : '#0E1014') +
             ';';
 
-          var glow = document.createElement('div');
-          glow.style.cssText =
-            'position:absolute;width:520px;height:520px;border-radius:9999px;pointer-events:none;background:radial-gradient(circle,rgba(' +
-            ar + ',' + ag + ',' + ab + ',' + (isDark ? '0.14' : '0.11') + ') 0%,transparent 66%);animation:bootGlow 4.2s ease-in-out infinite;';
-          wrap.appendChild(glow);
-
           var stack = document.createElement('div');
           stack.style.cssText =
-            'position:relative;z-index:1;display:flex;flex-direction:column;align-items:center;text-align:center;animation:bootRise 460ms cubic-bezier(0.16,1,0.3,1) both;';
+            'position:relative;z-index:1;display:flex;flex-direction:column;align-items:center;text-align:center;';
 
           var stage = document.createElement('div');
           stage.style.cssText =
-            'position:relative;display:flex;align-items:center;justify-content:center;margin-bottom:36px;';
-
-          var ripple = document.createElement('span');
-          ripple.style.cssText =
-            'position:absolute;width:116px;height:116px;border-radius:9999px;border:1px solid ' +
-            accent +
-            ';pointer-events:none;animation:bootRipple 2.2s cubic-bezier(0.16,1,0.3,1) infinite;';
-          stage.appendChild(ripple);
+            'position:relative;display:flex;align-items:center;justify-content:center;margin-bottom:24px;';
 
           if (isSafeLogo) {
             var img = document.createElement('img');
@@ -157,7 +141,7 @@
             img.fetchPriority = 'high';
             img.referrerPolicy = 'no-referrer';
             img.style.cssText =
-              'position:relative;height:72px;width:auto;max-width:200px;object-fit:contain;display:block;animation:bootLogoBreath 3.2s ease-in-out infinite;';
+              'position:relative;height:72px;width:auto;max-width:200px;object-fit:contain;display:block;';
             stage.appendChild(img);
           } else {
             var parts = brandName.split(/\s+/).filter(Boolean);
@@ -172,7 +156,7 @@
               accentFg +
               ';background:' +
               accent +
-              ';animation:bootLogoBreath 3.2s ease-in-out infinite;';
+              ';';
             stage.appendChild(fallback);
           }
 

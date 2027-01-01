@@ -181,6 +181,15 @@ import { MobileFloatingBottomNav } from './components/layout/MobileFloatingBotto
 import { ACCENT_THEME_PRESETS, normalizeHexColor } from './utils/themeColor';
 import { resolveBrandLogoUrl } from './utils/brandLogo';
 import { readLastSessionRole } from './utils/publicCatalogCache';
+
+// Preload the likely first route chunk immediately in parallel with Firebase Auth init
+if (typeof window !== 'undefined') {
+  if (readLastSessionRole() === 'super_admin') {
+    void import('./pages/admin/AdminOverviewAndBusiness');
+  } else {
+    void import('./pages/shop/ShopWorkspace');
+  }
+}
 import { readUserDataSnapshot, updateUserSnapshotTab } from './utils/userPersistence';
 import {
   extractGooglePhotoUrl,
@@ -788,7 +797,16 @@ function AppShell() {
     link.href = logo;
   }, [settings.logoUrl]);
 
-  const expectingAdminSession = !authReady && readLastSessionRole() === 'super_admin';
+  const [splashTimedOut, setSplashTimedOut] = useState(false);
+  const expectingAdminSession =
+    !authReady && !splashTimedOut && readLastSessionRole() === 'super_admin';
+
+  useEffect(() => {
+    if (authReady || readLastSessionRole() !== 'super_admin') return;
+    const timer = window.setTimeout(() => setSplashTimedOut(true), 700);
+    return () => window.clearTimeout(timer);
+  }, [authReady]);
+
   const showStartupSplash = expectingAdminSession;
 
   if (expectingAdminSession) {

@@ -947,9 +947,9 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
           writeLastSessionRole(
             cachedSnapshot.profile.role === 'super_admin' ? 'super_admin' : 'shop'
           );
+          // Immediately unblock the app UI with the cached workspace while live Firestore syncs in the background
+          setAuthReady(true);
           if (typeof navigator !== 'undefined' && !navigator.onLine) {
-            // Serve the recently saved workspace immediately offline without blocking on network
-            setAuthReady(true);
             return;
           }
         }
@@ -999,11 +999,21 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
             navigator.onLine &&
             fbUser.providerData?.some((p) => p?.providerId === 'google.com')
           ) {
-            await fbUser.reload().catch(() => {});
-            googlePhoto = extractGooglePhotoUrl(
-              auth.currentUser || fbUser,
-              extraGooglePhoto || latestOAuthPhotoRef.current || cachedPhoto
-            );
+            // Refresh Google avatar in the background without blocking startup
+            void fbUser
+              .reload()
+              .then(() => {
+                const refreshedPhoto = extractGooglePhotoUrl(
+                  auth.currentUser || fbUser,
+                  extraGooglePhoto || latestOAuthPhotoRef.current || cachedPhoto
+                );
+                if (refreshedPhoto) {
+                  latestOAuthPhotoRef.current = refreshedPhoto;
+                  writeCachedGooglePhotoUrl(fbUser.uid, refreshedPhoto);
+                  void cacheRemoteAvatarDataUrl(refreshedPhoto, fbUser.uid);
+                }
+              })
+              .catch(() => {});
           }
           if (googlePhoto) {
             latestOAuthPhotoRef.current = googlePhoto;
@@ -1122,11 +1132,9 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
                 updatedAt: now,
               };
               finalProfile = { ...loadedProfile, ...patch };
-              try {
-                await updateDoc(userRef, patch);
-              } catch {
+              void updateDoc(userRef, patch).catch(() => {
                 // Non-blocking Google profile photo sync
-              }
+              });
             } else if (
               (loadedProfile.googlePhotoUrl &&
                 loadedProfile.googlePhotoUrl.length <= 4096 &&
@@ -1148,38 +1156,41 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
                 updatedAt: now,
               };
               finalProfile = { ...loadedProfile, ...patch };
-              try {
-                await updateDoc(userRef, patch);
-              } catch {
+              void updateDoc(userRef, patch).catch(() => {
                 // Non-blocking Google profile photo sync
-              }
+              });
             }
             setCurrentUser(finalProfile);
             writeLastSessionRole(finalProfile.role === 'super_admin' ? 'super_admin' : 'shop');
           }
 
+          // Unblock the UI before running optional guest cart merge
+          setAuthReady(true);
+
           // Preserve any guest cart items added right before signing in without overwriting saved account cart
           if (pendingGuestCart.length > 0 && !isDesignatedAdmin) {
-            try {
-              const savedCartSnap = await getDocs(collection(db, 'users', fbUser.uid, 'cart'));
-              const savedCart = savedCartSnap.docs.map((d) => {
-                const row = d.data() as { productId: string; quantity: number };
-                return { productId: row.productId, quantity: row.quantity };
-              });
-              const merged = mergeCartItems(savedCart, pendingGuestCart);
-              const batch = writeBatch(db);
-              merged.forEach((item) => {
-                batch.set(doc(db, 'users', fbUser.uid, 'cart', item.productId), {
-                  productId: item.productId,
-                  quantity: item.quantity,
-                  updatedAt: now,
+            void (async () => {
+              try {
+                const savedCartSnap = await getDocs(collection(db, 'users', fbUser.uid, 'cart'));
+                const savedCart = savedCartSnap.docs.map((d) => {
+                  const row = d.data() as { productId: string; quantity: number };
+                  return { productId: row.productId, quantity: row.quantity };
                 });
-              });
-              await batch.commit();
-              setCart(merged);
-            } catch {
-              // Non-blocking cart merge
-            }
+                const merged = mergeCartItems(savedCart, pendingGuestCart);
+                const batch = writeBatch(db);
+                merged.forEach((item) => {
+                  batch.set(doc(db, 'users', fbUser.uid, 'cart', item.productId), {
+                    productId: item.productId,
+                    quantity: item.quantity,
+                    updatedAt: now,
+                  });
+                });
+                await batch.commit();
+                setCart(merged);
+              } catch {
+                // Non-blocking cart merge
+              }
+            })();
           }
         } catch (err) {
           console.error('Auth profile bootstrap error:', err);
