@@ -229,6 +229,23 @@ export async function syncNavigatorAppBadge(
   }
 }
 
+export async function closeDeliveredOsNotifications(notificationId?: string): Promise<void> {
+  if (typeof navigator === 'undefined' || !('serviceWorker' in navigator)) return;
+  try {
+    const registration = await navigator.serviceWorker.ready;
+    if (!registration || typeof registration.getNotifications !== 'function') return;
+    const shown = await registration.getNotifications();
+    for (const item of shown) {
+      const id = (item.data as { notificationId?: string } | null)?.notificationId;
+      if (!notificationId || id === notificationId) {
+        item.close();
+      }
+    }
+  } catch {
+    // Ignore unsupported Notification API contexts
+  }
+}
+
 export type BrowserNotificationPermissionState = NotificationPermission | 'unsupported';
 
 export function getBrowserNotificationPermission(): BrowserNotificationPermissionState {

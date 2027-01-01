@@ -2,6 +2,7 @@ import type { Category, Product } from '../types';
 
 export const PUBLIC_CATALOG_CACHE_KEY = 'omans_public_catalog_cache_v1';
 export const LAST_ROLE_CACHE_KEY = 'omans_last_role_v1';
+export const LAST_UID_CACHE_KEY = 'omans_last_uid_v1';
 export const MAX_PUBLIC_CATALOG_CACHE_CHARS = 1_100_000;
 const MAX_INLINE_IMAGE_CHARS_IN_CACHE = 45_000;
 
@@ -164,6 +165,29 @@ export function writeLastSessionRole(role: 'super_admin' | 'shop' | null): void 
       window.localStorage.removeItem(LAST_ROLE_CACHE_KEY);
     } else {
       window.localStorage.setItem(LAST_ROLE_CACHE_KEY, role);
+    }
+  } catch {
+    // Ignore storage errors
+  }
+}
+
+export function readLastSessionUid(): string | null {
+  if (typeof window === 'undefined') return null;
+  try {
+    const val = window.localStorage.getItem(LAST_UID_CACHE_KEY);
+    return val && val.trim() ? val.trim() : null;
+  } catch {
+    return null;
+  }
+}
+
+export function writeLastSessionUid(uid: string | null): void {
+  if (typeof window === 'undefined') return;
+  try {
+    if (!uid || !uid.trim()) {
+      window.localStorage.removeItem(LAST_UID_CACHE_KEY);
+    } else {
+      window.localStorage.setItem(LAST_UID_CACHE_KEY, uid.trim());
     }
   } catch {
     // Ignore storage errors

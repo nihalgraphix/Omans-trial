@@ -153,7 +153,7 @@ if (typeof window !== 'undefined' && 'serviceWorker' in navigator) {
   registerSW({
     immediate: true,
     onRegisteredSW(_swUrl, registration) {
-      if (registration?.active) {
+      if (registration?.active && (typeof navigator === 'undefined' || navigator.onLine !== false)) {
         registration.active.postMessage({
           type: 'WARM_OFFLINE_CACHE',
           urls: collectOfflineWarmUrls(),

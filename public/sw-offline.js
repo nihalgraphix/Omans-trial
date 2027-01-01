@@ -179,31 +179,67 @@ async function fetchWithTimeout(request, timeoutMs) {
   }
 }
 
-async function handleNavigationRequest(request) {
-  const cachedFallback = await matchCachedNavigation(request);
+const HASHED_ASSET_RE =
+  /^\/assets\/.+-[A-Za-z0-9_-]{6,}\.(?:js|mjs|css|woff2?|png|jpe?g|webp|gif|svg)$/i;
 
-  if (typeof navigator !== 'undefined' && navigator.onLine === false && cachedFallback) {
-    return cachedFallback;
-  }
+function isHashedImmutableAsset(url) {
+  return HASHED_ASSET_RE.test(url.pathname);
+}
 
-  try {
-    const networkResponse = cachedFallback
-      ? await fetchWithTimeout(request, 3500)
-      : await fetch(request);
-    if (networkResponse && networkResponse.ok) {
-      await safeCachePut(OFFLINE_SHELL_CACHE, request, networkResponse);
-      await safeCachePut(OFFLINE_SHELL_CACHE, '/', networkResponse);
-      await safeCachePut(OFFLINE_SHELL_CACHE, '/index.html', networkResponse);
+function isProbablyOnline() {
+  return typeof navigator === 'undefined' || navigator.onLine !== false;
+}
+
+function isHtmlResponse(response) {
+  const ct = response?.headers?.get('content-type') || '';
+  return ct.includes('text/html');
+}
+
+function handleNavigationRequest(request, event) {
+  return (async () => {
+    const cachedFallback = await matchCachedNavigation(request);
+
+    const refreshFromNetwork = async () => {
+      if (!isProbablyOnline()) return null;
+      const networkResponse = await fetchWithTimeout(request, 4000);
+      if (networkResponse && networkResponse.ok && isHtmlResponse(networkResponse)) {
+        await Promise.all([
+          safeCachePut(OFFLINE_SHELL_CACHE, request, networkResponse),
+          safeCachePut(OFFLINE_SHELL_CACHE, '/', networkResponse),
+          safeCachePut(OFFLINE_SHELL_CACHE, '/index.html', networkResponse),
+        ]);
+      }
+      return networkResponse;
+    };
+
+    // Instant app-shell load: serve cached HTML immediately and refresh in background when online
+    if (cachedFallback) {
+      if (isProbablyOnline()) {
+        const bgTask = refreshFromNetwork().catch(() => {});
+        if (event && typeof event.waitUntil === 'function') {
+          event.waitUntil(bgTask);
+        }
+      }
+      return cachedFallback;
     }
-    return networkResponse;
-  } catch {
-    if (cachedFallback) return cachedFallback;
 
-    return new Response(
-      '<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Oman\'s — Offline</title></head><body style="font-family:system-ui,-apple-system,sans-serif;padding:32px;text-align:center;color:#17191C"><h2>You are offline</h2><p style="color:#6B7280">Open the app once while connected to save your recent catalog and workspace data for offline use.</p></body></html>',
-      { status: 503, headers: { 'Content-Type': 'text/html; charset=utf-8' } }
-    );
-  }
+    try {
+      const networkResponse = await fetchWithTimeout(request, 6000);
+      if (networkResponse && networkResponse.ok && isHtmlResponse(networkResponse)) {
+        await Promise.all([
+          safeCachePut(OFFLINE_SHELL_CACHE, request, networkResponse),
+          safeCachePut(OFFLINE_SHELL_CACHE, '/', networkResponse),
+          safeCachePut(OFFLINE_SHELL_CACHE, '/index.html', networkResponse),
+        ]);
+      }
+      return networkResponse;
+    } catch {
+      return new Response(
+        '<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Oman\'s — Offline</title></head><body style="font-family:system-ui,-apple-system,sans-serif;padding:32px;text-align:center;color:#17191C"><h2>You are offline</h2><p style="color:#6B7280">Open the app once while connected to save your recent catalog and workspace data for offline use.</p></body></html>',
+        { status: 503, headers: { 'Content-Type': 'text/html; charset=utf-8' } }
+      );
+    }
+  })();
 }
 
 async function matchCachedRuntime(request) {
@@ -222,48 +258,78 @@ async function matchCachedRuntime(request) {
   );
 }
 
-async function handleSameOriginRuntime(request) {
-  const cached = await matchCachedRuntime(request);
+function handleSameOriginRuntime(request, url, event) {
+  return (async () => {
+    const cached = await matchCachedRuntime(request);
 
-  // Instant serve from cache when offline so the app renders immediately with zero timeout delay
-  if (typeof navigator !== 'undefined' && navigator.onLine === false && cached) {
-    return cached;
-  }
-
-  try {
-    const networkResponse = cached
-      ? await fetchWithTimeout(request, 4000)
-      : await fetch(request);
-    if (networkResponse && (networkResponse.ok || networkResponse.type === 'opaque')) {
-      await safeCachePut(OFFLINE_RUNTIME_CACHE, request, networkResponse);
+    if (cached) {
+      // Pure Cache-First for fingerprinted immutable build bundles (0ms, zero network request)
+      if (!isHashedImmutableAsset(url) && isProbablyOnline()) {
+        // Stale-While-Revalidate for unhashed runtime files so offline/lie-fi loads never stall
+        const bgTask = fetchWithTimeout(request, 5000)
+          .then((res) => {
+            if (res && (res.ok || res.type === 'opaque')) {
+              return safeCachePut(OFFLINE_RUNTIME_CACHE, request, res);
+            }
+            return undefined;
+          })
+          .catch(() => {});
+        if (event && typeof event.waitUntil === 'function') {
+          event.waitUntil(bgTask);
+        }
+      }
+      return cached;
     }
-    return networkResponse;
-  } catch {
-    if (cached) return cached;
-    return new Response('', { status: 504, statusText: 'Offline cache miss' });
-  }
+
+    if (!isProbablyOnline()) {
+      return new Response('', { status: 504, statusText: 'Offline cache miss' });
+    }
+
+    try {
+      const networkResponse = await fetchWithTimeout(request, 6000);
+      if (networkResponse && (networkResponse.ok || networkResponse.type === 'opaque')) {
+        await safeCachePut(OFFLINE_RUNTIME_CACHE, request, networkResponse);
+      }
+      return networkResponse;
+    } catch {
+      return new Response('', { status: 504, statusText: 'Offline cache miss' });
+    }
+  })();
 }
 
-async function handleFontAsset(request, url) {
-  const cached = await caches.match(request, { ignoreVary: true });
-  if (cached) {
-    fetch(request)
-      .then((res) => safeCachePut(OFFLINE_RUNTIME_CACHE, request, res))
-      .catch(() => {});
-    return cached;
-  }
-  try {
-    const netRes = await fetch(request);
-    if (netRes && (netRes.ok || netRes.type === 'opaque')) {
-      await safeCachePut(OFFLINE_RUNTIME_CACHE, request, netRes);
+function handleFontAsset(request, url, event) {
+  return (async () => {
+    const cached = await caches.match(request, { ignoreVary: true });
+    if (cached) {
+      if (isProbablyOnline()) {
+        const bgTask = fetchWithTimeout(request, 4000)
+          .then((res) => safeCachePut(OFFLINE_RUNTIME_CACHE, request, res))
+          .catch(() => {});
+        if (event && typeof event.waitUntil === 'function') {
+          event.waitUntil(bgTask);
+        }
+      }
+      return cached;
     }
-    return netRes;
-  } catch {
-    if (url.hostname === 'fonts.googleapis.com') {
-      return new Response('', { status: 200, headers: { 'Content-Type': 'text/css' } });
+    if (!isProbablyOnline()) {
+      if (url.hostname === 'fonts.googleapis.com') {
+        return new Response('', { status: 200, headers: { 'Content-Type': 'text/css' } });
+      }
+      return new Response('', { status: 504, statusText: 'Offline font cache miss' });
     }
-    return new Response('', { status: 504, statusText: 'Offline font cache miss' });
-  }
+    try {
+      const netRes = await fetchWithTimeout(request, 2500);
+      if (netRes && (netRes.ok || netRes.type === 'opaque')) {
+        await safeCachePut(OFFLINE_RUNTIME_CACHE, request, netRes);
+      }
+      return netRes;
+    } catch {
+      if (url.hostname === 'fonts.googleapis.com') {
+        return new Response('', { status: 200, headers: { 'Content-Type': 'text/css' } });
+      }
+      return new Response('', { status: 504, statusText: 'Offline font cache miss' });
+    }
+  })();
 }
 
 self.addEventListener('fetch', (event) => {
@@ -284,7 +350,7 @@ self.addEventListener('fetch', (event) => {
   }
 
   if (url.hostname === 'fonts.googleapis.com' || url.hostname === 'fonts.gstatic.com') {
-    event.respondWith(handleFontAsset(request, url));
+    event.respondWith(handleFontAsset(request, url, event));
     return;
   }
 
@@ -297,9 +363,9 @@ self.addEventListener('fetch', (event) => {
   }
 
   if (request.mode === 'navigate' || request.destination === 'document') {
-    event.respondWith(handleNavigationRequest(request));
+    event.respondWith(handleNavigationRequest(request, event));
     return;
   }
 
-  event.respondWith(handleSameOriginRuntime(request));
+  event.respondWith(handleSameOriginRuntime(request, url, event));
 });

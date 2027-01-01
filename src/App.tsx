@@ -331,6 +331,7 @@ function AppShell() {
     cart,
     updateSiteSettings,
     downloadFullBackupJson,
+    markNotificationRead,
     logout,
   } = useApp();
 
@@ -460,8 +461,12 @@ function AppShell() {
     const navigateFromNotification = (payload?: {
       tab?: string | null;
       chatShopId?: string | null;
+      notificationId?: string | null;
     } | null) => {
       if (!payload) return;
+      if (payload.notificationId) {
+        void markNotificationRead(payload.notificationId);
+      }
       if (payload.chatShopId) {
         setChatShopFocus(payload.chatShopId);
       }
@@ -482,7 +487,11 @@ function AppShell() {
 
     const onCustomNotificationOpen = (event: Event) => {
       const detail = (
-        event as CustomEvent<{ tab?: string | null; chatShopId?: string | null }>
+        event as CustomEvent<{
+          tab?: string | null;
+          chatShopId?: string | null;
+          notificationId?: string | null;
+        }>
       ).detail;
       navigateFromNotification(detail);
     };
@@ -500,6 +509,7 @@ function AppShell() {
         type?: string;
         tab?: string | null;
         chatShopId?: string | null;
+        notificationId?: string | null;
       } | null;
       if (!payload || payload.type !== 'NOTIFICATION_CLICK') return;
       navigateFromNotification(payload);
@@ -509,7 +519,7 @@ function AppShell() {
       window.removeEventListener('omans:open-notification', onCustomNotificationOpen);
       navigator.serviceWorker.removeEventListener('message', onSwMessage);
     };
-  }, [isSuperAdmin]);
+  }, [isSuperAdmin, markNotificationRead]);
 
   // Global Cmd+K shortcut & close sidebar popovers on Escape
   useEffect(() => {
@@ -798,14 +808,15 @@ function AppShell() {
   }, [settings.logoUrl]);
 
   const [splashTimedOut, setSplashTimedOut] = useState(false);
+  const isBrowserOffline = typeof navigator !== 'undefined' && navigator.onLine === false;
   const expectingAdminSession =
-    !authReady && !splashTimedOut && readLastSessionRole() === 'super_admin';
+    !authReady && !splashTimedOut && !isBrowserOffline && readLastSessionRole() === 'super_admin';
 
   useEffect(() => {
-    if (authReady || readLastSessionRole() !== 'super_admin') return;
+    if (authReady || isBrowserOffline || readLastSessionRole() !== 'super_admin') return;
     const timer = window.setTimeout(() => setSplashTimedOut(true), 700);
     return () => window.clearTimeout(timer);
-  }, [authReady]);
+  }, [authReady, isBrowserOffline]);
 
   const showStartupSplash = expectingAdminSession;
 

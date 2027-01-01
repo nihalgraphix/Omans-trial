@@ -137,9 +137,11 @@ import {
 } from '../utils/brandLogo';
 import {
   readCachedSiteSettings,
+  readLastSessionUid,
   readPublicCatalogCache,
   writeCachedSiteSettings,
   writeLastSessionRole,
+  writeLastSessionUid,
   writePublicCatalogCache,
 } from '../utils/publicCatalogCache';
 import { normalizeProductPayload } from '../utils/productValidation';
@@ -625,9 +627,27 @@ export interface AppContextValue {
 const AppContext = createContext<AppContextValue | null>(null);
 
 export function AppProvider({ children }: { children: React.ReactNode }) {
-  const [authReady, setAuthReady] = useState(false);
-  const [firebaseUid, setFirebaseUid] = useState<string | null>(null);
-  const [firebaseEmail, setFirebaseEmail] = useState<string | null>(null);
+  const initialOfflineSession = useMemo(() => {
+    if (typeof navigator === 'undefined' || navigator.onLine !== false) return null;
+    const uid = readLastSessionUid();
+    if (!uid) return null;
+    const snap = readUserDataSnapshot(uid);
+    if (!snap || snap.uid !== uid || !snap.profile) return null;
+    return snap;
+  }, []);
+  const initialOfflineIsAdmin = Boolean(
+    initialOfflineSession &&
+      initialOfflineSession.profile.role === 'super_admin' &&
+      initialOfflineSession.profile.email?.toLowerCase() === SUPER_ADMIN_EMAIL.toLowerCase()
+  );
+
+  const [authReady, setAuthReady] = useState<boolean>(() => Boolean(initialOfflineSession));
+  const [firebaseUid, setFirebaseUid] = useState<string | null>(
+    () => initialOfflineSession?.uid ?? null
+  );
+  const [firebaseEmail, setFirebaseEmail] = useState<string | null>(
+    () => initialOfflineSession?.profile.email ?? null
+  );
   const [pendingVerificationEmail, setPendingVerificationEmail] = useState<string | null>(null);
 
   // Live Cloud Firestore state (synchronously hydrated from local cache for instant first paint)
@@ -651,8 +671,12 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     }
     return DEFAULT_SITE_SETTINGS;
   });
-  const [users, setUsers] = useState<UserProfile[]>([]);
-  const [currentUser, setCurrentUser] = useState<UserProfile | null>(null);
+  const [users, setUsers] = useState<UserProfile[]>(() =>
+    initialOfflineIsAdmin ? initialOfflineSession?.users ?? [] : []
+  );
+  const [currentUser, setCurrentUser] = useState<UserProfile | null>(
+    () => initialOfflineSession?.profile ?? null
+  );
   const [categories, setCategories] = useState<Category[]>(
     () => initialPublicCatalog?.categories || []
   );
@@ -667,16 +691,34 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     categories: initialPublicCatalog?.categories || [],
     products: initialPublicCatalog?.products || [],
   });
-  const [orders, setOrders] = useState<Order[]>([]);
-  const [stockMovements, setStockMovements] = useState<StockMovement[]>([]);
-  const [payments, setPayments] = useState<PaymentRecord[]>([]);
-  const [shopLedgers, setShopLedgers] = useState<ShopLedgerEntry[]>([]);
-  const [offlineSales, setOfflineSales] = useState<OfflineSale[]>([]);
-  const [expenses, setExpenses] = useState<Expense[]>([]);
-  const [deliveryRoutes, setDeliveryRoutes] = useState<DeliveryRoute[]>([]);
-  const [conversations, setConversations] = useState<Conversation[]>([]);
-  const [messagesByConversation, setMessagesByConversation] = useState<Record<string, ChatMessage[]>>({});
-  const [notifications, setNotifications] = useState<AppNotification[]>([]);
+  const [orders, setOrders] = useState<Order[]>(() => initialOfflineSession?.orders ?? []);
+  const [stockMovements, setStockMovements] = useState<StockMovement[]>(() =>
+    initialOfflineIsAdmin ? initialOfflineSession?.stockMovements ?? [] : []
+  );
+  const [payments, setPayments] = useState<PaymentRecord[]>(
+    () => initialOfflineSession?.payments ?? []
+  );
+  const [shopLedgers, setShopLedgers] = useState<ShopLedgerEntry[]>(
+    () => initialOfflineSession?.shopLedgers ?? []
+  );
+  const [offlineSales, setOfflineSales] = useState<OfflineSale[]>(() =>
+    initialOfflineIsAdmin ? initialOfflineSession?.offlineSales ?? [] : []
+  );
+  const [expenses, setExpenses] = useState<Expense[]>(() =>
+    initialOfflineIsAdmin ? initialOfflineSession?.expenses ?? [] : []
+  );
+  const [deliveryRoutes, setDeliveryRoutes] = useState<DeliveryRoute[]>(() =>
+    initialOfflineIsAdmin ? initialOfflineSession?.deliveryRoutes ?? [] : []
+  );
+  const [conversations, setConversations] = useState<Conversation[]>(
+    () => initialOfflineSession?.conversations ?? []
+  );
+  const [messagesByConversation, setMessagesByConversation] = useState<
+    Record<string, ChatMessage[]>
+  >(() => initialOfflineSession?.messagesByConversation ?? {});
+  const [notifications, setNotifications] = useState<AppNotification[]>(
+    () => initialOfflineSession?.notifications ?? []
+  );
   const [notificationsHydrated, setNotificationsHydrated] = useState(false);
   const knownNotifIdsRef = useRef<Set<string>>(new Set());
   const notifBaselineReadyRef = useRef(false);
@@ -687,13 +729,15 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       ? document.title.replace(/^\(\d+\+?\)\s+/, '').trim()
       : "Oman's — Foods & Beverages & Business Management"
   );
-  const [auditLogs, setAuditLogs] = useState<AuditLog[]>([]);
+  const [auditLogs, setAuditLogs] = useState<AuditLog[]>(() =>
+    initialOfflineIsAdmin ? initialOfflineSession?.auditLogs ?? [] : []
+  );
   const [activeConvSub, setActiveConvSub] = useState<string | null>(null);
   const suppressNextBrandCacheRef = useRef(false);
   const [settingsHydrated, setSettingsHydrated] = useState(false);
   const legacyDepotNeedsMigrationRef = useRef(false);
 
-  const [cart, setCart] = useState<CartItem[]>([]);
+  const [cart, setCart] = useState<CartItem[]>(() => initialOfflineSession?.cart ?? []);
   const firebaseUidRef = useRef<string | null>(null);
   firebaseUidRef.current = firebaseUid;
   const ordersRef = useRef<Order[]>(orders);
@@ -833,7 +877,9 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         // ignore storage errors
       }
     }
-    void testFirestoreConnection();
+    if (typeof navigator === 'undefined' || navigator.onLine !== false) {
+      void testFirestoreConnection();
+    }
 
     const unsubSettings = onSnapshot(
       doc(db, 'settings', 'site'),
@@ -947,6 +993,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
           writeLastSessionRole(
             cachedSnapshot.profile.role === 'super_admin' ? 'super_admin' : 'shop'
           );
+          writeLastSessionUid(fbUser.uid);
           // Immediately unblock the app UI with the cached workspace while live Firestore syncs in the background
           setAuthReady(true);
           if (typeof navigator !== 'undefined' && !navigator.onLine) {
@@ -1068,6 +1115,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
             await setDoc(userRef, newProfile);
             setCurrentUser(newProfile);
             writeLastSessionRole(newProfile.role === 'super_admin' ? 'super_admin' : 'shop');
+            writeLastSessionUid(fbUser.uid);
 
             if (!isDesignatedAdmin) {
               try {
@@ -1162,6 +1210,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
             }
             setCurrentUser(finalProfile);
             writeLastSessionRole(finalProfile.role === 'super_admin' ? 'super_admin' : 'shop');
+            writeLastSessionUid(fbUser.uid);
           }
 
           // Unblock the UI before running optional guest cart merge
@@ -1227,6 +1276,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     const unsub = onAuthStateChanged(auth, async (fbUser) => {
       if (!fbUser) {
         writeLastSessionRole(null);
+        writeLastSessionUid(null);
         clearSessionState();
         setAuthReady(true);
         return;
@@ -1946,17 +1996,10 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       ? conversations.reduce((sum, c) => sum + (Number(c.unreadByAdmin) || 0), 0)
       : conversations.reduce((sum, c) => sum + (Number(c.unreadByShop) || 0), 0);
 
-    const activeAlerts =
-      isSuperAdmin &&
-      isStorefrontStockEnforced(settings) &&
-      settings.notificationSettings?.inventory !== false
-        ? buildExecutiveLowStockDigest(products, settings.lowStockConfig, 8).totalAlertItems
-        : 0;
-
     const totalBadge = computeUnreadBadgeCount({
       unreadNotifications,
       unreadMessages,
-      activeAlerts,
+      activeAlerts: 0,
     });
     void syncNavigatorAppBadge(totalBadge, baseDocumentTitleRef.current);
 
@@ -4371,13 +4414,28 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
 
   const markNotificationRead = useCallback(
     async (notifId: string) => {
-      if (!currentUser) return;
+      if (!currentUser || !notifId) return;
+      // Optimistically mark read immediately so bell, sidebar, tab title, and app badges clear instantly
+      let changed = false;
+      setNotifications((prev) =>
+        prev.map((n) => {
+          if (n.id === notifId && !n.read) {
+            changed = true;
+            return { ...n, read: true };
+          }
+          return n;
+        })
+      );
+      if (!changed) return;
       const pathRef = isSuperAdmin
         ? doc(db, 'adminNotifications', notifId)
         : doc(db, 'users', currentUser.uid, 'notifications', notifId);
       try {
         await updateDoc(pathRef, { read: true });
       } catch (err) {
+        setNotifications((prev) =>
+          prev.map((n) => (n.id === notifId ? { ...n, read: false } : n))
+        );
         handleFirestoreError(err, OperationType.UPDATE, pathRef.path);
       }
     },
@@ -4389,6 +4447,11 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     if (!currentUser) return;
     const unread = notifications.filter((n) => !n.read && !n.archived);
     if (unread.length === 0) return;
+    const unreadIds = new Set(unread.map((n) => n.id));
+    // Optimistically clear all unread badges immediately before waiting on network
+    setNotifications((prev) =>
+      prev.map((n) => (unreadIds.has(n.id) ? { ...n, read: true } : n))
+    );
     try {
       const batch = writeBatch(db);
       unread.forEach((n) => {
@@ -4399,6 +4462,9 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       });
       await batch.commit();
     } catch (err) {
+      setNotifications((prev) =>
+        prev.map((n) => (unreadIds.has(n.id) ? { ...n, read: false } : n))
+      );
       handleFirestoreError(err, OperationType.UPDATE, isSuperAdmin ? 'adminNotifications' : `users/${currentUser.uid}/notifications`);
     }
   }, [currentUser, isSuperAdmin, notifications]);
@@ -4406,31 +4472,43 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const archiveNotification = useCallback(
     async (notifId: string, archived: boolean) => {
       if (!currentUser) return;
+      const previous = notifications.find((n) => n.id === notifId);
+      setNotifications((prev) =>
+        prev.map((n) =>
+          n.id === notifId ? { ...n, archived, ...(archived ? { read: true } : {}) } : n
+        )
+      );
       const pathRef = isSuperAdmin
         ? doc(db, 'adminNotifications', notifId)
         : doc(db, 'users', currentUser.uid, 'notifications', notifId);
       try {
         await updateDoc(pathRef, archived ? { archived: true, read: true } : { archived: false });
       } catch (err) {
+        if (previous) {
+          setNotifications((prev) => prev.map((n) => (n.id === notifId ? previous : n)));
+        }
         handleFirestoreError(err, OperationType.UPDATE, pathRef.path);
       }
     },
-    [currentUser, isSuperAdmin]
+    [currentUser, isSuperAdmin, notifications]
   );
 
   const deleteNotification = useCallback(
     async (notifId: string) => {
       if (!currentUser) return;
+      const previousList = notifications;
+      setNotifications((prev) => prev.filter((n) => n.id !== notifId));
       const pathRef = isSuperAdmin
         ? doc(db, 'adminNotifications', notifId)
         : doc(db, 'users', currentUser.uid, 'notifications', notifId);
       try {
         await deleteDoc(pathRef);
       } catch (err) {
+        setNotifications(previousList);
         handleFirestoreError(err, OperationType.DELETE, pathRef.path);
       }
     },
-    [currentUser, isSuperAdmin]
+    [currentUser, isSuperAdmin, notifications]
   );
 
   const updateSiteSettings = useCallback(

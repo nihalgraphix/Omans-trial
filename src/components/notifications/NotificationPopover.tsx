@@ -36,6 +36,7 @@ import {
   resolveNotificationDestination,
 } from '../../utils/notifications';
 import {
+  closeDeliveredOsNotifications,
   getBrowserNotificationPermission,
   requestPwaNotificationPermission,
   type BrowserNotificationPermissionState,
@@ -82,6 +83,7 @@ export function NotificationPopover({
     useState<BrowserNotificationPermissionState>(() => getBrowserNotificationPermission());
   const [orderBounceSeq, setOrderBounceSeq] = useState(0);
   const [showOrderHalo, setShowOrderHalo] = useState(false);
+  const [justSeenUnreadIds, setJustSeenUnreadIds] = useState<Set<string>>(() => new Set());
   const seenOrderNotifIdsRef = useRef<Set<string> | null>(null);
 
   const handleEnableOsAlerts = async () => {
@@ -212,6 +214,7 @@ export function NotificationPopover({
     if (!notif.read && isSignedIn) {
       void markNotificationRead(notif.id);
     }
+    void closeDeliveredOsNotifications(notif.id);
     setOpen(false);
     setSettingsMode(false);
 
@@ -312,10 +315,21 @@ export function NotificationPopover({
       <button
         type="button"
         onClick={() => {
-          setOpen((v) => {
-            if (v) setSettingsMode(false);
-            return !v;
-          });
+          const next = !open;
+          setOpen(next);
+          if (next) {
+            if (isSignedIn && partitioned.unreadCount > 0) {
+              const unreadIds = new Set(
+                notifications.filter((n) => !n.read && !n.archived).map((n) => n.id)
+              );
+              setJustSeenUnreadIds(unreadIds);
+              void markAllNotificationsRead();
+            }
+            void closeDeliveredOsNotifications();
+          } else {
+            setSettingsMode(false);
+            setJustSeenUnreadIds(new Set());
+          }
         }}
         aria-label="Notifications"
         aria-expanded={open}
@@ -791,7 +805,7 @@ export function NotificationPopover({
                           ) : (
                             <NotificationGlyphBadge category={notif.category} size="sm" />
                           )}
-                          {!notif.read && !notif.archived && (
+                          {(!notif.read || justSeenUnreadIds.has(notif.id)) && !notif.archived && (
                             <span
                               aria-hidden="true"
                               className="absolute -bottom-0.5 -right-0.5 w-2.5 h-2.5 rounded-full bg-emerald-500 ring-2 ring-white dark:ring-[#191B20]"
@@ -934,9 +948,9 @@ export function NotificationPopover({
 
                         {/* Right Column: Unread Dot + Subtle Row Actions */}
                         <div className="flex flex-col items-end justify-between gap-2 shrink-0 pt-1">
-                          {!notif.read && !notif.archived ? (
+                          {(!notif.read || justSeenUnreadIds.has(notif.id)) && !notif.archived ? (
                             <span
-                              aria-label="Unread"
+                              aria-label="New"
                               className="w-2 h-2 rounded-full bg-[var(--accent)]"
                             />
                           ) : (
